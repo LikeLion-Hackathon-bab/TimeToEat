@@ -55,6 +55,12 @@ public class ParticipationAdap implements LoadParticipation, SaveParticipation {
                 .map(memberId -> new ParticipationEntity(postEntity, memberRepository.findById(memberId)
                         .orElseThrow(() -> new IllegalStateException("Member not found while saving participation."))))
                 .collect(Collectors.toList());
-        participationRepository.saveAll(newParticipations);
+        try {
+            participationRepository.saveAllAndFlush(newParticipations);
+        } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+            // uk_participation_post_member: 잠금을 거치지 않은 다른 경로가 먼저 넣었다. 500 대신 이미 신청함으로 답한다.
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
+        }
     }
 }
