@@ -10,7 +10,6 @@ import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -124,21 +123,6 @@ public class JwtService {
     }
 
     private void upsertRefreshToken(Long memberId, String newToken, Date newExpiredAt) {
-        var locked = refreshTokenRepository.findByMemberIdForUpdate(memberId);
-        if (locked.isPresent()) {
-            locked.get().refresh(newToken, newExpiredAt);
-            return;
-        }
-
-        try {
-            refreshTokenRepository.save(RefreshToken.create(memberId, newToken, newExpiredAt));
-        } catch (DataIntegrityViolationException e) {
-            log.warn("UPSERT race detected for memberId={}, falling back to update.", memberId);
-            refreshTokenRepository.findByMemberIdForUpdate(memberId)
-                    .ifPresentOrElse(
-                            exist -> exist.refresh(newToken, newExpiredAt),
-                            () -> { throw e; }
-                    );
-        }
+        refreshTokenRepository.upsert(memberId, newToken, new java.sql.Timestamp(newExpiredAt.getTime()), java.time.LocalDateTime.now());
     }
 }
