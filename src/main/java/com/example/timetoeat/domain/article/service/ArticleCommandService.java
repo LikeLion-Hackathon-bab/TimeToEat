@@ -96,7 +96,7 @@ public class ArticleCommandService {
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
-        Article article = articleRepository.findById(articleId)
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
         Long authorId = article.getAuthor().getId();
@@ -125,7 +125,7 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
-        Article article = articleRepository.findById(articleId)
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
@@ -165,6 +165,7 @@ public class ArticleCommandService {
             delta += (int) replies;
         }
         Long articleId = comment.getArticle().getId();
+        articleRepository.findByIdForUpdate(articleId); // 댓글 작성과 같은 순서로 글 행을 먼저 잠근다
         commentRepository.delete(comment);
         articleRepository.decreaseCommentCount(articleId, delta);
     }
