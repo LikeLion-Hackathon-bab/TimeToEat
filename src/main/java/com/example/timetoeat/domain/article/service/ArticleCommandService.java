@@ -17,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -97,36 +96,36 @@ public class ArticleCommandService {
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
-        Article article = articleRepository.findById(articleId)
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
+        Long authorId = article.getAuthor().getId();
+        // 개수는 원자 UPDATE, 좋아요 행은 insert ignore / 조건 delete 로 바꾼다(TX-2·TX-3).
+        // 예외를 잡아서 넘기는 방식은 트랜잭션이 rollback-only 가 되어 커밋에서 500 이 났다.
         var existing = likeRepository.findByArticle_IdAndMember_Id(articleId, memberId);
         if (existing.isPresent()) {
             // 이미 '좋아요' -> 취소
-            likeRepository.delete(existing.get());
-            article.decreaseLike();
-            return ArticleLikeToggleResponse.of(false, article.getLikeCount());
-        } else {
-            try {
-                MemberEntity memberRef = entityManager.getReference(MemberEntity.class, memberId);
-                likeRepository.save(ArticleLike.builder()
-                        .member(memberRef)
-                        .article(article)
-                        .build());
-                article.increaseLike();
-                applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.PostLiked(
-                        articleId, article.getAuthor().getId(), memberId)); // F25: 커밋 뒤 알림
-                return ArticleLikeToggleResponse.of(true, article.getLikeCount());
-            } catch (DataIntegrityViolationException dup) {
-                entityManager.refresh(article);
-                return ArticleLikeToggleResponse.of(true, article.getLikeCount());
+            if (likeRepository.deleteLike(articleId, memberId) == 1) {
+                articleRepository.decreaseLikeCount(articleId);
             }
+            return ArticleLikeToggleResponse.of(false, currentLikeCount(articleId));
         }
+        if (likeRepository.insertIfAbsent(articleId, memberId) == 1) {
+            articleRepository.increaseLikeCount(articleId);
+            applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.PostLiked(
+                    articleId, authorId, memberId)); // F25: 커밋 뒤 알림
+        }
+        // 0 이면 같은 회원의 다른 요청이 먼저 눌렀다(더블탭). 결과는 같으니 그대로 '좋아요' 상태로 답한다.
+        return ArticleLikeToggleResponse.of(true, currentLikeCount(articleId));
+    }
+
+    private int currentLikeCount(Long articleId) {
+        return articleRepository.findLikeCount(articleId).orElse(0);
     }
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
-        Article article = articleRepository.findById(articleId)
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
@@ -143,7 +142,7 @@ public class ArticleCommandService {
         ArticleComment saved = commentRepository.save(
                 req.toEntity(authorRef, article, parent)
         );
-        article.increaseComment();
+        articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
                 article.getId(), article.getAuthor().getId(), saved.getId(), memberId,
                 parent == null ? null : parent.getId(), parent == null ? null : parent.getAuthor().getId(),
@@ -165,7 +164,9 @@ public class ArticleCommandService {
             long replies = commentRepository.countByParentComment_Id(comment.getId());
             delta += (int) replies;
         }
+        Long articleId = comment.getArticle().getId();
+        articleRepository.findByIdForUpdate(articleId); // 댓글 작성과 같은 순서로 글 행을 먼저 잠근다
         commentRepository.delete(comment);
-        comment.getArticle().decreaseCommentBy(delta);
+        articleRepository.decreaseCommentCount(articleId, delta);
     }
 }
