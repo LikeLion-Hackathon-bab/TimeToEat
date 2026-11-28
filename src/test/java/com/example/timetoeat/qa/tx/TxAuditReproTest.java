@@ -269,7 +269,7 @@ class TxAuditReproTest {
         new TransactionTemplate(txManager).executeWithoutResult(s ->
                 mealStatuses.save(com.example.timetoeat.domain.meal.entity.MemberMealStatus.of(members.findById(author.getId()).orElseThrow())));
 
-        HIDE_EXISTING_MEAL_STATUS.set(true); // 이 리스너는 글쓴이 행을 아직 못 봤다
+        // 지금 코드는 먼저 읽지 않고 늘 insertIfAbsent 로 시작하므로, 이미 있는 글쓴이 행에 바로 부딪히는 경우와 같다
         try {
             mealListener.handle(new ArticleCreatedEvent(a.getId(), author.getId(), a.getImageUrl(), LocalDateTime.of(2026, 11, 28, 12, 0)));
         } catch (RuntimeException expectedInProdItIsSwallowed) {
