@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.LinkedHashSet;
@@ -29,6 +30,7 @@ public class ArticleAiCommandService {
     private final MealLogRepository mealLogRepository;
     private final ArticleTagRepository articleTagRepository;
     private final EntityManager em;
+    private final Clock clock;
 
     public void upsertMealLog(Long articleId, AiInferenceUpsertRequest req) {
 
@@ -36,6 +38,12 @@ public class ArticleAiCommandService {
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
         Instant tsUtc = req.getTimestamp().withOffsetSameInstant(ZoneOffset.UTC).toInstant();
+        // 식사 시간은 고정값(아침 09:00 등)이라 올린 시각보다 늦을 수 있다. 이미 먹은 사진이므로 올린 시각을 넘지 않게 한다.
+        // 넘으면 최근 72시간(지금까지) 조회에서 빠져 "최근에 먹은 메뉴"에 안 나온다.
+        Instant now = Instant.now(clock);
+        if (tsUtc.isAfter(now)) {
+            tsUtc = now;
+        }
 
         // 글 작성자 + 태그된 모든 사용자
         Set<Long> targetMemberIds = new LinkedHashSet<>();
