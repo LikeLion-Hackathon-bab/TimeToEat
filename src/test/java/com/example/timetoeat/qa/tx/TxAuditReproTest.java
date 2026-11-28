@@ -185,11 +185,11 @@ class TxAuditReproTest {
     void tx1_demoRefreshRejectedShouldDeleteStoredToken() {
         MemberEntity demo = member("qa_demo1@users.noreply.babmuckdang");
         String refresh = jwt.issueForMember(demo.getId()).getRefreshToken();
-        assertTrue(refreshTokens.findByMemberId(demo.getId()).isPresent());
+        assertTrue(refreshTokens.existsByMemberId(demo.getId()));
 
         assertThrows(CustomException.class, () -> jwt.reissue(refresh)); // 시연 창 없음 = 닫힘
 
-        assertTrue(refreshTokens.findByMemberId(demo.getId()).isEmpty(),
+        assertFalse(refreshTokens.existsByMemberId(demo.getId()),
                 "거절하면서 지운 refresh 토큰이 DB에 남아 있다(삭제가 같은 트랜잭션과 함께 롤백됨)");
     }
 
@@ -251,6 +251,8 @@ class TxAuditReproTest {
         HIDE_EXISTING_REFRESH.set(true); // 이 요청은 잠금 조회 때 다른 탭의 행을 아직 못 봤다
         var token = assertDoesNotThrow(() -> jwt.issueForMember(m.getId()),
                 "유니크 충돌 뒤 update 로 넘어가는 경로가 실패한다(rollback-only, 또는 실패한 엔티티가 남은 세션 flush)");
-        assertEquals(token.getRefreshToken(), refreshTokens.findByMemberId(m.getId()).orElseThrow().getToken());
+        // 기기마다 행을 두므로 다른 탭의 행과 이번 로그인 행이 함께 남는다(#206 같은 계정 여러 기기)
+        assertTrue(refreshTokens.existsByToken(token.getRefreshToken()));
+        assertTrue(refreshTokens.existsByToken("other-tab-token"));
     }
 }
