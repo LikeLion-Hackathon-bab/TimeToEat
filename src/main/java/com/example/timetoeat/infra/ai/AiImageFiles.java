@@ -27,6 +27,8 @@ public final class AiImageFiles {
     static final long MAX_PIXELS = 25_000_000L;
     static final int CONNECT_TIMEOUT_MS = 3_000;
     static final int READ_TIMEOUT_MS = 5_000;
+    /** 읽기 시간 제한은 한 번 읽을 때마다 새로 걸린다. 1바이트씩 천천히 보내면 끝이 없으니 전체 시간도 막는다. */
+    static long TOTAL_TIMEOUT_MS = 10_000;
 
     /** 크기·해상도 제한에 걸린 사진. 다시 시도해도 같으니 재시도하지 않는다. */
     public static class RejectedImageException extends IOException {
@@ -67,9 +69,11 @@ public final class AiImageFiles {
         try (var os = Files.newOutputStream(out)) {
             byte[] buf = new byte[64 * 1024];
             long total = 0;
+            long deadline = System.nanoTime() + TOTAL_TIMEOUT_MS * 1_000_000L;
             int r;
             while ((r = in.read(buf)) != -1) {
                 total += r;
+                if (System.nanoTime() > deadline) throw new RejectedImageException("사진 내려받기가 너무 느림: " + TOTAL_TIMEOUT_MS + "ms 초과");
                 if (total > MAX_BYTES) throw new RejectedImageException("사진이 너무 큼: 15MB 초과");
                 os.write(buf, 0, r);
             }
