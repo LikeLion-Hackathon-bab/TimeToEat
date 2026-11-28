@@ -68,7 +68,21 @@ public class ArticleImageFetcher {
                 || a.isSiteLocalAddress() || a.isMulticastAddress()) return true;
         byte[] b = a.getAddress();
         if (a instanceof Inet6Address) {
-            return (b[0] & 0xFE) == 0xFC; // fc00::/7 고유 로컬
+            if ((b[0] & 0xFE) == 0xFC) return true; // fc00::/7 고유 로컬
+            // IPv4 를 품은 IPv6: ::a.b.c.d(호환), 64:ff9b::/96(NAT64), 2002::/16(6to4). 안의 IPv4 로 다시 판단한다.
+            boolean first12Zero = true;
+            for (int i = 0; i < 12; i++) if (b[i] != 0) { first12Zero = false; break; }
+            boolean nat64 = b[0] == 0 && b[1] == 0x64 && (b[2] & 0xFF) == 0xFF && (b[3] & 0xFF) == 0x9B;
+            for (int i = 4; nat64 && i < 12; i++) if (b[i] != 0) nat64 = false;
+            byte[] v4 = null;
+            if (first12Zero || nat64) v4 = java.util.Arrays.copyOfRange(b, 12, 16);
+            else if (b[0] == 0x20 && b[1] == 0x02) v4 = java.util.Arrays.copyOfRange(b, 2, 6);
+            if (v4 == null) return false;
+            try {
+                return isInternal(InetAddress.getByAddress(v4));
+            } catch (java.net.UnknownHostException e) {
+                return true;
+            }
         }
         int b0 = b[0] & 0xFF, b1 = b[1] & 0xFF;
         return b0 == 0                                  // 0.0.0.0/8
