@@ -61,6 +61,8 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
         String uri = request.getRequestURI();
-        return uri.startsWith("/oauth2/") || uri.startsWith("/login/oauth2/");
+        // 갱신·로그아웃·시연 로그인은 access 토큰 없이 쓰는 경로다. 낡은 Authorization 헤더가 같이 와도 401 로 막지 않는다.
+        return uri.startsWith("/oauth2/") || uri.startsWith("/login/oauth2/")
+                || uri.equals("/api/v1/auth/refresh") || uri.equals("/api/v1/auth/logout") || uri.equals("/api/v1/auth/demo-login");
     }
 }
