@@ -92,6 +92,17 @@ public class MealStatusService {
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
     }
 
+    /**
+     * 여러 회원을 한 번에 "먹음" 처리(글 작성 리스너). 행은 {@link MealStatusRowCreator} 가 미리 만들어 두고,
+     * 여기서는 회원 id 오름차순으로 잠금 읽기와 UPDATE만 한다. 이미 있는 행의 기록 잠금만 같은 순서로 잡아 교착이 없다.
+     */
+    public void markAteAll(java.util.SortedSet<Long> memberIds, LocalDateTime when) {
+        for (Long id : memberIds) {
+            var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
+            status.ate(when);
+        }
+    }
+
     public void markAte(Long memberId, LocalDateTime when) {
         var status = getOrCreate(memberId);
         status.ate(when); // lastMealAt = when, manualFastingSince = null
