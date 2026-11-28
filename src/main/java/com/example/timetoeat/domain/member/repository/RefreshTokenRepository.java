@@ -23,8 +23,20 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("select rt from RefreshToken rt where rt.id = :id")
     Optional<RefreshToken> findByIdForUpdate(@Param("id") Long id);
 
-    /** 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다. */
+    /**
+     * 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다.
+     * 잠금 읽기로 최신 커밋 행을 본다. 일반 읽기는 트랜잭션 첫 조회 때의 스냅숏이라
+     * 앞서 줄 서 있던 로그인이 넣은 행을 못 보고 상한을 넘긴다(REPEATABLE READ).
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<RefreshToken> findAllByMemberIdOrderByUpdatedAtDescIdDesc(Long memberId);
+
+    /**
+     * 로그인 시작에서 회원 행을 잠가 같은 회원의 로그인을 줄 세운다.
+     * 이 잠금이 없으면 만료 행 범위 삭제의 갭 잠금과 새 행 insert가 서로 엇갈려 첫 로그인 동시 요청이 교착된다.
+     */
+    @Query(value = "select id from member where id = :id for update", nativeQuery = true)
+    Long lockMember(@Param("id") Long id);
 
     boolean existsByMemberId(Long memberId);
 

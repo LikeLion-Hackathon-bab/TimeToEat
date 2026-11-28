@@ -46,6 +46,8 @@ public class JwtService {
     @Transactional
     public TokenDto issueForMember(Long memberId) {
         MemberEntity memberEntity = memberService.getById(memberId);
+        // 같은 회원 로그인은 여기서 차례로 처리된다. 뒤의 만료 삭제·저장·상한 정리가 겹치지 않는다.
+        refreshTokenRepository.lockMember(memberId);
 
         Date now = new Date();
         TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now);
