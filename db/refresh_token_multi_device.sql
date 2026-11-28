@@ -20,6 +20,8 @@ PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- 확인: SHOW INDEX FROM refresh_token;  → member_id 는 idx_refresh_token_member(Non_unique=1)만, token 유니크는 그대로
 -- 되돌리기(이전 버전으로 돌아갈 때): 회원마다 가장 최근 행만 남기고 지운 뒤 유니크를 다시 건다.
---   DELETE rt FROM refresh_token rt JOIN refresh_token newer
---     ON newer.member_id = rt.member_id AND (newer.updated_at > rt.updated_at OR (newer.updated_at = rt.updated_at AND newer.id > rt.id));
+--   (자기 조인 DELETE는 작은 표에서 MySQL 실행 계획 때문에 0행을 지울 수 있어 파생 테이블로 고른다)
+--   DELETE FROM refresh_token WHERE id IN (
+--     SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY member_id ORDER BY updated_at DESC, id DESC) AS rn
+--                     FROM refresh_token) r WHERE r.rn > 1);
 --   ALTER TABLE refresh_token ADD CONSTRAINT uk_refresh_token_member UNIQUE (member_id);
