@@ -36,7 +36,7 @@ class MealStatusLockWaitIT extends QaIntegrationSupport {
     private static final LocalDateTime WHEN = LocalDateTime.of(2026, 11, 28, 12, 0);
 
     @Test
-    void lockWaitTimeoutIsShortAndNotRetried() throws Exception {
+    void lockWaitTimeoutIsShortAndUnlockedMembersAreSaved() throws Exception {
         var a = member("글쓴이");
         var b = member("잡힌친구");
         meal.markAte(a.getId());
@@ -46,7 +46,7 @@ class MealStatusLockWaitIT extends QaIntegrationSupport {
                 .mealDate(LocalDate.of(2026, 11, 28)).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
         jdbc.update("insert into article_tag(article_id, tagged_member_id) values (?, ?)", art.getId(), b.getId());
 
-        // 다른 요청이 B의 행을 12초 동안 잡고 있다
+        // 다른 요청이 B의 행을 12초 동안 잡고 있다(한 번에 처리 5초 + B 따로 5초보다 길게)
         var locked = new CountDownLatch(1);
         var pool = Executors.newSingleThreadExecutor();
         var holder = pool.submit(() -> new TransactionTemplate(txManager).executeWithoutResult(s -> {
@@ -63,10 +63,11 @@ class MealStatusLockWaitIT extends QaIntegrationSupport {
         holder.get(30, TimeUnit.SECONDS);
         pool.shutdownNow();
 
-        assertTrue(ms >= 4_000 && ms < 9_000, "한 번만 짧게(약 5초) 기다려야 한다: " + ms + "ms");
-        // 한 트랜잭션이라 A도 같이 롤백된다(일부만 바뀐 상태가 남지 않음)
-        assertEquals(0, jdbc.queryForObject("select count(*) from member_meal_status where member_id in (?, ?) and last_meal_at is not null",
-                Integer.class, a.getId(), b.getId()));
+        // 한 번에 처리(5초) 실패 → 회원마다 다시(잡힌 B만 5초 더). 50초씩 세 번 기다리지 않는다.
+        assertTrue(ms >= 9_000 && ms < 14_000, "짧게 기다리고 회원마다 한 번씩만 다시 해야 한다: " + ms + "ms");
+        // 잡히지 않은 글쓴이는 저장되고, 잡혀 있던 친구만 그대로다
+        assertNotNull(jdbc.queryForObject("select last_meal_at from member_meal_status where member_id=?", LocalDateTime.class, a.getId()));
+        assertNull(jdbc.queryForObject("select last_meal_at from member_meal_status where member_id=?", LocalDateTime.class, b.getId()));
     }
 
     @Test
@@ -79,5 +80,15 @@ class MealStatusLockWaitIT extends QaIntegrationSupport {
             return jdbc.queryForObject("select @@session.innodb_lock_wait_timeout", Integer.class); // 같은 트랜잭션 = 같은 연결
         });
         assertEquals(before, after);
+    }
+
+    @Autowired com.example.timetoeat.domain.meal.service.ShortLockWait shortLockWait;
+
+    /** 트랜잭션 밖에서는 set 과 되돌리기가 다른 연결로 갈 수 있어 쓰지 못하게 막는다. */
+    @Test
+    void shortLockWaitRefusesOutsideTransaction() {
+        assertThrows(IllegalStateException.class, () -> shortLockWait.run(5, () -> 1));
+        Integer inTx = new TransactionTemplate(txManager).execute(s -> shortLockWait.run(5, () -> 1));
+        assertEquals(Integer.valueOf(1), inTx);
     }
 }
