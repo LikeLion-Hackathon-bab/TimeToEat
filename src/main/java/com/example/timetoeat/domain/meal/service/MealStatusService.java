@@ -84,7 +84,8 @@ public class MealStatusService {
         // save 로 만들면 동시에 처음 만드는 요청과 유니크 충돌이 나서 트랜잭션 전체가 롤백된다(TX-5).
         // 같이 처리하던 태그된 친구들 상태까지 사라지므로, 충돌 없이 만들고 다시 읽는다.
         repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
-        return repo.findByMember_Id(memberId)
+        // 일반 조회는 이 트랜잭션의 첫 조회 시점 스냅샷을 봐서, 다른 요청이 방금 만든 행이 안 보였다(MEMBER_NOT_FOUND).
+        return repo.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
     }
 
