@@ -24,6 +24,8 @@ public class MealStatusService {
 
     private final MemberMealStatusRepository repo;
     private final MemberJpaRepository memberRepo;
+    private final ShortLockWait shortLockWait;
+    private final jakarta.persistence.EntityManager em;
     @Qualifier("kstClock")
     private final Clock clock;
 
@@ -97,11 +99,18 @@ public class MealStatusService {
      * 여기서는 회원 id 오름차순으로 잠금 읽기와 UPDATE만 한다. 이미 있는 행의 기록 잠금만 같은 순서로 잡아 교착이 없다.
      */
     public void markAteAll(java.util.SortedSet<Long> memberIds, LocalDateTime when) {
-        for (Long id : memberIds) {
-            var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
-            status.ate(when);
-        }
+        // 잠금 대기는 짧게(LISTENER_LOCK_WAIT_SECONDS). 리스너는 요청 스레드에서 돌아 기본 50초를 다 기다리면 응답이 늦는다.
+        shortLockWait.run(LISTENER_LOCK_WAIT_SECONDS, () -> {
+            for (Long id : memberIds) {
+                var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
+                status.ate(when);
+            }
+            em.flush(); // 대기 제한을 되돌리기 전에 UPDATE까지 보낸다
+            return null;
+        });
     }
+
+    static final int LISTENER_LOCK_WAIT_SECONDS = 5;
 
     public void markAte(Long memberId, LocalDateTime when) {
         var status = getOrCreate(memberId);
