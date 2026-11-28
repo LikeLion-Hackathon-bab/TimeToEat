@@ -78,11 +78,6 @@ public class Article extends BaseTimeEntity {
         this.method = method;         // 선택값(요청에서는 필수)
     }
 
-    public void increaseLike()    { this.likeCount++; }
-    public void decreaseLike()    { this.likeCount = Math.max(0, this.likeCount - 1); }
-    public void increaseComment() { this.commentCount++; }
-    public void decreaseComment() { this.commentCount = Math.max(0, this.commentCount - 1); }
-
     // 권한 체크
     public boolean isAuthoredBy(Long memberId) {
         return author != null && Objects.equals(author.getId(), memberId);
@@ -97,10 +92,5 @@ public class Article extends BaseTimeEntity {
     @Transient
     public boolean isExpiredForHome(LocalDateTime now) {
         return getExpiresAt().isBefore(now);
-    }
-
-    public void decreaseCommentBy(int n) {
-        if (n <= 0) return;
-        this.commentCount = Math.max(0, this.commentCount - n);
     }
 }
