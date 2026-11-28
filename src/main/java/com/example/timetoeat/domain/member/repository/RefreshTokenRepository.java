@@ -8,30 +8,33 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
+/** refresh 토큰은 기기(로그인)마다 한 행이다. 회원 한 명이 여러 행을 가질 수 있다. */
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
+    /** 갱신·로그아웃은 쿠키의 토큰 행을 잠그고 처리한다(같은 기기의 동시 갱신 직렬화). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select rt from RefreshToken rt where rt.memberId = :memberId")
-    Optional<RefreshToken> findByMemberIdForUpdate(@Param("memberId") Long memberId);
+    @Query("select rt from RefreshToken rt where rt.token = :token")
+    Optional<RefreshToken> findByTokenForUpdate(@Param("token") String token);
 
-    Optional<RefreshToken> findByMemberId(Long memberId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select rt from RefreshToken rt where rt.id = :id")
+    Optional<RefreshToken> findByIdForUpdate(@Param("id") Long id);
+
+    /** 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다. */
+    List<RefreshToken> findAllByMemberIdOrderByUpdatedAtDescIdDesc(Long memberId);
+
+    boolean existsByMemberId(Long memberId);
 
     boolean existsByToken(String token);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from RefreshToken rt where rt.memberId = :memberId and rt.expiredAt < :now")
+    int deleteExpiredByMemberId(@Param("memberId") Long memberId, @Param("now") Date now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken rt where rt.memberId = :memberId")
     void deleteAllByMemberId(@Param("memberId") Long memberId);
-
-    /**
-     * 회원의 refresh 를 넣거나 바꾼다(member_id 유니크). 첫 로그인 두 건이 겹쳐도 충돌 예외가 없다(TX-4).
-     * 예외를 잡고 update 로 넘어가던 방식은 트랜잭션이 rollback-only 가 되어 로그인이 500 이었다.
-     */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "insert into refresh_token (member_id, token, expired_at, revoked, created_at, updated_at) "
-            + "values (:memberId, :token, :expiredAt, false, :now, :now) "
-            + "on duplicate key update token = :token, expired_at = :expiredAt, revoked = false, updated_at = :now",
-            nativeQuery = true)
-    int upsert(@Param("memberId") Long memberId, @Param("token") String token,
-               @Param("expiredAt") java.sql.Timestamp expiredAt, @Param("now") java.time.LocalDateTime now);
 }

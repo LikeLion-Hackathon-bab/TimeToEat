@@ -57,6 +57,8 @@ public class DemoLoginController {
         log.warn("시연 로그인 {}: account={}, ip={}", r.outcome(), account, ip);
         return switch (r.outcome()) {
             case OK -> {
+                CookieUtil.getCookie(request, CookieUtil.REFRESH_TOKEN_COOKIE_NAME)
+                        .ifPresent(c -> service.retirePrevious(c.getValue()));
                 CookieUtil.deleteCookie(request, response, CookieUtil.REFRESH_TOKEN_COOKIE_NAME);
                 CookieUtil.addCookie(response, CookieUtil.REFRESH_TOKEN_COOKIE_NAME, r.tokens().getRefreshToken(),
                         (int) TimeUnit.MILLISECONDS.toSeconds(r.tokens().getRefreshTokenMaxAge()));
