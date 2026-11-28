@@ -119,6 +119,29 @@ public class ArticleCommandService {
         return ArticleLikeToggleResponse.of(true, currentLikeCount(articleId));
     }
 
+    /**
+     * '좋아요' 상태를 정한다(PUT=true, DELETE=false). 같은 요청을 몇 번 보내도 결과가 같다.
+     * 토글과 같이 글 행을 먼저 잠가서 같은 글의 좋아요 요청끼리 차례로 처리한다(MySQL 교착 방지).
+     */
+    public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
+        Article article = articleRepository.findByIdForUpdate(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        Long authorId = article.getAuthor().getId();
+        boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
+        if (like && !present) {
+            if (likeRepository.insertIfAbsent(articleId, memberId) == 1) {
+                articleRepository.increaseLikeCount(articleId);
+                applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.PostLiked(
+                        articleId, authorId, memberId)); // F25: 커밋 뒤 알림
+            }
+        } else if (!like && present) {
+            if (likeRepository.deleteLike(articleId, memberId) == 1) {
+                articleRepository.decreaseLikeCount(articleId);
+            }
+        }
+        return ArticleLikeToggleResponse.of(like, currentLikeCount(articleId));
+    }
+
     private int currentLikeCount(Long articleId) {
         return articleRepository.findLikeCount(articleId).orElse(0);
     }
