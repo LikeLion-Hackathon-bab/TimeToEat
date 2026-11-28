@@ -51,7 +51,12 @@ public class JwtService {
         return tokenDto;
     }
 
-    @Transactional
+    /** 시연이 닫혀 refresh 를 거절할 때. 토큰 삭제는 커밋해야 하므로 이 예외에는 롤백하지 않는다(TX-1). */
+    static class DemoRefreshClosedException extends CustomException {
+        DemoRefreshClosedException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
+    }
+
+    @Transactional(noRollbackFor = DemoRefreshClosedException.class)
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -78,7 +83,7 @@ public class JwtService {
         if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
                 && (demoWindow == null || !demoWindow.isOpen())) {
             refreshTokenRepository.deleteAllByMemberId(memberId);
-            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
+            throw new DemoRefreshClosedException();
         }
         TokenDto tokenDto = jwtProvider.issueToken(member, now);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
