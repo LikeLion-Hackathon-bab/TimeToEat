@@ -104,7 +104,7 @@ class SpringServiceDefectReproTest {
                         && !h.getAchievedAt().isBefore(i.getArgument(2)) && !h.getAchievedAt().isAfter(i.getArgument(3))));
         when(repo.save(any())).thenAnswer(i -> { history.add(i.getArgument(0)); return i.getArgument(0); });
         var members = mock(MemberJpaRepository.class);
-        when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
+        when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
         return new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
                 Clock.fixed(day.atTime(20, 0).atZone(KST).toInstant(), KST));
     }
@@ -149,7 +149,7 @@ class SpringServiceDefectReproTest {
         when(status.getMyStatus(1L)).thenReturn(ChallengeStatusResponse.of(Collections.nCopies(7, true), 7, 30, 30, true, true));
         var repo = mock(ChallengeRewardHistoryRepository.class);
         var members = mock(MemberJpaRepository.class);
-        when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
+        when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
         var svc = new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
                 Clock.fixed(lastDay.atTime(20, 0).atZone(KST).toInstant(), KST));
         svc.claim(1L, RewardType.MONTH);
