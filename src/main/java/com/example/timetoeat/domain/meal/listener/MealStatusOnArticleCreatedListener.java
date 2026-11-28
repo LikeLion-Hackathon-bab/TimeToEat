@@ -2,8 +2,11 @@ package com.example.timetoeat.domain.meal.listener;
 
 import com.example.timetoeat.domain.article.event.ArticleCreatedEvent;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.meal.service.MealStatusRowCreator;
 import com.example.timetoeat.domain.meal.service.MealStatusService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,23 +15,41 @@ import org.springframework.transaction.event.TransactionPhase;
 
 import java.util.TreeSet;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class MealStatusOnArticleCreatedListener {
 
+    static final int MAX_ATTEMPTS = 3;
+
     private final MealStatusService mealStatusService;
+    private final MealStatusRowCreator rowCreator;
     private final ArticleTagRepository tagRepository;
 
     // ArticleCommandService#createArticle() 에서 발행되는 이벤트를 AFTER_COMMIT에 처리
     // AFTER_COMMIT 시점의 REQUIRED 호출은 이미 커밋된 트랜잭션에 참여해 쓰기가 사라진다(F81).
-    // 새 트랜잭션으로 글쓴이·태그된 멤버의 식사 상태를 한 번에 커밋한다.
+    // NOT_SUPPORTED로 그 자원을 떼어 두고, 아래 서비스 호출이 각자 트랜잭션을 열어 커밋한다.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void handle(ArticleCreatedEvent e) {
-        // 글쓴이와 태그된 멤버 모두 ON. 회원 id 오름차순으로 잠근다.
-        // 글쓴이→태그 순이면, 서로를 태그한 두 친구가 동시에 올릴 때 서로의 행을 기다리며 교착이 났다.
+        // 글쓴이와 태그된 멤버 모두 ON. 회원 id 오름차순으로 처리한다.
+        // 글쓴이→태그 순이면, 서로를 태그한 두 친구가 동시에 올릴 때 서로의 행을 기다리며 교착이 났다(#217).
         var memberIds = new TreeSet<Long>(tagRepository.findTaggedMemberIdsByArticleId(e.getArticleId()));
         memberIds.add(e.getAuthorId());
-        memberIds.forEach(id -> mealStatusService.markAte(id, e.getMealAtKst()));
+
+        // 1) 없는 행은 회원마다 따로 커밋해 먼저 만든다. 한 트랜잭션에서 여러 새 행을 만들면 id 순이어도 교착이 났다(#221).
+        memberIds.forEach(rowCreator::ensureRow);
+
+        // 2) 한 트랜잭션에서 id 순 잠금 읽기 + UPDATE. 그래도 잠금 실패가 나면 몇 번 다시 한다.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                mealStatusService.markAteAll(memberIds, e.getMealAtKst());
+                return;
+            } catch (PessimisticLockingFailureException ex) {
+                if (attempt >= MAX_ATTEMPTS) throw ex;
+                log.warn("meal status lock failed, retry {}/{}. articleId={}", attempt, MAX_ATTEMPTS, e.getArticleId());
+                try { Thread.sleep(30L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw ex; }
+            }
+        }
     }
 }
