@@ -78,13 +78,14 @@ public class MealStatusService {
     }
 
     private MemberMealStatus getOrCreate(Long memberId) {
-        var found = repo.findByMember_Id(memberId);
-        if (found.isPresent()) return found.get();
         if (!memberRepo.existsById(memberId)) throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
-        // save 로 만들면 동시에 처음 만드는 요청과 유니크 충돌이 나서 트랜잭션 전체가 롤백된다(TX-5).
-        // 같이 처리하던 태그된 친구들 상태까지 사라지므로, 충돌 없이 만들고 다시 읽는다.
+        // 행이 있든 없든 insertIfAbsent(on duplicate key update) 한 번으로 그 행의 배타 잠금을 바로 잡는다.
+        // - save 로 만들면 동시 첫 생성이 유니크 충돌로 트랜잭션 전체를 롤백했다(TX-5).
+        // - 일반 조회 뒤 수정하면 잠금이 커밋 직전 UPDATE 때 잡혀, 서로 태그한 두 친구가 동시에 올릴 때 교착이 났다.
+        //   잠금 읽기(for update)를 먼저 하면 행이 없을 때 갭 잠금끼리 엇갈려 첫 생성에서 교착이 난다.
+        // 여러 회원을 처리할 때는 부르는 쪽이 회원 id 오름차순으로 부른다.
         repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
-        // 일반 조회는 이 트랜잭션의 첫 조회 시점 스냅샷을 봐서, 다른 요청이 방금 만든 행이 안 보였다(MEMBER_NOT_FOUND).
+        // 잠금 읽기라 이 트랜잭션의 스냅샷이 아니라 최신 커밋을 본다.
         return repo.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
     }
