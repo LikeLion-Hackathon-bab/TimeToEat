@@ -38,6 +38,53 @@ class UniqueGuardsIT extends QaIntegrationSupport {
                 from, to, status, LocalDateTime.now());
     }
 
+    /** db/ 파일을 표 이름만 바꿔서 실행한다. 행이 거의 없는 새 표에서만 나는 실행 계획 문제를 잡으려고 쓴다. */
+    private void applyOn(String file, String table, String scratch) throws Exception {
+        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("db/" + file))
+                .replaceAll("\\b" + table + "\\b", scratch);
+        new ResourceDatabasePopulator(new org.springframework.core.io.ByteArrayResource(sql.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .execute(dataSource);
+    }
+
+    /**
+     * 운영 표처럼 post_id·member_id 에 인덱스가 따로 있는 작은 표에서, 3건씩 중복된 쌍 두 개를 정리한다.
+     * 자기 조인 DELETE 는 MySQL 8.0 에서 이 모양일 때 0행을 지워 제약 생성이 1062 로 멈췄다(리뷰 재현).
+     */
+    @Test
+    void dedupeWorksOnSmallTablesWithSeparateFkIndexes() throws Exception {
+        jdbc.execute("drop table if exists participation_dedupe_t");
+        jdbc.execute("create table participation_dedupe_t (id bigint auto_increment primary key, post_id bigint not null, "
+                + "member_id bigint not null, key ix_t_post (post_id), key ix_t_member (member_id))");
+        jdbc.execute("drop table if exists invitation_dedupe_t");
+        jdbc.execute("create table invitation_dedupe_t (id bigint auto_increment primary key, inviter_id bigint not null, "
+                + "invitee_id bigint not null, message varchar(255), status varchar(20), created_at datetime(6), "
+                + "key ix_t_inviter (inviter_id), key ix_t_invitee (invitee_id))");
+        try {
+            jdbc.execute("insert into participation_dedupe_t (post_id, member_id) values "
+                    + "(1,1),(1,2),(2,1),(1,1),(1,1),(2,2),(2,1),(2,1)");
+            jdbc.execute("insert into invitation_dedupe_t (inviter_id, invitee_id, status) values "
+                    + "(1,2,'PENDING'),(1,2,'REJECTED'),(2,1,'PENDING'),(3,4,'PENDING'),(1,2,'PENDING'),(3,4,'APPROVED'),(1,2,'PENDING'),(3,4,'PENDING')");
+
+            applyOn("participation_unique.sql", "participation", "participation_dedupe_t");
+            applyOn("invitation_pending_unique.sql", "invitation", "invitation_dedupe_t");
+
+            assertEquals(java.util.List.of(1L, 2L, 3L, 6L),
+                    jdbc.queryForList("select id from participation_dedupe_t order by id", Long.class), "쌍마다 가장 먼저 들어온 행만");
+            assertEquals(java.util.List.of(1L, 4L, 5L),
+                    jdbc.queryForList("select id from invitation_dedupe_t where status='CANCELLED' order by id", Long.class),
+                    "쌍마다 가장 최근 PENDING 만 남기고 취소");
+            assertEquals(java.util.List.of(3L, 7L, 8L),
+                    jdbc.queryForList("select id from invitation_dedupe_t where status='PENDING' order by id", Long.class));
+            assertEquals(java.util.List.of(2L, 6L),
+                    jdbc.queryForList("select id from invitation_dedupe_t where status in ('REJECTED','APPROVED') order by id", Long.class));
+            assertTrue(hasIndex("participation_dedupe_t", "uk_participation_post_member"));
+            assertTrue(hasIndex("invitation_dedupe_t", "uk_invitation_pending_pair"));
+        } finally {
+            jdbc.execute("drop table if exists participation_dedupe_t");
+            jdbc.execute("drop table if exists invitation_dedupe_t");
+        }
+    }
+
     @AfterEach
     void restore() {
         // 다른 시험이 쓰는 스키마를 원래대로(참여 제약 있음) 둔다
