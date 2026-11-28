@@ -40,4 +40,24 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             LocalDateTime startInclusive,
             LocalDateTime endExclusive
     );
+
+    // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.likeCount = a.likeCount + 1 where a.id = :id")
+    int increaseLikeCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.likeCount = case when a.likeCount > 0 then a.likeCount - 1 else 0 end where a.id = :id")
+    int decreaseLikeCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.commentCount = a.commentCount + 1 where a.id = :id")
+    int increaseCommentCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.commentCount = case when a.commentCount > :n then a.commentCount - :n else 0 end where a.id = :id")
+    int decreaseCommentCount(@Param("id") Long id, @Param("n") int n);
+
+    @Query("select a.likeCount from Article a where a.id = :id")
+    Optional<Integer> findLikeCount(@Param("id") Long id);
 }
