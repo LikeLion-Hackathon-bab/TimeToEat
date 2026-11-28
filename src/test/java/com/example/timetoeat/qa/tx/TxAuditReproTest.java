@@ -177,6 +177,23 @@ class TxAuditReproTest {
     }
 
     /**
+     * TX-1 시연 회원 refresh 거절 시 토큰 삭제가 롤백된다.
+     * JwtService.reissue 는 deleteAllByMemberId 뒤 CustomException 을 던진다. @Transactional 은 RuntimeException 에 롤백하므로
+     * 삭제가 커밋되지 않는다. 기존 DemoMemberReissueTest 는 mock 으로 "삭제 호출"만 확인해서 이 문제를 못 잡는다.
+     */
+    @Test
+    void tx1_demoRefreshRejectedShouldDeleteStoredToken() {
+        MemberEntity demo = member("qa_demo1@users.noreply.babmuckdang");
+        String refresh = jwt.issueForMember(demo.getId()).getRefreshToken();
+        assertTrue(refreshTokens.findByMemberId(demo.getId()).isPresent());
+
+        assertThrows(CustomException.class, () -> jwt.reissue(refresh)); // 시연 창 없음 = 닫힘
+
+        assertTrue(refreshTokens.findByMemberId(demo.getId()).isEmpty(),
+                "거절하면서 지운 refresh 토큰이 DB에 남아 있다(삭제가 같은 트랜잭션과 함께 롤백됨)");
+    }
+
+    /**
      * TX-2 좋아요 두 번 빠르게 누르기(같은 회원 동시 요청). 둘 다 "없음"을 본 뒤 하나가 유니크 충돌을 받는다.
      * toggleLike 는 DataIntegrityViolationException 을 잡고 정상 응답을 만들지만, 저장소 프록시가 이미 트랜잭션을
      * rollback-only 로 표시했으므로 커밋 때 UnexpectedRollbackException(500)이 난다.
