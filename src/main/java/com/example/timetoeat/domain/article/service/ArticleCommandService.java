@@ -175,7 +175,13 @@ public class ArticleCommandService {
 
     // 댓글 삭제 (글 소유자: 모든 댓글 / 댓글 작성자: 본인 댓글만)
     public void deleteComment(Long commentId, Long requesterId) {
-        ArticleComment comment = commentRepository.findById(commentId)
+        // 글 id만 먼저 알아내고, 댓글 작성과 같은 순서로 글 행을 잠근 뒤에 댓글·답글을 다시 본다.
+        // 잠금 전에 답글 수를 세면 잠금을 기다리는 사이 달린 답글을 빼먹어 comment_count가 남는다.
+        Long articleId = commentRepository.findArticleIdById(commentId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
+        articleRepository.findByIdForUpdate(articleId);
+        // 잠금 읽기라 최신 커밋을 본다. 다른 사람이 먼저 지웠으면 404(전에는 delete 0행으로 500).
+        ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
 
         boolean isArticleOwner = comment.getArticle().isAuthoredBy(requesterId);
@@ -184,11 +190,8 @@ public class ArticleCommandService {
 
         int delta = 1;
         if (comment.getParentComment() == null) {
-            long replies = commentRepository.countByParentComment_Id(comment.getId());
-            delta += (int) replies;
+            delta += (int) commentRepository.countRepliesForUpdate(comment.getId()); // 답글은 DB에서 같이 지워진다
         }
-        Long articleId = comment.getArticle().getId();
-        articleRepository.findByIdForUpdate(articleId); // 댓글 작성과 같은 순서로 글 행을 먼저 잠근다
         commentRepository.delete(comment);
         articleRepository.decreaseCommentCount(articleId, delta);
     }
