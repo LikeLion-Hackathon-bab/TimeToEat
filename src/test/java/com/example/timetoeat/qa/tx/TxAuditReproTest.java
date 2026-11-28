@@ -110,7 +110,8 @@ class TxAuditReproTest {
         @Bean @Primary
         MemberMealStatusRepository mealHook(@Qualifier("memberMealStatusRepository") MemberMealStatusRepository real) {
             return wrap(MemberMealStatusRepository.class, real, (m, a) ->
-                    m.equals("findByMember_Id") && HIDE_EXISTING_MEAL_STATUS.getAndSet(false) ? Optional.empty() : null);
+                    m.equals("findByMember_Id") && HIDE_EXISTING_MEAL_STATUS.getAndSet(false) ? Optional.empty()
+                    : m.equals("existsByMember_Id") && HIDE_EXISTING_MEAL_STATUS.getAndSet(false) ? Boolean.FALSE : null);
         }
     }
 
@@ -269,7 +270,7 @@ class TxAuditReproTest {
         new TransactionTemplate(txManager).executeWithoutResult(s ->
                 mealStatuses.save(com.example.timetoeat.domain.meal.entity.MemberMealStatus.of(members.findById(author.getId()).orElseThrow())));
 
-        // 지금 코드는 먼저 읽지 않고 늘 insertIfAbsent 로 시작하므로, 이미 있는 글쓴이 행에 바로 부딪히는 경우와 같다
+        HIDE_EXISTING_MEAL_STATUS.set(true); // 이 리스너는 글쓴이 행을 아직 못 봤다(있는지 확인 한 번만 속인다)
         try {
             mealListener.handle(new ArticleCreatedEvent(a.getId(), author.getId(), a.getImageUrl(), LocalDateTime.of(2026, 11, 28, 12, 0)));
         } catch (RuntimeException expectedInProdItIsSwallowed) {

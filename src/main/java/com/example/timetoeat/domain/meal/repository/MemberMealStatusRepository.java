@@ -13,6 +13,9 @@ public interface MemberMealStatusRepository extends JpaRepository<MemberMealStat
 
     Optional<MemberMealStatus> findByMember_Id(Long memberId);
 
+    /** 엔티티를 읽지 않고 행이 있는지만 본다(영속성 컨텍스트에 옛 스냅샷 엔티티를 남기지 않는다). */
+    boolean existsByMember_Id(Long memberId);
+
     List<MemberMealStatus> findByMember_IdIn(java.util.Collection<Long> ids);
 
     /** 잠금 읽기는 MySQL 반복 읽기 스냅샷이 아니라 최신 커밋을 본다. insertIfAbsent 바로 뒤에 쓴다. */
