@@ -87,13 +87,16 @@ public class ChallengeQueryService {
         boolean weekClaimed = streak >= 7 && weekRewardClaimedRecently(memberId, today);
         boolean weekReward  = streak >= 7 && !weekClaimed;
 
-        // 해당 달을 하루도 빠지지 않고 채우면 보상(말일에만 true)
-        boolean monthReward = (today.getDayOfMonth() == daysInMonth) && monthPerfectSoFar;
+        // 해당 달을 하루도 빠지지 않고 채우면 보상(말일에만 true). 이번 달 쿠폰을 이미 받았으면 false 로 내리고 claimed 로 알린다.
+        // 수령 기록의 achieved_at 은 그 달의 말일이다. 이력 조회는 말일에 다 채웠을 때만, 1회.
+        boolean monthComplete = (today.getDayOfMonth() == daysInMonth) && monthPerfectSoFar;
+        boolean monthClaimed = monthComplete && rewardRepo.existsByMember_IdAndTypeAndAchievedAt(memberId, RewardType.MONTH, ym.atEndOfMonth());
+        boolean monthReward = monthComplete && !monthClaimed;
 
         return ChallengeStatusResponse.of(
                 weekDays, 7,
                 monthCount, daysInMonth,
-                weekReward, monthReward, weekClaimed
+                weekReward, monthReward, weekClaimed, monthClaimed
         );
     }
 }
