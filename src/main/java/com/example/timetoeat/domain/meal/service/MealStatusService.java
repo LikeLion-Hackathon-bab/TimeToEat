@@ -78,9 +78,14 @@ public class MealStatusService {
     }
 
     private MemberMealStatus getOrCreate(Long memberId) {
-        var m = memberRepo.findById(memberId)
+        var found = repo.findByMember_Id(memberId);
+        if (found.isPresent()) return found.get();
+        if (!memberRepo.existsById(memberId)) throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
+        // save 로 만들면 동시에 처음 만드는 요청과 유니크 충돌이 나서 트랜잭션 전체가 롤백된다(TX-5).
+        // 같이 처리하던 태그된 친구들 상태까지 사라지므로, 충돌 없이 만들고 다시 읽는다.
+        repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
+        return repo.findByMember_Id(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-        return repo.findByMember_Id(memberId).orElseGet(() -> repo.save(MemberMealStatus.of(m)));
     }
 
     public void markAte(Long memberId, LocalDateTime when) {
