@@ -6,8 +6,11 @@
 --   SELECT post_id, member_id, COUNT(*) FROM participation GROUP BY post_id, member_id HAVING COUNT(*) > 1;
 
 -- 1) 중복 정리: 같은 (post_id, member_id) 중 id 가 가장 작은 행만 남긴다. 중복이 없으면 아무 일도 없다.
-DELETE p1 FROM participation p1
-    JOIN participation p2 ON p1.post_id = p2.post_id AND p1.member_id = p2.member_id AND p1.id > p2.id;
+--    남길 id 를 GROUP BY 로 먼저 고른다. 자기 조인 DELETE 는 post_id·member_id 에 인덱스가 따로 있는 표에서
+--    MySQL 8.0 최적화기가 0행을 고르는 일이 있어(2) 에서 1062 로 멈춤) 쓰지 않는다.
+--    안쪽을 파생 테이블로 한 번 더 감싸야 같은 표를 고치면서 읽는 1093 오류가 나지 않는다.
+DELETE FROM participation
+WHERE id NOT IN (SELECT keep_id FROM (SELECT MIN(id) AS keep_id FROM participation GROUP BY post_id, member_id) k);
 
 -- 2) 유일 제약(이미 있으면 건너뜀)
 SET @has := (SELECT COUNT(*) FROM information_schema.statistics

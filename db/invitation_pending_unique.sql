@@ -7,12 +7,12 @@
 --   SELECT inviter_id, invitee_id, COUNT(*) FROM invitation WHERE status = 'PENDING' GROUP BY 1, 2 HAVING COUNT(*) > 1;
 -- status 열에 CANCELLED 가 있어야 한다(db/invitation_cancel.sql 을 먼저 적용).
 
--- 1) 중복 정리: 같은 쌍의 PENDING 중 id 가 가장 큰(최근) 것만 남긴다.
-UPDATE invitation i1
-    JOIN invitation i2 ON i1.inviter_id = i2.inviter_id AND i1.invitee_id = i2.invitee_id
-                      AND i2.status = 'PENDING' AND i1.id < i2.id
-SET i1.status = 'CANCELLED'
-WHERE i1.status = 'PENDING';
+-- 1) 중복 정리: 같은 쌍의 PENDING 중 id 가 가장 큰(최근) 것만 남긴다. 참여 정리와 같은 이유로 자기 조인 대신
+--    남길 id 를 GROUP BY 로 먼저 고른다.
+UPDATE invitation SET status = 'CANCELLED'
+WHERE status = 'PENDING'
+  AND id NOT IN (SELECT keep_id FROM (SELECT MAX(id) AS keep_id FROM invitation WHERE status = 'PENDING'
+                                      GROUP BY inviter_id, invitee_id) k);
 
 -- 2) 식 유일 인덱스(이미 있으면 건너뜀)
 SET @has := (SELECT COUNT(*) FROM information_schema.statistics
