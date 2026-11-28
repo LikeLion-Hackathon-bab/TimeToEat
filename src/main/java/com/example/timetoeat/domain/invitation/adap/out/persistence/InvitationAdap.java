@@ -36,8 +36,14 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
                     .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                             org.springframework.http.HttpStatus.NOT_FOUND, "초대할 회원을 찾을 수 없습니다."));
             InvitationEntity invitationEntity = mapper.toEntity(invitation, inviter, invitee);
-            InvitationEntity saved = invitationRepository.save(invitationEntity);
-            return mapper.toDomain(saved);
+            try {
+                InvitationEntity saved = invitationRepository.saveAndFlush(invitationEntity);
+                return mapper.toDomain(saved);
+            } catch (org.springframework.dao.DataIntegrityViolationException dup) {
+                // uk_invitation_pending_pair(db/invitation_pending_unique.sql): 같은 보낸이→받는이 PENDING 이 이미 있다.
+                throw new com.example.timetoeat.global.error.exception.CustomException(
+                        com.example.timetoeat.domain.invitation.exception.InvitationErrorCode.ALREADY_PENDING);
+            }
         }
         if (invitationRepository.resolvePending(invitation.invitationId().id(), invitation.status()) != 1) {
             throw new org.springframework.web.server.ResponseStatusException(
