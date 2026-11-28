@@ -41,7 +41,7 @@ public class MealStatusOnArticleCreatedListener {
         // 1) 없는 행은 회원마다 따로 커밋해 먼저 만든다. 한 트랜잭션에서 여러 새 행을 만들면 id 순이어도 교착이 났다(#221).
         memberIds.forEach(rowCreator::ensureRow);
 
-        // 2) 한 트랜잭션에서 id 순 잠금 읽기 + UPDATE. 그래도 잠금 실패가 나면 몇 번 다시 한다.
+        // 2) 한 트랜잭션에서 id 순 잠금 읽기 + UPDATE. 교착이면 몇 번 다시 한다.
         for (int attempt = 1; ; attempt++) {
             try {
                 mealStatusService.markAteAll(memberIds, e.getMealAtKst());
@@ -49,10 +49,29 @@ public class MealStatusOnArticleCreatedListener {
             } catch (PessimisticLockingFailureException ex) {
                 // 교착(1213)만 다시 한다. MySQL이 바로 감지해 지연이 거의 없다.
                 // 잠금 대기 시간 초과(1205)는 누가 오래 잡고 있다는 뜻이라 다시 해도 또 기다리기만 한다.
-                if (attempt >= MAX_ATTEMPTS || !ShortLockWait.isDeadlock(ex)) throw ex;
-                log.warn("meal status lock failed, retry {}/{}. articleId={}", attempt, MAX_ATTEMPTS, e.getArticleId());
-                try { Thread.sleep(30L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw ex; }
+                if (attempt < MAX_ATTEMPTS && ShortLockWait.isDeadlock(ex)) {
+                    log.warn("meal status lock failed, retry {}/{}. articleId={}", attempt, MAX_ATTEMPTS, e.getArticleId());
+                    try { Thread.sleep(30L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw ex; }
+                    continue;
+                }
+                // 3) 그래도 안 되면 회원마다 짧은 트랜잭션으로 한 번씩. 잡히지 않은 회원(보통 글쓴이)은 저장된다.
+                eachAlone(memberIds, e, ex);
+                return;
             }
         }
+    }
+
+    private void eachAlone(TreeSet<Long> memberIds, ArticleCreatedEvent e, PessimisticLockingFailureException first) {
+        log.warn("meal status batch failed, saving members one by one. articleId={}", e.getArticleId(), first);
+        RuntimeException last = null;
+        for (Long id : memberIds) {
+            try {
+                mealStatusService.markAteOne(id, e.getMealAtKst());
+            } catch (PessimisticLockingFailureException ex) {
+                log.warn("meal status not saved. articleId={}, memberId={}", e.getArticleId(), id, ex);
+                last = ex;
+            }
+        }
+        if (last != null) throw last; // 운영에서는 afterCompletion 에서 로그로만 남는다
     }
 }
