@@ -52,6 +52,7 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.springframework.amqp:spring-rabbit-test'
+    testRuntimeOnly 'com.h2database:h2' // 트랜잭션 재현 시험(TxAuditReproTest)용
 }
 
 tasks.named('test') {
