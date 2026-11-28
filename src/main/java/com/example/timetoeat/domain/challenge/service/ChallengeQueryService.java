@@ -83,7 +83,9 @@ public class ChallengeQueryService {
         int streak = currentStreak(memberId);
         // 7일 연속이어도 이번 주기 보상을 이미 받았으면 false(수령 API가 409로 거절할 버튼을 띄우지 않게).
         // 이력 조회는 연속 7일 이상일 때만, 1회.
-        boolean weekReward  = streak >= 7 && !weekRewardClaimedRecently(memberId, today);
+        // 받았는지도 같은 조회 결과로 알려 준다. 화면이 새로고침 뒤에도 '쿠폰 보관함 보기'를 띄울 수 있게.
+        boolean weekClaimed = streak >= 7 && weekRewardClaimedRecently(memberId, today);
+        boolean weekReward  = streak >= 7 && !weekClaimed;
 
         // 해당 달을 하루도 빠지지 않고 채우면 보상(말일에만 true)
         boolean monthReward = (today.getDayOfMonth() == daysInMonth) && monthPerfectSoFar;
@@ -91,7 +93,7 @@ public class ChallengeQueryService {
         return ChallengeStatusResponse.of(
                 weekDays, 7,
                 monthCount, daysInMonth,
-                weekReward, monthReward
+                weekReward, monthReward, weekClaimed
         );
     }
 }
