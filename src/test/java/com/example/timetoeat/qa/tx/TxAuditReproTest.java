@@ -253,4 +253,29 @@ class TxAuditReproTest {
                 "유니크 충돌 뒤 update 로 넘어가는 경로가 실패한다(rollback-only, 또는 실패한 엔티티가 남은 세션 flush)");
         assertEquals(token.getRefreshToken(), refreshTokens.findByMemberId(m.getId()).orElseThrow().getToken());
     }
+
+    /**
+     * TX-5 글 작성 뒤 식사 상태 리스너(AFTER_COMMIT + REQUIRES_NEW)는 글쓴이와 태그된 사람을 한 트랜잭션에 묶는다.
+     * 글쓴이 상태 행을 동시에 처음 만드는 경합(같은 회원 글 두 개 동시 업로드, 또는 ATE_NOW 와 겹침)에서 한 번 충돌하면
+     * 태그된 친구들의 "먹음"까지 함께 롤백된다. 예외는 afterCompletion 에서 로그로만 삼켜져 응답은 200 이다.
+     */
+    @Test
+    void tx5_mealStatusConflictForAuthorShouldNotDropTaggedFriends() {
+        MemberEntity author = member();
+        MemberEntity friend = member();
+        Article a = article(author);
+        tx(() -> tags.save(ArticleTag.of(members.getReferenceById(friend.getId()), articles.getReferenceById(a.getId()))));
+        // 다른 요청이 글쓴이 상태 행을 먼저 만들어 커밋했다
+        new TransactionTemplate(txManager).executeWithoutResult(s ->
+                mealStatuses.save(com.example.timetoeat.domain.meal.entity.MemberMealStatus.of(members.findById(author.getId()).orElseThrow())));
+
+        HIDE_EXISTING_MEAL_STATUS.set(true); // 이 리스너는 글쓴이 행을 아직 못 봤다
+        try {
+            mealListener.handle(new ArticleCreatedEvent(a.getId(), author.getId(), a.getImageUrl(), LocalDateTime.of(2026, 11, 28, 12, 0)));
+        } catch (RuntimeException expectedInProdItIsSwallowed) {
+            // 운영에서는 TransactionalApplicationListener 가 afterCompletion 에서 로그만 남기고 삼킨다
+        }
+        assertTrue(mealStatuses.findByMember_Id(friend.getId()).map(s -> s.getLastMealAt() != null).orElse(false),
+                "글쓴이 행 충돌 하나로 태그된 친구의 식사 상태까지 저장되지 않았다");
+    }
 }
