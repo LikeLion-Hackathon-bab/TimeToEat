@@ -238,4 +238,19 @@ class TxAuditReproTest {
             pool.shutdownNow();
         }
     }
+
+    /**
+     * TX-4 같은 회원의 첫 로그인 두 건이 겹칠 때(카카오 콜백 두 번, 시연 로그인 두 탭).
+     * upsertRefreshToken 은 유니크 충돌을 잡고 update 로 넘어가지만 트랜잭션은 이미 rollback-only 라 로그인이 500 이 된다.
+     */
+    @Test
+    void tx4_firstLoginRaceShouldFallBackToUpdate() {
+        MemberEntity m = member();
+        tx(() -> refreshTokens.save(RefreshToken.create(m.getId(), "other-tab-token", new Date(System.currentTimeMillis() + 60_000))));
+
+        HIDE_EXISTING_REFRESH.set(true); // 이 요청은 잠금 조회 때 다른 탭의 행을 아직 못 봤다
+        var token = assertDoesNotThrow(() -> jwt.issueForMember(m.getId()),
+                "유니크 충돌 뒤 update 로 넘어가는 경로가 실패한다(rollback-only, 또는 실패한 엔티티가 남은 세션 flush)");
+        assertEquals(token.getRefreshToken(), refreshTokens.findByMemberId(m.getId()).orElseThrow().getToken());
+    }
 }
