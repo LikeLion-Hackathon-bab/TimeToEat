@@ -71,8 +71,8 @@ class DemoLoginIT {
             refreshTokens.save(com.example.timetoeat.domain.member.entity.RefreshToken.create(demo.getId(), "demo-rt-" + demo.getId(), exp));
             refreshTokens.save(com.example.timetoeat.domain.member.entity.RefreshToken.create(real.getId(), "real-rt-" + real.getId(), exp));
             revoker.run(null);
-            assertTrue(refreshTokens.findByMemberId(demo.getId()).isEmpty());
-            assertTrue(refreshTokens.findByMemberId(real.getId()).isPresent());
+            assertFalse(refreshTokens.existsByMemberId(demo.getId()));
+            assertTrue(refreshTokens.existsByMemberId(real.getId()));
         }
 
         @Test void endpointIs404AndNoDemoMembersAreCreated() throws Exception {

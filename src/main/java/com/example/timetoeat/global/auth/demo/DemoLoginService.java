@@ -50,6 +50,11 @@ public class DemoLoginService {
         return new Result(Outcome.OK, tokens, signupRequired);
     }
 
+    /** 이 브라우저가 들고 있던 이전 로그인의 기기 행을 지운다(시연 계정 바꾸기). */
+    public void retirePrevious(String previousRefreshToken) {
+        jwtService.retireQuietly(previousRefreshToken);
+    }
+
     /** 길이가 달라도 같은 시간: 양쪽을 SHA-256으로 줄인 뒤 MessageDigest.isEqual. 컨트롤러가 제한 판단에도 쓴다. */
     public boolean secretMatches(String given) {
         if (given == null) return false;

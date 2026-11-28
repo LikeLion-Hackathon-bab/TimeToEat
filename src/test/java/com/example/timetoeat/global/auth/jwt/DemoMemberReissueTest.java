@@ -28,14 +28,15 @@ class DemoMemberReissueTest {
         MemberEntity m = MemberEntity.builder().id(7L).username("김민준").email(email).role(Role.ROLE_MEMBER).build();
         when(members.getById(7L)).thenReturn(m);
         RefreshToken row = RefreshToken.create(7L, provider.generateRefreshToken(m, new Date()), new Date(System.currentTimeMillis() + 604_800_000));
-        when(repo.findByMemberIdForUpdate(anyLong())).thenReturn(Optional.of(row));
+        when(repo.findByTokenForUpdate(row.getToken())).thenReturn(Optional.of(row));
+        when(repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(7L)).thenReturn(java.util.List.of(row));
         JwtService s = new JwtService(provider, repo, members, new RefreshRotationGrace(0));
         ReflectionTestUtils.setField(s, "demoWindow", window);
         return s;
     }
 
     private String token(JwtService s, RefreshTokenRepository repo) {
-        return repo.findByMemberIdForUpdate(7L).orElseThrow().getToken();
+        return repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(7L).get(0).getToken();
     }
 
     @Test void demoMemberRejectedWhenDemoClosed() {

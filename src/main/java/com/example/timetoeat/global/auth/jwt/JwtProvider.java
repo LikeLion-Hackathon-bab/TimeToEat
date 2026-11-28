@@ -75,6 +75,8 @@ public class JwtProvider {
                 .issuedAt(now)
                 .expiration(getRefreshTokenExpiration(now))
                 .claim("typ", "refresh")
+                // 같은 초에 같은 회원이 두 기기에서 로그인해도 토큰이 겹치지 않게 한다(token 열은 unique).
+                .id(java.util.UUID.randomUUID().toString())
                 .signWith(secretKey)
                 .compact();
     }

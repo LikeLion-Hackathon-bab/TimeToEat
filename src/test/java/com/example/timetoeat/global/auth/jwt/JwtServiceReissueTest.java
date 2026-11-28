@@ -14,7 +14,7 @@ import java.util.Date;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /** 갱신 응답이 브라우저에 닿지 못해 쿠키에 이전 refresh 토큰이 남은 경우(새로고침과 갱신이 겹침). */
@@ -35,7 +35,10 @@ class JwtServiceReissueTest {
         when(members.getById(2L)).thenReturn(member);
         row = RefreshToken.create(2L, provider.generateRefreshToken(member, new Date(System.currentTimeMillis() - 5_000)),
                 new Date(System.currentTimeMillis() + 604_800_000));
-        when(repo.findByMemberIdForUpdate(anyLong())).thenReturn(Optional.of(row));
+        ReflectionTestUtils.setField(row, "id", 11L);
+        // 실제 DB처럼 현재 토큰으로만 행을 찾는다
+        when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> Optional.of(row).filter(r -> r.getToken().equals(i.getArgument(0))));
+        when(repo.findByIdForUpdate(11L)).thenReturn(Optional.of(row));
     }
 
     private JwtService service(long graceMs) {
