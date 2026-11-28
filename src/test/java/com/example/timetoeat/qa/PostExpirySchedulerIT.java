@@ -11,6 +11,7 @@ import com.example.timetoeat.domain.post.domain.vo.post.PostId;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -39,9 +40,9 @@ class PostExpirySchedulerIT extends QaIntegrationSupport {
 
     @BeforeEach
     void runExpiredHandlerInline() {
-        doNothing().when(rabbit).convertAndSend(anyString(), anyString(), any(Object.class)); // 실제 브로커로는 보내지 않는다
-        doAnswer(inv -> { expiredHandler.handle((PostExpiredEvent) inv.getArgument(2)); return null; })
-                .when(rabbit).convertAndSend(anyString(), eq("post.event.expired"), any(Object.class));
+        doNothing().when(rabbit).send(anyString(), anyString(), any(Message.class)); // 실제 브로커로는 보내지 않는다
+        doAnswer(inv -> { expiredHandler.handle((PostExpiredEvent) rabbit.getMessageConverter().fromMessage(inv.getArgument(2))); return null; })
+                .when(rabbit).send(anyString(), eq("post.event.expired"), any(Message.class));
     }
 
     private String status(long postId) {

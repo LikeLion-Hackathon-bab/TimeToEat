@@ -30,6 +30,8 @@ import java.util.UUID;
         "spring.rabbitmq.listener.simple.auto-startup=false",
         // 만료 스케줄러가 다른 시험의 공고를 몰래 마감하지 않게 끈다. 시험은 PostExpirySweeper.sweep()을 직접 부른다
         "post.expiry.scheduler.enabled=false",
+        // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
+        "app.event-outbox.relay-enabled=false",
         "logging.level.org.hibernate.SQL=warn"
 })
 public abstract class QaIntegrationSupport {
