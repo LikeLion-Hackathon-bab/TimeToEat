@@ -58,6 +58,12 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("update Article a set a.commentCount = case when a.commentCount > :n then a.commentCount - :n else 0 end where a.id = :id")
     int decreaseCommentCount(@Param("id") Long id, @Param("n") int n);
 
+    // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로
+    // 글 행에 공유 잠금을 거는데, 그 뒤 개수 UPDATE가 배타 잠금을 원해 동시 요청끼리 교착(deadlock)이 났다.
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Article a where a.id = :id")
+    Optional<Article> findByIdForUpdate(@Param("id") Long id);
+
     @Query("select a.likeCount from Article a where a.id = :id")
     Optional<Integer> findLikeCount(@Param("id") Long id);
 }
