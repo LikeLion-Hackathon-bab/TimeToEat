@@ -31,7 +31,7 @@ updates:
       food-clip-minor-patch:
         update-types: [minor, patch]
   - package-ecosystem: docker
-    directory: /ai/food-clip
+    directories: ['/', '/ai/food-clip']
     schedule:
       interval: monthly
       timezone: Asia/Seoul
