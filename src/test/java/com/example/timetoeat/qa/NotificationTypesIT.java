@@ -346,7 +346,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void readAllUpToIdKeepsNewerAlarmsUnread() throws Exception {
         var author = member("노지안"); var fan = member("하서진");
-        befriend(author, fan); // 친구만 댓글·좋아요를 단다(#316)
+        befriend(author, fan); // 좋아요·댓글은 글쓴이의 친구만
         long id = article(author, List.of());
         comment(id, fan, null, "첫 댓글");
         long shown = ((Number) await(author.getId(), "COMMENT_CREATED", 1).get(0).get("id")).longValue();
