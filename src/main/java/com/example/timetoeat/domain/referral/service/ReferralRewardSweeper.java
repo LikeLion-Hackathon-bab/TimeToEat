@@ -19,7 +19,6 @@ import java.util.List;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.referral.sweep-enabled", havingValue = "true", matchIfMissing = true)
 public class ReferralRewardSweeper {
 
     static final int BATCH = 200;
@@ -27,8 +26,6 @@ public class ReferralRewardSweeper {
     private final ReferralCodeRepository referrals;
     private final ReferralRewardService rewards;
 
-    @Scheduled(initialDelayString = "${app.referral.sweep-initial-ms:60000}",
-            fixedDelayString = "${app.referral.sweep-ms:300000}")
     public void sweep() {
         // id 순서로 끝까지 넘겨 본다. 오래 기다리는 PENDING 이 앞을 막아 뒤의 건을 못 보는 일이 없게
         long after = 0L;
@@ -44,6 +41,20 @@ public class ReferralRewardSweeper {
             }
             if (ids.size() < BATCH) return;
             after = ids.get(ids.size() - 1);
+        }
+    }
+
+    // 주기 실행만 끈다(시험은 sweep() 을 직접 부른다). app.referral.sweep-enabled=false
+    @Component
+    @RequiredArgsConstructor
+    @ConditionalOnProperty(name = "app.referral.sweep-enabled", havingValue = "true", matchIfMissing = true)
+    static class Schedule {
+        private final ReferralRewardSweeper sweeper;
+
+        @Scheduled(initialDelayString = "${app.referral.sweep-initial-ms:60000}",
+                fixedDelayString = "${app.referral.sweep-ms:300000}")
+        void run() {
+            sweeper.sweep();
         }
     }
 }
