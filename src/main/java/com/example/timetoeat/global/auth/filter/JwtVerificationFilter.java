@@ -5,6 +5,7 @@ import com.example.timetoeat.global.auth.jwt.JwtProvider;
 import com.example.timetoeat.global.auth.jwt.JwtService;
 import com.example.timetoeat.global.auth.model.CustomOauth2User;
 import com.example.timetoeat.global.auth.model.Role;
+import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,14 +36,14 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(authHeader) && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
 
-            // 토큰 유효성 검증. 실패 시 JwtException이 발생하여 JwtExceptionFilter로 넘어감.
-            jwtProvider.validate(token);
+            // 토큰 검증. 실패하면 CustomException(401 코드)이 나가고 JwtExceptionFilter 가 401 로 답한다.
+            Claims claims = jwtProvider.validateAccess(token);
 
             // 토큰이 유효하면 인증 정보를 생성하여 SecurityContext에 저장
-            Long memberId = jwtProvider.getId(token);
-            String email = jwtProvider.getEmail(token);
-            String role = jwtProvider.getRole(token);
-            String username = jwtProvider.getUsername(token);
+            Long memberId = Long.valueOf(claims.getSubject());
+            String email = claims.get("email", String.class);
+            String role = claims.get("role", String.class);
+            String username = claims.get("username", String.class);
 
             Oauth2UserInfo userInfo = Oauth2UserInfo.fromJwt(memberId, username, email, Role.valueOf(role));
             CustomOauth2User customOauth2User = new CustomOauth2User(userInfo);
