@@ -74,7 +74,7 @@ class QueryCountIT extends QaIntegrationSupport {
         }
         long myPost = 0, friendPost = 0;
         for (long a : authors) {
-            jdbc.update("insert into post(member_id,status,location,message,meeting_at,expired_at,created_at,target_count) values (?,?,?,?,?,?,?,?)",
+            jdbc.update("insert into post(member_id,status,location,message,meeting_at,expired_at,created_at,target_count,version) values (?,?,?,?,?,?,?,?,0)",
                     a, "OPEN", "강남역", "점심", Timestamp.valueOf(LocalDateTime.now().plusDays(1)), Timestamp.valueOf(LocalDateTime.now().plusHours(3)), now(), 4);
             long p = id();
             if (a == me) myPost = p; else friendPost = p;
