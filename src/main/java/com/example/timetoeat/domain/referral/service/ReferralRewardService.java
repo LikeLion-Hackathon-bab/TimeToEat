@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,7 +56,10 @@ public class ReferralRewardService {
     }
 
     /** 추천 하나를 지금 상태에 맞게 한 단계 진행한다. 처리 뒤 상태를 돌려준다(없는 추천이면 null). */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // READ COMMITTED: 초대한 사람 행 잠금을 기다린 뒤의 상한 계산이 방금 커밋된 다른 보상을 본다.
+    // REPEATABLE READ 는 트랜잭션 처음 스냅숏을 봐서 동시 보상이 상한을 넘었다(리뷰 M1).
+    // 잠금 읽기로 세면 다른 추천 행 잠금과 엇갈려 교착이 났다.
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     public ReferralRewardStatus process(Long referralId) {
         ReferralCode ref = referrals.findForUpdateById(referralId).orElse(null);
         if (ref == null || ref.getUsedBy() == null) return null;
@@ -94,7 +98,7 @@ public class ReferralRewardService {
         Long inviteeCoupon = coupons.issueRewardCoupon(inviteeId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITEE").getCouponId();
         Long inviterCoupon = null;
         // 초대한 사람이 탈퇴·정지됐으면 가입한 사람만 받는다
-        if (inviterActive && referrals.countInviterRewardsLocking(inviterId) < inviterRewardLimit) {
+        if (inviterActive && referrals.countByInviter_IdAndInviterCouponIdIsNotNull(inviterId) < inviterRewardLimit) {
             inviterCoupon = coupons.issueRewardCoupon(inviterId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITER").getCouponId();
         } else {
             log.info("referral inviter reward limit reached inviterId={} referralId={}", inviterId, ref.getId());

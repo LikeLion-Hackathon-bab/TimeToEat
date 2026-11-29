@@ -136,7 +136,8 @@ class ReferralRewardIT extends QaIntegrationSupport {
         assertEquals(0, inviteCoupons(m[0]) + inviteCoupons(m[1]));
 
         jdbc.update("update reward_stock set total_quantity = 1 where reward_key='REFERRAL'");
-        sweeper.sweep();
+        // 정리 작업이 하는 일과 같다. 다른 시험이 남긴 건이 재고를 먼저 쓰지 않게 이 건만 처리한다
+        rewards.process(referralId(m[1]));
         assertEquals("REWARDED", status(m[1]));
         assertEquals(1, inviteCoupons(m[1]));
         assertEquals(1, jdbc.queryForObject("select issued_count from reward_stock where reward_key='REFERRAL'", Integer.class));
