@@ -25,4 +25,15 @@ interface MeetingRepository extends JpaRepository<ConfirmedMeeting, Long> {
     @Query(value = "select post_id from participation where member_id = :viewer union select id from post where member_id = :viewer",
            nativeQuery = true)
     List<Long> involvedPostIds(@Param("viewer") long viewer);
+
+    /** 내가 공고 주인이거나 참여자인 확정 약속 중 만날 시각이 [from, to) 인 것. */
+    default long countVisibleBetween(long viewer, java.time.LocalDateTime from, java.time.LocalDateTime to) {
+        var ids = involvedPostIds(viewer);
+        return ids.isEmpty() ? 0 : countAmongBetween(ids, from, to);
+    }
+
+    @Query("select count(m) from ConfirmedMeeting m join m.post p where p.id in :ids " +
+           "and p.meetingAt >= :from and p.meetingAt < :to")
+    long countAmongBetween(@Param("ids") java.util.Collection<Long> ids, @Param("from") java.time.LocalDateTime from,
+                           @Param("to") java.time.LocalDateTime to);
 }

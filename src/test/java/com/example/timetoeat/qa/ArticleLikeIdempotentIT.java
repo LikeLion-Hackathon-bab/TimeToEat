@@ -41,8 +41,11 @@ class ArticleLikeIdempotentIT extends QaIntegrationSupport {
         return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
 
-    private long article() {
-        return articles.save(Article.builder().author(member("글쓴이")).imageUrl("https://cdn.example.invalid/l.jpg")
+    /** 글쓴이와 친구인 회원의 글. 좋아요는 친구만 누를 수 있다. */
+    private long article(com.example.timetoeat.domain.member.entity.MemberEntity fan) {
+        var author = member("글쓴이");
+        befriend(author, fan);
+        return articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/l.jpg")
                 .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build()).getId();
     }
 
@@ -63,8 +66,9 @@ class ArticleLikeIdempotentIT extends QaIntegrationSupport {
 
     @Test
     void repeatedPutAndDeleteChangeNothing() throws Exception {
-        long a = article();
-        long fan = member("팬").getId();
+        var friend = member("팬");
+        long a = article(friend);
+        long fan = friend.getId();
         for (int i = 0; i < 2; i++) {
             mvc.perform(put("/api/v1/articles/" + a + "/like").with(as(fan)))
                     .andExpect(status().isOk())
@@ -83,8 +87,9 @@ class ArticleLikeIdempotentIT extends QaIntegrationSupport {
 
     @RepeatedTest(3)
     void doubleTapAtTheSameMomentStaysLiked() throws Exception {
-        long a = article();
-        long fan = member("더블탭").getId();
+        var friend = member("더블탭");
+        long a = article(friend);
+        long fan = friend.getId();
         var statuses = together(4, () -> put("/api/v1/articles/" + a + "/like").with(as(fan)));
         assertEquals(List.of(200, 200, 200, 200), statuses);
         assertEquals(1, likeRows(a));
