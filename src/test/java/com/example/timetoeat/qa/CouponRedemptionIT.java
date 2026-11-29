@@ -276,4 +276,29 @@ class CouponRedemptionIT extends QaIntegrationSupport {
         // 다른 직원은 막히지 않는다
         assertEquals(r.getRedemptionId(), merchant.verify(staff1.getId(), r.getCode()).getRedemptionId());
     }
+
+    // 쓰는 중 코드가 하나도 없을 때 여러 회원이 동시에 코드를 받아도 교착 없이 모두 받는다(리뷰 R1)
+    @Test
+    void manyMembersRequestingCodesAtOnceAllSucceed() throws Exception {
+        jdbc.update("update coupon_redemption set status='CANCELLED' where status='PENDING'");
+        int n = 12;
+        List<MemberEntity> people = new ArrayList<>();
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            var m = member("동시" + i);
+            people.add(m);
+            ids.add(coupons.issueRewardCoupon(m.getId(), "WEEK").getCouponId());
+        }
+        var pool = Executors.newFixedThreadPool(n);
+        var go = new CountDownLatch(1);
+        List<Future<?>> fs = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            fs.add(pool.submit(() -> { go.await(); return redemption.start(people.get(k).getId(), ids.get(k)); }));
+        }
+        go.countDown();
+        for (var f : fs) assertNotNull(f.get(30, TimeUnit.SECONDS));
+        pool.shutdown();
+        assertEquals(n, jdbc.queryForObject("select count(*) from coupon_redemption where status='PENDING'", Integer.class));
+    }
 }

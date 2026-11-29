@@ -10,8 +10,10 @@ import com.example.timetoeat.domain.coupon.repository.MemberCouponRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.security.SecureRandom;
@@ -44,6 +46,9 @@ public class CouponRedemptionService {
         this.redemptions = redemptions;
         this.clock = clock;
         this.tx = new TransactionTemplate(tm);
+        // 빈 범위를 고치는 UPDATE(지난 코드 만료·옛 코드 취소)가 REPEATABLE READ 에서는 간격 잠금을 잡아
+        // 두 회원이 동시에 코드를 받으면 교착이 났다. READ COMMITTED 는 맞는 행만 잠근다.
+        this.tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.readTx = new TransactionTemplate(tm);
         this.readTx.setReadOnly(true);
     }
@@ -56,7 +61,8 @@ public class CouponRedemptionService {
         for (int attempt = 1; ; attempt++) {
             try {
                 return tx.execute(s -> startOnce(memberId, couponId));
-            } catch (DataIntegrityViolationException dup) {
+            } catch (DataIntegrityViolationException | PessimisticLockingFailureException retryable) {
+                // 숫자가 겹쳤거나(유일 키) 잠금 대기·교착으로 밀려났다 → 새 트랜잭션으로 다시
                 if (attempt >= ISSUE_ATTEMPTS) throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
             }
         }
