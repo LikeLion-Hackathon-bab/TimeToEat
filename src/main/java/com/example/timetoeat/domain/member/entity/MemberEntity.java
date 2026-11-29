@@ -81,6 +81,18 @@ public class MemberEntity extends BaseTimeEntity {
                 .build();
     }
 
+    /**
+     * 로그인 때 받은 카카오 사진으로 비어 있는 사진이나 예전 카카오 사진을 바꾼다.
+     * 회원이 직접 올린 사진(카카오 주소가 아님)은 그대로 둔다. 바뀌었으면 true.
+     */
+    public boolean refreshProviderImage(String providerImageUrl, boolean currentIsProviderImage) {
+        if (providerImageUrl == null || providerImageUrl.equals(this.profileImageUrl)) return false;
+        if (this.profileImageUrl != null && !this.profileImageUrl.isBlank() && !currentIsProviderImage) return false;
+        this.profileImageUrl = providerImageUrl;
+        this.profileVersion++; // 열어 둔 수정 화면이 예전 사진으로 되돌리지 않게
+        return true;
+    }
+
     // 프로필 변경. 실제로 바뀐 값이 있을 때만 버전을 올린다(같은 내용을 다시 보내도 충돌이 나지 않게).
     public void updateProfile(String username, String profileImageUrl, String bio) {
         String nextName = (username != null && !username.isBlank()) ? username : this.username;
