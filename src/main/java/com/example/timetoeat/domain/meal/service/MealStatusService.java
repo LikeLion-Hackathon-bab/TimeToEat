@@ -24,6 +24,8 @@ public class MealStatusService {
 
     private final MemberMealStatusRepository repo;
     private final MemberJpaRepository memberRepo;
+    private final ShortLockWait shortLockWait;
+    private final jakarta.persistence.EntityManager em;
     @Qualifier("kstClock")
     private final Clock clock;
 
@@ -78,10 +80,48 @@ public class MealStatusService {
     }
 
     private MemberMealStatus getOrCreate(Long memberId) {
-        var m = memberRepo.findById(memberId)
+        if (!memberRepo.existsById(memberId)) throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
+        // 행이 없을 때만 insertIfAbsent(on duplicate key update)로 만든다.
+        // - save 로 만들면 동시 첫 생성이 유니크 충돌로 트랜잭션 전체를 롤백했다(TX-5).
+        // - 이미 있는 행에 insertIfAbsent 를 부르면 중복 처리 뒤 기본 키 끝에 갭 잠금이 남는다.
+        //   그러면 상관없는 두 글(글쓴이는 행 있음, 태그된 친구는 행 없음)이 동시에 새 행을 넣다가 교착이 났다.
+        // 있으면 바로 잠금 읽기로 그 행만 잠근다. 여러 회원을 처리할 때는 부르는 쪽이 회원 id 오름차순으로 부른다.
+        if (!repo.existsByMember_Id(memberId)) {
+            repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
+        }
+        // 잠금 읽기라 이 트랜잭션의 스냅샷이 아니라 최신 커밋을 본다.
+        return repo.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-        return repo.findByMember_Id(memberId).orElseGet(() -> repo.save(MemberMealStatus.of(m)));
     }
+
+    /**
+     * 여러 회원을 한 번에 "먹음" 처리(글 작성 리스너). 행은 {@link MealStatusRowCreator} 가 미리 만들어 두고,
+     * 여기서는 회원 id 오름차순으로 잠금 읽기와 UPDATE만 한다. 이미 있는 행의 기록 잠금만 같은 순서로 잡아 교착이 없다.
+     */
+    public void markAteAll(java.util.SortedSet<Long> memberIds, LocalDateTime when) {
+        // 잠금 대기는 짧게(LISTENER_LOCK_WAIT_SECONDS). 리스너는 요청 스레드에서 돌아 기본 50초를 다 기다리면 응답이 늦는다.
+        shortLockWait.run(LISTENER_LOCK_WAIT_SECONDS, () -> {
+            for (Long id : memberIds) ateLocked(id, when);
+            em.flush(); // 대기 제한을 되돌리기 전에 UPDATE까지 보낸다
+            return null;
+        });
+    }
+
+    /** 한 회원만 짧은 트랜잭션으로 처리한다. 잠금 대기 초과 때 리스너가 회원마다 다시 할 때 쓴다(한 행만 잠가 교착이 없다). */
+    public void markAteOne(Long memberId, LocalDateTime when) {
+        shortLockWait.run(LISTENER_LOCK_WAIT_SECONDS, () -> {
+            ateLocked(memberId, when);
+            em.flush();
+            return null;
+        });
+    }
+
+    private void ateLocked(Long id, LocalDateTime when) {
+        var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
+        status.ate(when);
+    }
+
+    static final int LISTENER_LOCK_WAIT_SECONDS = 5;
 
     public void markAte(Long memberId, LocalDateTime when) {
         var status = getOrCreate(memberId);

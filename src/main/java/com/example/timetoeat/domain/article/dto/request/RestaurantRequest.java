@@ -17,7 +17,7 @@ public class RestaurantRequest {
     private String phoneNumber;
 
     @Size(max = 1024)
-    @Pattern(regexp = "^https?://.+$", message = "placeUrl은 http(s)로 시작해야 합니다.")
+    @Pattern(regexp = "^https?://.+$", message = "식당 주소가 올바르지 않습니다.")
     private String placeUrl;
 
     private String categoryGroupCode;

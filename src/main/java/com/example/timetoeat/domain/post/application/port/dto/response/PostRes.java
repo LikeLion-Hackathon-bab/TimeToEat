@@ -14,6 +14,21 @@ public record PostRes(
         LocalDateTime meetingAt,
         String location,
         List<ParticipationInfo> participants,
-        int targetCount
+        int targetCount,
+        LocalDateTime expiredAt,
+        /**
+         * 추가 필드(검증 14 O1). 기존 필드는 그대로다.
+         * status: OPEN | CLOSED | COMPLETED. 만료 시각이 지났는데 스케줄러(1분 주기)가 아직 마감하지 않은 공고도 CLOSED로 준다.
+         * closeReason: OPEN이면 null, 아니면 MANUAL(작성자 마감, Client '마감') | FULL(인원 충족) | EXPIRED(기간 만료, Client '기간 만료').
+         * close()가 expiredAt을 마감 시각으로 덮어쓰므로 Client는 expiredAt 대신 closeReason으로 구분한다.
+         * 사유를 모르는 옛 공고(마이그레이션 전 CLOSED)는 null일 수 있다.
+         */
+        String status,
+        String closeReason,
+        /**
+         * 요청한 회원이 이 공고에 이미 참여했는지. 작성자 본인은 참여자가 아니므로 false다.
+         * Client는 새로고침 뒤에도 이 값으로 '참여 완료'를 보여 준다.
+         */
+        boolean joinedByMe
 ){
 }

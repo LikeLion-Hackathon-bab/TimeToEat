@@ -10,6 +10,7 @@ import com.example.timetoeat.domain.post.application.port.dto.response.PostRes;
 import com.example.timetoeat.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -31,7 +32,7 @@ public class PostController {
     @Operation(summary = "공지 작성 API")
     public ApiResponse<Object> createPost(
             @AuthenticationPrincipal(expression = "memberId") Long memberId,
-            @RequestBody PostReq postReq
+            @Valid @RequestBody PostReq postReq
     ) {
         if (memberId == null) {
             throw new IllegalStateException("로그인이 필요한 서비스입니다.");
@@ -64,11 +65,33 @@ public class PostController {
         return ApiResponse.success(result);
     }
 
+    @DeleteMapping("/{postId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "공지 삭제 API (작성자, 모집 중이고 참여자 없을 때)")
+    public void deletePost(
+            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @PathVariable Long postId
+    ) {
+        if (memberId == null) {
+            throw new IllegalStateException("로그인이 필요한 서비스입니다.");
+        }
+        postUseCase.delete(new MemberId(memberId), new PostId(postId));
+    }
+
+    @GetMapping("/{postId}")
+    @Operation(summary = "공지 단건 조회 API (마감·만료 포함, status·closeReason 로 사유 구분)")
+    public ApiResponse<PostRes> getPost(
+            @PathVariable Long postId,
+            @AuthenticationPrincipal(expression = "memberId") Long memberId) {
+        return ApiResponse.success(getPostUseCase.getPost(new PostId(postId), memberId));
+    }
+
     @GetMapping
     @Operation(summary = "공지 전체 조회 API")
-    public ApiResponse<List<PostRes>> getPosts()
+    public ApiResponse<List<PostRes>> getPosts(
+            @AuthenticationPrincipal(expression = "memberId") Long memberId)
     {
-        List<PostRes> posts = getPostUseCase.getPosts();
+        List<PostRes> posts = getPostUseCase.getPosts(memberId);
         return ApiResponse.success(posts);
     }
 }

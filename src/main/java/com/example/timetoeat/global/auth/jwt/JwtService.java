@@ -10,12 +10,12 @@ import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.Date;
+import java.util.List;
 
 import static com.example.timetoeat.global.auth.jwt.JwtProvider.BEARER_PREFIX;
 
@@ -26,22 +26,62 @@ public class JwtService {
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberService memberService;
+    private final RefreshRotationGrace rotationGrace;
+    /** 시연 기간. 시연 회원의 refresh 는 시연이 닫히면 거절한다(리뷰 D1). 없으면 닫힘으로 본다. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.timetoeat.global.auth.demo.DemoLoginWindow demoWindow;
+    /**
+     * 로그인 한 번(기기 행 생성)부터 refresh 로 이어 쓸 수 있는 최대 일수. refresh 토큰은 갱신할 때마다 7일씩 늘어나서
+     * 이 상한이 없으면 훔친 쿠키 하나로 영원히 로그인이 이어진다. 넘으면 행을 지우고 다시 로그인하게 한다.
+     */
+    @org.springframework.beans.factory.annotation.Value("${jwt.refresh-absolute-lifetime-days:30}")
+    private long absoluteLifetimeDays = 30;
 
     @Transactional
     public TokenDto doTokenGenerationProcess(CustomOauth2User principal) {
-        Long memberId = principal.getMemberId();
+        return issueForMember(principal.getMemberId());
+    }
+
+    /** 한 회원이 동시에 로그인해 둘 수 있는 기기 수. 넘으면 오래 안 쓴 기기부터 로그아웃된다(푸시 토큰 상한과 같음). */
+    static final int MAX_SESSIONS_PER_MEMBER = 10;
+
+    /**
+     * 로그인 성공 처리(OAuth·시연 로그인 공통): access/refresh 발급 후 refresh 를 이 기기의 새 행으로 저장.
+     * 예전에는 회원당 한 행을 덮어써서, 같은 계정으로 다른 기기에서 로그인하면 앞 기기가 access 만료 뒤 로그아웃됐다.
+     */
+    @Transactional
+    public TokenDto issueForMember(Long memberId) {
         MemberEntity memberEntity = memberService.getById(memberId);
+        // 같은 회원 로그인은 여기서 차례로 처리된다. 뒤의 만료 삭제·저장·상한 정리가 겹치지 않는다.
+        refreshTokenRepository.lockMember(memberId);
 
         Date now = new Date();
         TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
-        upsertRefreshToken(memberId, tokenDto.getRefreshToken(), refreshExp);
+        refreshTokenRepository.deleteExpiredByMemberId(memberId, now);
+        refreshTokenRepository.save(RefreshToken.create(memberId, tokenDto.getRefreshToken(), refreshExp));
+        List<RefreshToken> sessions = refreshTokenRepository.findAllByMemberIdOrderByUpdatedAtDescIdDesc(memberId);
+        if (sessions.size() > MAX_SESSIONS_PER_MEMBER) {
+            List<RefreshToken> stale = sessions.subList(MAX_SESSIONS_PER_MEMBER, sessions.size());
+            stale.forEach(rt -> rotationGrace.forgetRow(rt.getId()));
+            refreshTokenRepository.deleteAllInBatch(stale);
+        }
 
         return tokenDto;
     }
 
-    @Transactional
+    /** 시연이 닫혀 refresh 를 거절할 때. 토큰 삭제는 커밋해야 하므로 이 예외에는 롤백하지 않는다(TX-1). */
+    static class DemoRefreshClosedException extends CustomException {
+        DemoRefreshClosedException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
+    }
+
+    /** 기기 세션이 절대 수명을 넘었을 때. 행 삭제를 커밋해야 하므로 롤백하지 않는다. */
+    static class SessionTooOldException extends CustomException {
+        SessionTooOldException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
+    }
+
+    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class})
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -54,22 +94,39 @@ public class JwtService {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
         }
 
-        if (!refreshTokenRepository.existsByToken(refreshToken)) {
-            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
+        Long memberId = jwtProvider.getId(refreshToken);
+        Date now = new Date();
+        // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
+        RefreshToken stored = lockSession(memberId, refreshToken, now.getTime())
+                .orElseThrow(() -> new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN));
+
+        // 행의 created_at = 그 기기에서 로그인한 시각(회전해도 바뀌지 않음)
+        if (stored.getCreatedAt() != null && absoluteLifetimeDays > 0
+                && stored.getCreatedAt().isBefore(java.time.LocalDateTime.now().minusDays(absoluteLifetimeDays))) {
+            rotationGrace.forgetRow(stored.getId());
+            refreshTokenRepository.delete(stored);
+            throw new SessionTooOldException();
         }
 
-        Long memberId = jwtProvider.getId(refreshToken);
         MemberEntity member = memberService.getById(memberId);
-
-        Date now = new Date();
+        if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
+                && (demoWindow == null || !demoWindow.isOpen())) {
+            refreshTokenRepository.deleteAllByMemberId(memberId);
+            throw new DemoRefreshClosedException();
+        }
         TokenDto tokenDto = jwtProvider.issueToken(member, now);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
-        upsertRefreshToken(memberId, tokenDto.getRefreshToken(), refreshExp);
+        String previous = stored.getToken();
+        stored.refresh(tokenDto.getRefreshToken(), refreshExp);
+        if (!previous.equals(tokenDto.getRefreshToken())) {
+            rotationGrace.remember(memberId, stored.getId(), previous, now.getTime());
+        }
 
         return tokenDto;
     }
 
+    /** 이 기기만 로그아웃한다. 같은 계정의 다른 기기 세션은 그대로 둔다. */
     @Transactional
     public void logout(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) return;
@@ -82,7 +139,37 @@ public class JwtService {
         }
 
         Long memberId = jwtProvider.getId(refreshToken);
-        refreshTokenRepository.deleteAllByMemberId(memberId);
+        lockSession(memberId, refreshToken, System.currentTimeMillis()).ifPresent(rt -> {
+            rotationGrace.forgetRow(rt.getId());
+            refreshTokenRepository.delete(rt);
+        });
+    }
+
+    /**
+     * 같은 브라우저에서 다시 로그인할 때(로그아웃 없이 다른 계정·같은 계정) 이전 쿠키의 기기 행을 지운다.
+     * 쿠키가 없거나 이미 무효면 아무것도 하지 않는다. 행이 쌓여 상한을 채우는 것을 막는다.
+     */
+    @Transactional
+    public void retireQuietly(String previousRefreshToken) {
+        if (!StringUtils.hasText(previousRefreshToken)) return;
+        try {
+            logout(previousRefreshToken);
+        } catch (CustomException ignored) {
+            // 만료·변조된 이전 쿠키: 지울 행이 없다
+        }
+    }
+
+    /**
+     * 쿠키의 토큰으로 이 기기의 행을 잠가 찾는다. 방금 회전돼 응답을 못 받은 이전 토큰(유예 안)이면 그 행을 찾는다.
+     * 행의 회원이 토큰의 회원과 다르면 없는 것으로 본다.
+     */
+    private java.util.Optional<RefreshToken> lockSession(Long memberId, String token, long nowMillis) {
+        java.util.Optional<RefreshToken> row = refreshTokenRepository.findByTokenForUpdate(token);
+        if (row.isEmpty()) {
+            row = rotationGrace.successorRow(memberId, token, nowMillis)
+                    .flatMap(refreshTokenRepository::findByIdForUpdate);
+        }
+        return row.filter(rt -> memberId.equals(rt.getMemberId()));
     }
 
     public String getTokenFromBearer(String bearerToken) {
@@ -93,24 +180,5 @@ public class JwtService {
             }
         }
         return null;
-    }
-
-    private void upsertRefreshToken(Long memberId, String newToken, Date newExpiredAt) {
-        var locked = refreshTokenRepository.findByMemberIdForUpdate(memberId);
-        if (locked.isPresent()) {
-            locked.get().refresh(newToken, newExpiredAt);
-            return;
-        }
-
-        try {
-            refreshTokenRepository.save(RefreshToken.create(memberId, newToken, newExpiredAt));
-        } catch (DataIntegrityViolationException e) {
-            log.warn("UPSERT race detected for memberId={}, falling back to update.", memberId);
-            refreshTokenRepository.findByMemberIdForUpdate(memberId)
-                    .ifPresentOrElse(
-                            exist -> exist.refresh(newToken, newExpiredAt),
-                            () -> { throw e; }
-                    );
-        }
     }
 }

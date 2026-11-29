@@ -1,7 +1,11 @@
 package com.example.timetoeat.domain.member.repository;
 
 import com.example.timetoeat.domain.member.entity.MemberEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
@@ -10,5 +14,12 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
 
     Optional<MemberEntity> findByEmail(String email);
 
-    List<MemberEntity> findTop30ByIdNotOrderByCreatedAtDesc(Long id);
+    List<MemberEntity> findByEmailIn(java.util.Collection<String> emails);
+
+    long countByIdIn(java.util.Collection<Long> ids);
+
+    /** 회원 행을 쓰기 잠금으로 읽는다(select … for update). 같은 회원의 동시 요청을 한 줄로 세울 때 쓴다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from MemberEntity m where m.id = :id")
+    Optional<MemberEntity> findByIdForUpdate(@Param("id") Long id);
 }

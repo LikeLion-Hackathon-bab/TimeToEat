@@ -47,7 +47,25 @@ public class ArticleCommandController {
         articleCommandService.deleteArticle(articleId, meId);
     }
 
-    // '좋아요' 토글
+    // '좋아요' 하기. 여러 번 보내도 결과가 같다(더블탭·재시도에도 '좋아요' 상태 유지).
+    @PutMapping("/{articleId}/like")
+    public ArticleLikeToggleResponse like(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        return articleCommandService.setLike(articleId, meId, true);
+    }
+
+    // '좋아요' 취소. 여러 번 보내도 결과가 같다.
+    @DeleteMapping("/{articleId}/like")
+    public ArticleLikeToggleResponse unlike(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        return articleCommandService.setLike(articleId, meId, false);
+    }
+
+    // '좋아요' 토글(예전 클라이언트용). 빠르게 두 번 누르면 좋아요→취소가 되므로 새 화면은 PUT/DELETE 를 쓴다.
     @PostMapping("/{articleId}/like")
     public ArticleLikeToggleResponse toggleLike(
             @PathVariable @Positive Long articleId,

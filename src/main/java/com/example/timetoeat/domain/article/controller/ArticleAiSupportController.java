@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.article.controller;
 
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,7 +28,8 @@ public class ArticleAiSupportController {
     private String aiApiKey;
 
     private void verifyAiKey(String key, Long memberId) {
-        if (!StringUtils.hasText(aiApiKey) || !aiApiKey.equals(key)) {
+        if (!StringUtils.hasText(aiApiKey) || !java.security.MessageDigest.isEqual(aiApiKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                (key == null ? "" : key).getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             log.warn("AI support rejected: invalid X-AI-KEY (memberId={})", memberId);
             throw new AccessDeniedException("INVALID_AI_KEY");
         }
@@ -36,7 +38,7 @@ public class ArticleAiSupportController {
     @GetMapping("/users/{memberId}/excluded-codes")
     public java.util.List<String> getExcludedCodes(@RequestHeader("X-AI-KEY") String key,
                                                    @PathVariable @Positive Long memberId,
-                                                   @RequestParam(defaultValue = "3") @Positive int days) {
+                                                   @RequestParam(defaultValue = "3") @Positive @Max(365) int days) {
         verifyAiKey(key, memberId);
         Instant since = java.time.Instant.now(clock).minus(java.time.Duration.ofDays(days));
 

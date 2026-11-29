@@ -32,6 +32,12 @@ public class ChallengeRewardCommandService {
     private final Clock clock;
 
     public void claim(Long meId, RewardType type) {
+        // 0) 회원 행을 먼저 잠근다. 같은 회원의 받기를 한 줄로 세워, 뒤에 온 요청이 앞 요청의 기록을 보고 409로 끝나게 한다.
+        //    자정을 걸쳐 두 번 누르면 achieved_at 이 달라 유일 제약이 못 막고, 7일 창 확인도 서로를 못 봤다(쿠폰 2장).
+        //    잠금이 이 트랜잭션의 첫 읽기라야 뒤의 일반 조회가 잠금을 얻은 뒤의 커밋을 본다(MySQL REPEATABLE READ).
+        MemberEntity me = memberRepo.findByIdForUpdate(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+
         // 1) 현재 보상 가능 여부 확인
         ChallengeStatusResponse status = challengeQueryService.getMyStatus(meId);
         boolean ok;
@@ -50,15 +56,31 @@ public class ChallengeRewardCommandService {
             default -> throw new CustomException(ChallengeErrorCode.INVALID_REWARD_TYPE);
         }
         if (!ok) {
+            // 상태 조회는 이번 주기 보상을 이미 받았으면 weekRewardAvailable=false 를 준다 → 그 경우는 '불가'가 아니라 '이미 받음'(409)
+            if (type == RewardType.WEEK && rewardRepo.existsByMember_IdAndTypeAndAchievedAtBetween(
+                    meId, type, ChallengeQueryService.weekClaimWindowStart(achievedAt), achievedAt)) {
+                throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
+            }
+            // 월간도 받은 뒤에는 monthRewardAvailable=false 라 같은 이유로 '이미 받음'(409)
+            if (type == RewardType.MONTH && rewardRepo.existsByMember_IdAndTypeAndAchievedAt(meId, type, achievedAt)) {
+                throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
+            }
             throw new CustomException(ChallengeErrorCode.REWARD_NOT_AVAILABLE);
         }
 
-        // 2) 멤버 로드
-        MemberEntity me = memberRepo.findById(meId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-
         // 3) 중복 수령 체크 (+ 레이스 대비)
         if (rewardRepo.existsByMember_IdAndTypeAndAchievedAt(meId, type, achievedAt)) {
+            throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
+        }
+        // 주간 보상은 연속 7일 한 주기에 1회. 연속이 이어지는 8일째부터는 weekRewardAvailable 이 계속 true 라
+        // 매일 받을 수 있었다(14일 연속이면 8장). 직전 수령 뒤 7일이 지나야 다시 받으므로 연속 N일에 최대 N/7장이고,
+        // 연속이 끊기면 새 7일을 채우는 동안 이 창은 자연히 지난다.
+        // 창은 앞뒤 7일이다. 자정을 걸친 두 요청은 잠금 순서와 시계 순서가 엇갈릴 수 있어(서버 여러 대의 시계 차이 포함)
+        // 먼저 잠금을 얻은 쪽이 '내일' 날짜로 기록했을 수 있다. 뒤쪽 확인만으로는 그 기록을 못 본다.
+        if (type == RewardType.WEEK
+                && rewardRepo.existsByMember_IdAndTypeAndAchievedAtBetween(
+                        meId, type, ChallengeQueryService.weekClaimWindowStart(achievedAt),
+                        achievedAt.plusDays(ChallengeQueryService.WEEK_CLAIM_WINDOW_DAYS - 1L))) {
             throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
         }
 

@@ -21,15 +21,17 @@ import java.io.IOException;
 public class LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final JwtService jwtService;
+    @org.springframework.beans.factory.annotation.Value("${CLIENT_LOGIN_REDIRECT:https://bab-muk-dang-client.vercel.app/}")
+    private String loginRedirect;
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
         CustomOauth2User principal = (CustomOauth2User) authentication.getPrincipal();
-        if (principal.isSignupRequired()) {
-            response.sendRedirect("https://bab-muk-dang-client.vercel.app/onboarding");
-            return;
-        }
 
+
+        // 이 브라우저가 들고 있던 이전 로그인(같은 계정이든 다른 계정이든)의 기기 행을 지운다.
+        CookieUtil.getCookie(request, CookieUtil.REFRESH_TOKEN_COOKIE_NAME)
+                .ifPresent(c -> jwtService.retireQuietly(c.getValue()));
         CookieUtil.deleteCookie(request, response, CookieUtil.REFRESH_TOKEN_COOKIE_NAME);
 
         TokenDto tokenDto = jwtService.doTokenGenerationProcess(principal);
@@ -45,6 +47,8 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         response.setHeader("Pragma", "no-cache");
         response.addHeader("X-Access-Token", tokenDto.getAccessToken());
 
-        response.sendRedirect("https://bab-muk-dang-client.vercel.app/");
+        response.sendRedirect(principal.isSignupRequired()
+                ? java.net.URI.create(loginRedirect).resolve("/onboarding").toString()
+                : loginRedirect);
     }
 }

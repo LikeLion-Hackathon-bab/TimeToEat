@@ -10,13 +10,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
-    // 홈 피드: 생성 24h 이내만 노출 + 최신순
+    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByCreatedAtGreaterThanEqual(LocalDateTime threshold, Pageable pageable);
+    Page<Article> findByAuthor_IdInAndCreatedAtGreaterThanEqual(Collection<Long> authorIds, LocalDateTime threshold, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
@@ -39,4 +40,30 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             LocalDateTime startInclusive,
             LocalDateTime endExclusive
     );
+
+    // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.likeCount = a.likeCount + 1 where a.id = :id")
+    int increaseLikeCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.likeCount = case when a.likeCount > 0 then a.likeCount - 1 else 0 end where a.id = :id")
+    int decreaseLikeCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.commentCount = a.commentCount + 1 where a.id = :id")
+    int increaseCommentCount(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.commentCount = case when a.commentCount > :n then a.commentCount - :n else 0 end where a.id = :id")
+    int decreaseCommentCount(@Param("id") Long id, @Param("n") int n);
+
+    // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로
+    // 글 행에 공유 잠금을 거는데, 그 뒤 개수 UPDATE가 배타 잠금을 원해 동시 요청끼리 교착(deadlock)이 났다.
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select a from Article a where a.id = :id")
+    Optional<Article> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("select a.likeCount from Article a where a.id = :id")
+    Optional<Integer> findLikeCount(@Param("id") Long id);
 }
