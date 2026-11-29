@@ -146,6 +146,51 @@ class InvitationCancelExpiryIT extends QaIntegrationSupport {
         else { assertEquals(200, c); assertEquals(409, ac); assertEquals("CANCELLED", s); }
     }
 
+    /**
+     * 대기실 나가기와 약속 확정이 동시에 와도 '확정된 약속 + 취소된 초대'는 없다(리뷰 B1).
+     * 취소가 초대 행을 잠그기 전에 일반 조회를 하면 스냅숏이 먼저 잡혀 확정 결과를 못 봤다.
+     */
+    @RepeatedTest(8)
+    void leaveAndConfirmRace() throws Exception {
+        var a = member("가"); var b = member("나");
+        befriend(a, b);
+        long id = send(a, b);
+        accept(b, id).run();
+        var pool = Executors.newFixedThreadPool(2);
+        var gate = new CountDownLatch(1);
+        Future<Integer> fl = pool.submit(() -> { gate.await(); return code(cancel(a, id)); });
+        String when = java.time.OffsetDateTime.now().plusDays(1).withNano(0).toString();
+        Future<Integer> fr = pool.submit(() -> { gate.await();
+            int s = mvc.perform(post("/api/v1/meetings/invitations/" + id + "/result")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON).header("X-Room-Key", ROOM_KEY)
+                    .content("{\"meetingAt\":\"" + when + "\",\"location\":\"강남역\",\"restaurant\":\"초밥집\"}"))
+                    .andReturn().getResponse().getStatus();
+            return s == 204 ? 200 : s; });
+        gate.countDown();
+        int leave = fl.get(30, TimeUnit.SECONDS), record = fr.get(30, TimeUnit.SECONDS);
+        pool.shutdown();
+        boolean confirmed = jdbc.queryForObject("select count(*) from confirmed_invitation_meeting where invitation_id=?",
+                Integer.class, id) == 1;
+        if (confirmed) { assertEquals(200, record); assertEquals(409, leave); assertEquals("APPROVED", stateOf(id)); }
+        else { assertEquals(200, leave); assertEquals(409, record); assertEquals("CANCELLED", stateOf(id)); }
+    }
+
+    @Test
+    void doubleCancelOfPendingIsStill204() throws Exception {
+        var a = member("가"); var b = member("나");
+        befriend(a, b);
+        long id = send(a, b);
+        var pool = Executors.newFixedThreadPool(2);
+        var gate = new CountDownLatch(1);
+        Future<Integer> f1 = pool.submit(() -> { gate.await(); return code(cancel(a, id)); });
+        Future<Integer> f2 = pool.submit(() -> { gate.await(); return code(cancel(a, id)); });
+        gate.countDown();
+        assertEquals(200, f1.get(30, TimeUnit.SECONDS));
+        assertEquals(200, f2.get(30, TimeUnit.SECONDS));
+        pool.shutdown();
+        assertEquals("CANCELLED", stateOf(id));
+    }
+
     @Test
     void expiredInvitationCannotBeAnsweredOrCancelled() throws Exception {
         var a = member("가"); var b = member("나");

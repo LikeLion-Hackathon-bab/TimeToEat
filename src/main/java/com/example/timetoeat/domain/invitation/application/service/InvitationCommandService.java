@@ -114,13 +114,16 @@ public class InvitationCommandService implements InvitationUseCase {
     /**
      * 초대 취소(#344). 주소 하나로 두 경우를 받는다.
      * 대기 중: 보낸 사람만 취소한다(받은 사람은 거절). 마감이 지났으면 409 INVITATION_EXPIRED.
-     *   수락·거절과 동시에 오면 조건부 UPDATE 라 한쪽만 바뀌고, 진 쪽은 409.
      * 그 밖(수락됨·취소됨 등): 수락된 초대의 대기실 나가기(F46, RoomLeaveService)로 넘긴다. 이미 취소된 초대는 204.
+     *
+     * 잠금: 초대 행을 먼저 FOR UPDATE 로 읽는다. 수락·거절(조건부 UPDATE), 확정 결과 저장(같은 행 잠금),
+     * 다른 취소와 이 행에서 직렬화된다. 일반 조회를 먼저 하면 스냅숏이 잠금 전에 잡혀
+     * RoomLeaveService 의 확정 여부 확인이 옛 상태를 보고, 확정된 약속의 초대를 취소할 수 있었다.
      */
     @Override
     public void cancelInvitation(MemberId viewer, InvitationId invitationId) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        var invitation = loadInvitation.findById(invitationId)
+        var invitation = loadInvitation.findForUpdate(invitationId)
                 .filter(i -> viewer.equals(i.inviterId()) || viewer.equals(i.inviteeId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
@@ -128,13 +131,10 @@ public class InvitationCommandService implements InvitationUseCase {
             throw new CustomException(InvitationErrorCode.EXPIRED);
         if (invitation.status() == InvitationStatus.PENDING) {
             if (!viewer.equals(invitation.inviterId())) throw new CustomException(InvitationErrorCode.NOT_INVITER);
-            if (saveInvitation.cancelPending(invitationId, viewer, now)) return;
-            // 그 사이 받은 사람이 수락·거절했거나 마감이 지났다. 다시 읽어 알맞은 답을 준다.
-            var latest = loadInvitation.findById(invitationId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            if (latest.status() == InvitationStatus.CANCELLED) return;
-            if (latest.isExpiredAt(now) || latest.status() == InvitationStatus.EXPIRED)
-                throw new CustomException(InvitationErrorCode.EXPIRED);
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
+            // 잠금을 잡은 뒤라 대기 중·마감 전이 그대로다. 조건부 UPDATE 는 마지막 방어.
+            if (!saveInvitation.cancelPending(invitationId, viewer, now))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
+            return;
         }
         leaving.cancelInvitation(viewer.getId(), invitationId.id());
     }

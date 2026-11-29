@@ -62,6 +62,11 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
     }
 
     @Override
+    public Optional<Invitation> findForUpdate(InvitationId invitationId) {
+        return invitationRepository.findForUpdate(invitationId.id()).map(mapper::toDomain);
+    }
+
+    @Override
     public boolean cancelPending(InvitationId invitationId, MemberId inviterId, java.time.LocalDateTime now) {
         return invitationRepository.cancelPending(invitationId.id(), inviterId.getId(), now) == 1;
     }

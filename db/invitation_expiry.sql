@@ -19,6 +19,7 @@ PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 UPDATE invitation SET expires_at = COALESCE(created_at, NOW(6)) + INTERVAL 24 HOUR WHERE expires_at IS NULL;
 -- 기본값: 이 열을 모르는 이전 버전 앱으로 되돌려도 초대 저장이 실패하지 않게 한다(새 앱은 늘 값을 넣는다).
+--   기본값은 DB 세션 시간대로 계산된다. 앱은 한국 시각을 쓰므로 DB 가 UTC 면 되돌린 동안 만든 초대는 9시간 일찍 끝난다.
 ALTER TABLE invitation MODIFY COLUMN expires_at DATETIME(6) NOT NULL DEFAULT (CURRENT_TIMESTAMP(6) + INTERVAL 24 HOUR);
 
 SET @has_idx := (SELECT COUNT(*) FROM information_schema.STATISTICS
