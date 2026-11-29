@@ -132,6 +132,12 @@ public class NotificationTriggerListener {
     public void on(MeetingConfirmed e) { later("meeting-confirmed", () -> recorder.onConfirmed(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(MeetingCancelled e) { later("meeting-cancelled", () -> recorder.onCancelled(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(MeetingLeft e) { later("meeting-left", () -> recorder.onLeft(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(ReferralRedeemed e) { later("referral", () -> recorder.onReferral(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

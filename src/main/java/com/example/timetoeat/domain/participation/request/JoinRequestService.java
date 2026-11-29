@@ -73,6 +73,9 @@ public class JoinRequestService {
         if (joined >= post.getTargetCount())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "마감되었거나 인원이 가득 찬 공고입니다.");
 
+        // 신청 뒤 탈퇴·정지된 회원은 승인하지 않는다(탈퇴 정리에서 신청도 지우지만, 그 사이를 막는다)
+        if (!request.getMember().isActive())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "탈퇴했거나 이용이 정지된 회원의 신청입니다.");
         Long member = request.getMember().getId();
         participations.save(new ParticipationEntity(post, request.getMember()));
         request.decide(JoinRequestStatus.APPROVED, now);
