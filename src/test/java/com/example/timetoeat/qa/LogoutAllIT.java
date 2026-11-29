@@ -116,6 +116,23 @@ class LogoutAllIT extends QaIntegrationSupport {
     }
 
     @Test
+    void 미리_읽어_둔_회원을_저장해도_올린_세션_번호가_되돌아가지_않는다() throws Exception {
+        MemberEntity me = member("김민준");
+        TokenDto before = jwtService.issueForMember(me.getId());
+        // 프로필 저장 요청이 모든 기기 로그아웃보다 먼저 회원을 읽어 둔 상황(sv=0)
+        MemberEntity stale = members.findById(me.getId()).orElseThrow();
+        logoutAllService.logoutAll(me.getId());
+        stale.updateProfile("김민준2", null, "소개");
+        members.saveAndFlush(stale);
+
+        assertEquals(1, jdbc.queryForObject("select session_version from member where id=?", Integer.class, me.getId()));
+        assertEquals("김민준2", jdbc.queryForObject("select username from member where id=?", String.class, me.getId()));
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(before)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REQUEST_015"));
+    }
+
+    @Test
     void 동시에_들어온_로그인_갱신이_전체_로그아웃_뒤에_살아남지_않는다() throws Exception {
         for (int round = 0; round < 5; round++) {
             MemberEntity me = member("강태민" + round);
