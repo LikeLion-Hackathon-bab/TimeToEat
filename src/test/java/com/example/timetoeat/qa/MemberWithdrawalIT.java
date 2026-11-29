@@ -199,6 +199,20 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void kakaoUnlinkSkipsWhenSameKakaoAccountAlreadyRejoined() throws Exception {
+        var a = member("재가입전");
+        jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', 'K-e2e26', 0)", a.getId());
+        withdraw(login(a, 1), "{\"confirmed\":true}").andExpect(status().isNoContent());
+        // 어드민 키가 없는 시험 환경: 번호를 들고 기다린다
+        assertThat(jdbc.queryForObject("select kakao_user_id from member_withdrawal where member_id=?", String.class, a.getId())).isEqualTo("K-e2e26");
+        var again = member("재가입후");
+        jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', 'K-e2e26', 0)", again.getId());
+        sweeper.unlinkKakao(a.getId());
+        assertThat(jdbc.queryForObject("select kakao_user_id from member_withdrawal where member_id=?", String.class, a.getId())).isNull();
+        assertThat(jdbc.queryForObject("select kakao_unlinked_at from member_withdrawal where member_id=?", java.time.LocalDateTime.class, a.getId())).isNull();
+    }
+
+    @Test
     void reauthAcceptsRotationGraceTokenButNotRevokedRow() throws Exception {
         var a = member("회전유예");
         var l = login(a, 1);

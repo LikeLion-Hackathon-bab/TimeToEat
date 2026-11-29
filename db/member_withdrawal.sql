@@ -13,5 +13,11 @@ CREATE TABLE IF NOT EXISTS member_withdrawal (
     kakao_unlinked_at DATETIME(6) NULL,
     PRIMARY KEY (member_id)
 );
+-- 이 파일의 앞선 판(kakao_attempts 없음)으로 만든 표에도 열을 더한다.
+SET @has_col := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'member_withdrawal' AND COLUMN_NAME = 'kakao_attempts');
+SET @ddl := IF(@has_col = 0,
+  'ALTER TABLE member_withdrawal ADD COLUMN kakao_attempts INT NOT NULL DEFAULT 0', 'DO 0');
+PREPARE stmt FROM @ddl; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 -- 확인: SELECT COUNT(*) FROM member_withdrawal WHERE cleanup_done_at IS NULL;  → 정리 대기 수
 -- 되돌리기: 앱만 이전 버전으로. 표를 지우면 탈퇴 이유 통계와 정리 대기 기록이 사라진다.

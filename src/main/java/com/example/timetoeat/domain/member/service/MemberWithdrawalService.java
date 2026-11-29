@@ -61,20 +61,20 @@ public class MemberWithdrawalService {
         return new WithdrawalPreviewResponse(
                 !recentlyLoggedIn(memberId, refreshToken),
                 demo,
-                count("article", "SELECT COUNT(*) FROM article WHERE author_id = :id", memberId),
-                count("post", "SELECT COUNT(*) FROM post WHERE member_id = :id AND status = 'OPEN'", memberId),
-                count("participation", "SELECT COUNT(*) FROM participation pa JOIN post p ON p.id = pa.post_id WHERE pa.member_id = :id "
+                count("SELECT COUNT(*) FROM article WHERE author_id = :id", memberId),
+                count("SELECT COUNT(*) FROM post WHERE member_id = :id AND status = 'OPEN'", memberId),
+                count("SELECT COUNT(*) FROM participation pa JOIN post p ON p.id = pa.post_id WHERE pa.member_id = :id "
                         + "AND p.status <> 'COMPLETED' AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)
-                        + count("post", "SELECT COUNT(*) FROM post p WHERE p.member_id = :id AND p.status = 'CLOSED' "
+                        + count("SELECT COUNT(*) FROM post p WHERE p.member_id = :id AND p.status = 'CLOSED' "
                         + "AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)
-                        + count("invitation", "SELECT COUNT(*) FROM invitation i WHERE i.status IN ('PENDING','APPROVED') "
+                        + count("SELECT COUNT(*) FROM invitation i WHERE i.status IN ('PENDING','APPROVED') "
                         + "AND (i.inviter_id = :id OR i.invitee_id = :id) "
                         + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id)", memberId),
-                count("confirmed_meeting", "SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
+                count("SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
                         + "AND (p.member_id = :id OR EXISTS (SELECT 1 FROM participation pa WHERE pa.post_id = p.id AND pa.member_id = :id))", memberId)
-                        + count("confirmed_invitation_meeting", "SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "
+                        + count("SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "
                         + "WHERE c.meeting_at > :now AND (i.inviter_id = :id OR i.invitee_id = :id)", memberId),
-                count("member_coupon", "SELECT COUNT(*) FROM member_coupon WHERE member_id = :id AND used_at IS NULL", memberId),
+                count("SELECT COUNT(*) FROM member_coupon WHERE member_id = :id AND used_at IS NULL", memberId),
                 friends.friendIdsOf(memberId).size()
         );
     }
@@ -122,8 +122,11 @@ public class MemberWithdrawalService {
     }
 
     /** 표가 아직 없는 DB(마이그레이션 전)에서도 미리보기가 500 이 되지 않게 0 으로 센다. */
-    private long count(String table, String sql, Long memberId) {
-        if (!eraser.tableExists(table)) return 0;
+    private static final java.util.regex.Pattern TABLES = java.util.regex.Pattern.compile("(?:FROM|JOIN)\\s+([a-z_]+)");
+
+    private long count(String sql, Long memberId) {
+        var m = TABLES.matcher(sql);
+        while (m.find()) if (!eraser.tableExists(m.group(1))) return 0;
         var q = em.createNativeQuery(sql).setParameter("id", memberId);
         if (sql.contains(":now")) q.setParameter("now", LocalDateTime.now(clock));
         return ((Number) q.getSingleResult()).longValue();
