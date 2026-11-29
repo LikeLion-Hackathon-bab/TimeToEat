@@ -1,6 +1,8 @@
 package com.example.timetoeat.domain.article.service;
 
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
+import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
 import com.example.timetoeat.domain.article.dto.response.MealSuggestionResponse;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.MealSuggestion;
@@ -49,6 +51,38 @@ public class MealSuggestionService {
         return false;
     }
 
+    /**
+     * 추론 결과를 한 트랜잭션에 저장한다: 후보(PENDING) + decided 가 있으면 식사 기록.
+     * 먼저 이 글의 후보 행을 잠가, 글쓴이의 고르기(choose)와 섞이지 않게 한다.
+     * 글쓴이가 이미 고르거나 거절했으면 후보도 식사 기록도 바꾸지 않는다.
+     * 처음 저장이 동시에 겹치면 유일 키 위반(DataIntegrityViolationException)이 난다. 호출부가 한 번 더 부르면 된다.
+     *
+     * @return 무엇이든 저장했으면 true
+     */
+    public boolean saveInference(Long articleId, InferenceResultDto result) {
+        Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
+        if (existing.isPresent() && existing.get().isSettledByAuthor()) {
+            return false;
+        }
+        List<FoodCandidate> candidates = result.getCandidates();
+        boolean saved = false;
+        if (candidates != null && !candidates.isEmpty()) {
+            if (existing.isPresent()) {
+                existing.get().refreshCandidates(candidates);
+            } else {
+                Article article = articleRepository.findById(articleId)
+                        .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+                suggestionRepository.saveAndFlush(MealSuggestion.pending(article, candidates));
+            }
+            saved = true;
+        }
+        if (result.isFood()) {
+            mealLogService.upsertMealLog(articleId, AiInferenceUpsertRequest.from(result));
+            saved = true;
+        }
+        return saved;
+    }
+
     /** 글쓴이만 본다. 후보가 없으면 빈 값(204). */
     @Transactional(readOnly = true)
     public Optional<MealSuggestionResponse> get(Long articleId, Long meId) {
@@ -62,8 +96,10 @@ public class MealSuggestionService {
      * code 가 null 이면 이 글의 기록을 모두 지우고 DISMISSED. 이미 고른 뒤에도 다시 고를 수 있다.
      */
     public MealSuggestionResponse choose(Long articleId, Long meId, String code) {
+        // 첫 문장으로 잠근다. 같은 글에 PUT 두 개가 겹쳐도 차례로 돌아 meal_log 를 두 번 넣지 않는다
+        Optional<MealSuggestion> locked = suggestionRepository.lockByArticleId(articleId);
         Article article = authoredArticle(articleId, meId);
-        MealSuggestion suggestion = suggestionRepository.findByArticle_Id(articleId)
+        MealSuggestion suggestion = locked
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.MEAL_SUGGESTION_NOT_FOUND));
 
         if (code == null) {

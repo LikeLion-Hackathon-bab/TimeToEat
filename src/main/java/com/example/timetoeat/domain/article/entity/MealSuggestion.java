@@ -51,6 +51,11 @@ public class MealSuggestion extends BaseTimeEntity {
     @Column(name = "chosen_code", length = 16)
     private String chosenCode;
 
+    // 행 잠금(MealSuggestionRepository.lockByArticleId)을 거치지 않은 쓰기가 남의 선택을 덮지 못하게 한다
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
     private MealSuggestion(Article article, List<FoodCandidate> candidates) {
         this.article = Objects.requireNonNull(article);
         this.candidates = List.copyOf(candidates);

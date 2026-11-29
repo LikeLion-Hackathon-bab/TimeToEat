@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS meal_suggestion (
     candidates_json VARCHAR(1000) NOT NULL,        -- [{"code","label","confidence"}]
     status VARCHAR(16) NOT NULL,
     chosen_code VARCHAR(16) NULL,
+    version BIGINT NOT NULL,                       -- 낙관적 잠금(@Version)
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     PRIMARY KEY (id),

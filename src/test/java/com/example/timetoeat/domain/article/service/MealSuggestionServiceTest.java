@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.article.service;
 
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.entity.MealSuggestion;
@@ -67,6 +68,7 @@ class MealSuggestionServiceTest {
     private MealSuggestion pending() {
         MealSuggestion s = MealSuggestion.pending(article, cands);
         when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.of(s));
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.of(s));
         return s;
     }
 
@@ -90,7 +92,7 @@ class MealSuggestionServiceTest {
 
     @Test
     void 후보가_없으면_빈_값() {
-        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.empty());
+        noSuggestion();
         assertTrue(service.get(ARTICLE, AUTHOR).isEmpty());
         assertEquals(ArticleErrorCode.MEAL_SUGGESTION_NOT_FOUND, errorOf(() -> service.choose(ARTICLE, AUTHOR, null)));
     }
@@ -164,40 +166,70 @@ class MealSuggestionServiceTest {
         verify(logs, never()).deleteByArticle_Id(anyLong());
     }
 
+    private static InferenceResultDto inferred(String code, List<FoodCandidate> candidates) {
+        return InferenceResultDto.of(code, code, 0.9, NOW.minusHours(1).toOffsetDateTime(), candidates);
+    }
+
+    private void noSuggestion() {
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.empty());
+        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.empty());
+    }
+
     @Test
     void 추론_뒤_후보를_PENDING으로_저장하고_다시_추론하면_덮어씀() {
-        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.empty());
-        assertFalse(service.recordCandidates(ARTICLE, cands));
+        noSuggestion();
+        assertTrue(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, cands)));
         ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
-        verify(suggestions).save(c.capture());
+        verify(suggestions).saveAndFlush(c.capture());
         assertEquals(MealSuggestionStatus.PENDING, c.getValue().getStatus());
+        verify(logs, never()).save(any()); // decided 가 없으면 식사 기록은 남기지 않는다
 
         MealSuggestion s = pending();
         var again = List.of(new FoodCandidate("02011027", "자장면", 0.5));
-        assertFalse(service.recordCandidates(ARTICLE, again));
+        assertTrue(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, again)));
         assertEquals(again, s.getCandidates());
     }
 
     @Test
-    void 후보가_없으면_저장하지_않음() {
-        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.empty());
-        assertFalse(service.recordCandidates(ARTICLE, List.of()));
-        verify(suggestions, never()).save(any());
+    void decided가_있으면_같은_트랜잭션에서_식사_기록도() {
+        noSuggestion();
+        assertTrue(service.saveInference(ARTICLE, inferred("04017001", cands)));
+        verify(suggestions).lockByArticleId(ARTICLE);
+        verify(logs, times(2)).save(any()); // 글쓴이 + 태그된 사용자
+    }
+
+    @Test
+    void 후보도_decided도_없으면_저장하지_않음() {
+        noSuggestion();
+        assertFalse(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, List.of())));
+        verify(suggestions, never()).saveAndFlush(any());
+        verify(logs, never()).save(any());
     }
 
     @Test
     void 다시_추론해도_CONFIRMED_DISMISSED는_그대로() {
         MealSuggestion confirmed = pending();
         confirmed.confirm("01014004");
-        assertTrue(service.recordCandidates(ARTICLE, List.of(new FoodCandidate("02011027", "자장면", 0.9))));
+        assertFalse(service.saveInference(ARTICLE, inferred("02011027", List.of(new FoodCandidate("02011027", "자장면", 0.9)))));
         assertEquals(cands, confirmed.getCandidates());
         assertEquals(MealSuggestionStatus.CONFIRMED, confirmed.getStatus());
         assertEquals("01014004", confirmed.getChosenCode());
 
         MealSuggestion dismissed = pending();
         dismissed.dismiss();
-        assertTrue(service.recordCandidates(ARTICLE, List.of()));
+        assertFalse(service.saveInference(ARTICLE, inferred("02011027", List.of())));
         assertEquals(MealSuggestionStatus.DISMISSED, dismissed.getStatus());
-        verify(suggestions, never()).save(any());
+        verify(suggestions, never()).saveAndFlush(any());
+        verify(logs, never()).save(any());
+    }
+
+    @Test
+    void 고르기는_먼저_행을_잠근다() {
+        pending();
+        service.choose(ARTICLE, AUTHOR, "01014004");
+        var order = inOrder(suggestions, articles, logs);
+        order.verify(suggestions).lockByArticleId(ARTICLE);
+        order.verify(articles).findById(ARTICLE);
+        verify(suggestions, never()).findByArticle_Id(anyLong());
     }
 }
