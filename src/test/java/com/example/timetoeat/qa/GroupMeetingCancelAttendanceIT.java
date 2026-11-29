@@ -146,6 +146,37 @@ class GroupMeetingCancelAttendanceIT extends QaIntegrationSupport {
     }
 
     @Test
+    void resultResentAfterCancelIsRefused() throws Exception {
+        var a = member("가"); var b = member("나");
+        long g = meeting(seoulNow().plusDays(1), a, b);
+        String when = jdbc.queryForObject("select meeting_at from confirmed_invitation_group_meeting where group_id=?", LocalDateTime.class, g)
+                .atZone(SEOUL).toOffsetDateTime().toString();
+        call("cancel", g, a).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/meetings/invitation-groups/" + g + "/result").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Room-Key", ROOM_KEY)
+                        .content("{\"meetingAt\":\"" + when + "\",\"location\":\"강남역\",\"restaurant\":\"초밥집\"}"))
+                .andExpect(status().isConflict());
+        assertEquals("CANCELLED", meetingStatus(g));
+    }
+
+    @Test
+    void leaverIsOutOfRemindersAttendanceAndSentList() throws Exception {
+        var a = member("가"); var b = member("나"); var c = member("다");
+        long g = meeting(seoulNow().plusMinutes(20), a, b, c);
+        call("leave", g, b).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/invitations/sent").with(as(a.getId())))
+                .andExpect(jsonPath("$.data[?(@.inviteeId == " + b.getId() + ")].hasMeeting").value(false))
+                .andExpect(jsonPath("$.data[?(@.inviteeId == " + c.getId() + ")].hasMeeting").value(true));
+        recorder.remindUpcoming();
+        assertEquals(1, await(c.getId(), "MEETING_REMINDER", 1).size());
+        assertTrue(await(b.getId(), "MEETING_REMINDER", 1).isEmpty(), "빠진 친구에게는 리마인더 없음");
+        jdbc.update("update confirmed_invitation_group_meeting set meeting_at=? where group_id=?", seoulNow().minusMinutes(5), g);
+        attend(g, b, true).andExpect(status().isNotFound());
+        attend(g, a, true).andExpect(status().isOk());
+        attend(g, c, true).andExpect(status().isOk()).andExpect(jsonPath("$.data.attendedCount").value(2));
+    }
+
+    @Test
     void pastMeetingsCannotBeCancelledOrLeft() throws Exception {
         var a = member("가"); var b = member("나");
         long g = meeting(seoulNow().minusMinutes(5), a, b);
@@ -218,6 +249,10 @@ class GroupMeetingCancelAttendanceIT extends QaIntegrationSupport {
             for (var f : fs) assertTrue(List.of(200, 409).contains(f.get(20, TimeUnit.SECONDS)));
         } finally { pool.shutdownNow(); }
         assertEquals("CANCELLED", meetingStatus(g));
+        Thread.sleep(1500);
+        for (var who : List.of(a, b, c))
+            assertTrue(jdbc.queryForObject("select count(*) from notification where receiver_id=? and type='MEETING_CANCELLED'",
+                    Integer.class, who.getId()) <= 1, "취소 알림은 사람마다 한 번까지");
     }
 
     /** 운영(ddl-auto=validate)용 db/invitation_group_meeting_cancel.sql 이 엔티티 열과 같은 모양이고 다시 실행해도 된다. */

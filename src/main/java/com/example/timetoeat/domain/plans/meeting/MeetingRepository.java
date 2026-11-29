@@ -17,7 +17,7 @@ interface MeetingRepository extends JpaRepository<ConfirmedMeeting, Long> {
     /** 내가 공고 주인이거나 참여자인 확정 약속 중 만날 시각이 [from, to) 인 것. */
     @Query("select count(m) from ConfirmedMeeting m join m.post p where " +
            "(p.member.id = :viewer or exists (select a.id from ParticipationEntity a where a.post=p and a.member.id=:viewer)) " +
-           "and p.meetingAt >= :from and p.meetingAt < :to")
+           "and p.meetingAt >= :from and p.meetingAt < :to and m.status = com.example.timetoeat.domain.plans.meeting.MeetingStatus.CONFIRMED")
     long countVisibleBetween(@Param("viewer") long viewer, @Param("from") java.time.LocalDateTime from,
                              @Param("to") java.time.LocalDateTime to);
 }

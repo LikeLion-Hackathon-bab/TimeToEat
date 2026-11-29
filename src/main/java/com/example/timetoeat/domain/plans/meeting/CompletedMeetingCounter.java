@@ -20,6 +20,6 @@ public class CompletedMeetingCounter {
         if (!from.isBefore(until)) return 0;
         return meetings.countVisibleBetween(viewer, from, until)
                 + invitationResults.countVisibleBetween(viewer, from, until)
-                + groups.countVisibleBetween(viewer, from, until); // 그룹 초대 밥약(#441), 취소된 것은 뺀다
+                + groups.countVisibleBetween(viewer, from, until); // 그룹 초대 밥약(#441). 세 종류 모두 취소된 약속은 뺀다
     }
 }
