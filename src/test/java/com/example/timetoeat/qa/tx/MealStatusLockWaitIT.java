@@ -91,4 +91,33 @@ class MealStatusLockWaitIT extends QaIntegrationSupport {
         Integer inTx = new TransactionTemplate(txManager).execute(s -> shortLockWait.run(5, () -> 1));
         assertEquals(Integer.valueOf(1), inTx);
     }
+
+    @Autowired com.example.timetoeat.domain.meal.service.MealStatusRowCreator rowCreator;
+
+    /** 새 회원의 첫 행 만들기가 다른 요청의 커밋 안 된 insert 와 겹쳐도 기본 50초가 아니라 짧게 기다린다. */
+    @Test
+    void rowCreationWaitsShortly() throws Exception {
+        var m = member("첫행겹침");
+        var locked = new CountDownLatch(1);
+        var pool = Executors.newSingleThreadExecutor();
+        var holder = pool.submit(() -> new TransactionTemplate(txManager).executeWithoutResult(s -> {
+            jdbc.update("insert into member_meal_status (member_id, created_at, updated_at) values (?, now(), now())", m.getId());
+            locked.countDown();
+            try { Thread.sleep(12_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }));
+        assertTrue(locked.await(10, TimeUnit.SECONDS));
+
+        long t0 = System.nanoTime();
+        assertThrows(PessimisticLockingFailureException.class, () -> rowCreator.ensureRow(m.getId()));
+        long ms = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        holder.get(30, TimeUnit.SECONDS);
+        pool.shutdownNow();
+
+        assertTrue(ms >= 4_500 && ms < 9_000, "행 만들기는 짧게 기다려야 한다: " + ms + "ms");
+        // 예외 뒤에도 풀 연결의 대기 설정은 원래 값이다
+        Integer global = jdbc.queryForObject("select @@global.innodb_lock_wait_timeout", Integer.class);
+        for (int i = 0; i < 5; i++) {
+            assertEquals(global, jdbc.queryForObject("select @@session.innodb_lock_wait_timeout", Integer.class));
+        }
+    }
 }
