@@ -45,8 +45,11 @@ public class PreferenceCommandService {
         // 잠금을 이 트랜잭션의 첫 읽기로 둔다. 앞에서 일반 SELECT를 하면 MySQL(REPEATABLE READ)이 그때 스냅숏을 잡아
         // 잠금을 얻은 뒤에도 앞 저장이 올린 revision을 못 본다.
         if (req.getExpectedRevision() != null) {
-            memberRepo.findByIdForUpdate(memberId)
+            var locked = memberRepo.findByIdForUpdate(memberId)
                     .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+            if (!locked.isActive()) throw new CustomException(
+                locked.getStatus() == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
+                        ? MemberErrorCode.MEMBER_SUSPENDED : MemberErrorCode.MEMBER_WITHDRAWN);
             long current = profileRepo.findById(memberId).map(MemberPreferenceProfile::getRevision).orElse(0L);
             if (current != req.getExpectedRevision()) {
                 throw new CustomException(PreferenceErrorCode.PREFERENCE_REVISION_CONFLICT);

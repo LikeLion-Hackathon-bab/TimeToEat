@@ -28,8 +28,7 @@ public class MemberProfileCommandService {
      * 같은 버전으로 동시에 두 번 저장해도 하나만 통과한다. 버전을 안 보내면 지금처럼 저장한다.
      */
     public void updateProfile(Long meId, UpdateProfileRequest request) {
-        MemberEntity me = memberJpaRepository.findByIdForUpdate(meId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        MemberEntity me = lockActive(meId);
         if (request.getVersion() != null && request.getVersion() != me.getProfileVersion()) {
             throw new CustomException(MemberErrorCode.PROFILE_VERSION_CONFLICT);
         }
@@ -37,6 +36,16 @@ public class MemberProfileCommandService {
             throw new CustomException(MemberErrorCode.PROFILE_VERSION_CONFLICT);
         }
         updateProfile(me, request.getUserName(), request.getProfileImageUrl(), request.getBio());
+    }
+
+    // 잠금을 기다리는 사이 탈퇴가 끝났으면 저장하지 않는다(지운 개인정보를 다시 쓰지 않게).
+    private MemberEntity lockActive(Long meId) {
+        MemberEntity me = memberJpaRepository.findByIdForUpdate(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        if (!me.isActive()) throw new CustomException(
+                me.getStatus() == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
+                        ? MemberErrorCode.MEMBER_SUSPENDED : MemberErrorCode.MEMBER_WITHDRAWN);
+        return me;
     }
 
     private long preferenceRevisionOf(Long meId) {
@@ -53,8 +62,7 @@ public class MemberProfileCommandService {
     // 2) 필드 버전: 유효성/trim 가드 한 곳에서 처리
     // 가입(온보딩)에서 부른다. 버전 확인은 없지만 같은 잠금을 잡아, 버전을 확인하는 저장과 겹쳐도 한쪽씩 처리한다.
     public void updateProfile(Long meId, String userName, String profileImageUrl, String bio) {
-        MemberEntity me = memberJpaRepository.findByIdForUpdate(meId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        MemberEntity me = lockActive(meId);
         updateProfile(me, userName, profileImageUrl, bio);
     }
 

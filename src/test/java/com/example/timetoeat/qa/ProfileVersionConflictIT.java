@@ -169,4 +169,20 @@ class ProfileVersionConflictIT extends QaIntegrationSupport {
             assertEquals(1, jdbc.queryForObject("select count(*) from member_food_preference where member_id=?", Integer.class, me.getId()));
         }
     }
+
+    @Test
+    void withdrawnWhileWaitingCannotRewriteProfile() throws Exception {
+        var me = member("떠난사람");
+        long v = num(detail(me.getId()), "$.data.version");
+        // 상태 확인을 지난 요청이 잠금을 기다리는 사이 탈퇴가 끝난 상태와 같다(시험 인증은 상태 필터를 거치지 않는다)
+        jdbc.update("update member set status='WITHDRAWN', username='탈퇴한 회원', bio=null where id=?", me.getId());
+        mvc.perform(patch("/api/v1/members/me/profile").with(as(me.getId())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userName\":\"되살린 이름\",\"bio\":\"소개\",\"version\":" + v + "}"))
+                .andExpect(jsonPath("$.code").value("MEMBER_WITHDRAWN"));
+        mvc.perform(post("/api/v1/preferences/onboarding").with(as(me.getId())).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"likedCodes\":[\"90010001\"],\"expectedRevision\":0}"))
+                .andExpect(jsonPath("$.code").value("MEMBER_WITHDRAWN"));
+        assertEquals("탈퇴한 회원", jdbc.queryForObject("select username from member where id=?", String.class, me.getId()));
+        assertEquals(0, jdbc.queryForObject("select count(*) from member_food_preference where member_id=?", Integer.class, me.getId()));
+    }
 }
