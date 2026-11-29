@@ -135,6 +135,14 @@ class MenuRecommendationServiceTest {
 
         assertEquals(List.of("최근 3일 동안 안 먹은 메뉴"), res.items().get(0).reasons());
         assertTrue(res.personalized());
+        assertFalse(res.tasteApplied(), "취향은 등록하지 않았다");
+    }
+
+    @Test
+    void sameLabelIsShownOnce() {
+        aiReturns(BULGOGI, item("99999999", "불고기"), JJAMPPONG);
+
+        assertEquals(List.of("불고기", "짬뽕"), labels(service.recommendForMe(7L, 5)));
     }
 
     @Test

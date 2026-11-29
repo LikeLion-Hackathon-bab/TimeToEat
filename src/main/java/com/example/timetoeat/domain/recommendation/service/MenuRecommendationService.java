@@ -12,7 +12,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
@@ -21,6 +20,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,7 +54,7 @@ public class MenuRecommendationService {
     private final MenuProfiles menuProfiles;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
+    // 트랜잭션을 두지 않는다. 추천 서버를 기다리는 동안 DB 연결을 쥐고 있지 않게 하려고(조회는 각각 짧게 끝난다)
     public MenuRecommendationResponse recommendForMe(Long meId, int topK) {
         int k = Math.max(1, Math.min(topK, 10));
         Instant now = Instant.now(clock);
@@ -73,11 +73,13 @@ public class MenuRecommendationService {
         Map<String, Long> eaters = countEaters(meId, now.minus(Duration.ofDays(POPULAR_DAYS)));
         List<Ranked> ranked = new ArrayList<>();
         List<MenuRecommendationResponse.Item> candidates = ai.items() == null ? List.of() : ai.items();
+        Set<String> seenLabels = new HashSet<>();
         for (int i = 0; i < candidates.size(); i++) {
             MenuRecommendationResponse.Item item = candidates.get(i);
             MenuProfiles.Profile p = menuProfiles.get(item.code());
             if (p != null && !p.meal()) continue; // 반찬·김치·떡·국은 한 끼 추천에서 뺀다
             if (blocked(item, p, taste)) continue;
+            if (!seenLabels.add(item.label())) continue; // 이름이 같은 메뉴는 한 번만
             ranked.add(new Ranked(item, p, tasteScore(p, taste), eaters.getOrDefault(item.code(), 0L), i));
         }
         // 취향 점수 → 최근 많이 먹은 회원 수 → 추천 서버 순서
@@ -90,7 +92,8 @@ public class MenuRecommendationService {
                 .map(r -> new MenuRecommendationResponse.Item(
                         r.item().code(), r.item().label(), r.item().score(), reasons(r, taste, ateRecently)))
                 .toList();
-        return new MenuRecommendationResponse(items, ai.excludedCodes(), taste.any() || ateRecently, taste.hasAllergy());
+        return new MenuRecommendationResponse(
+                items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy());
     }
 
     /**
@@ -99,10 +102,10 @@ public class MenuRecommendationService {
      */
     private static List<String> reasons(Ranked r, Taste taste, boolean ateRecently) {
         List<String> out = new ArrayList<>(2);
-        if (r.profile() != null && dislikes(r.profile(), taste)) {
+        boolean disliked = r.profile() != null && dislikes(r.profile(), taste);
+        if (disliked) {
             out.add("싫어하는 음식이 들었을 수 있어요");
-        }
-        if (r.profile() != null) {
+        } else if (r.profile() != null) {
             r.profile().c().stream()
                     .filter(taste.likeLabels()::containsKey)
                     .findFirst()
