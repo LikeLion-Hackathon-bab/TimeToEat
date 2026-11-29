@@ -16,10 +16,10 @@ import java.util.Map;
  *
  * 지우는 것: 로그인 기기·소셜 계정 연결·푸시 토큰, 취향·알레르기(건강 정보), 식사 가능 상태, 받은 알림,
  * 쿠폰, 챌린지 보상 기록, 공고 구독, 내 식사 인증 글(달린 댓글·좋아요·태그·식사 기록은 DB가 같이 지움),
- * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드.
+ * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드, 약속 '못 갔어요' 기록.
  *
  * 남기는 것: 남의 글에 단 댓글(작성자는 '탈퇴한 회원'), 이미 쓰인 추천 코드(상대의 가입 기록),
- * 공고·참여·초대·확정 약속 행(상대의 기록, 정리는 {@link WithdrawalActivityCleanup}), 약관 동의 이력.
+ * 공고·참여·초대·확정 약속 행(상대의 기록, 정리는 {@link WithdrawalActivityCleanup}), 약속 '참석' 기록(상대의 완료 기록), 약관 동의 이력.
  *
  * 표 이름은 엔티티의 @Table 과 같다. 표가 아직 없는 환경(예: 새 기능 표)은 건너뛴다.
  */
@@ -48,6 +48,9 @@ public class WithdrawalDataEraser {
             new String[]{"article_like", "DELETE FROM article_like WHERE member_id = :id"},
             new String[]{"article_tag", "DELETE FROM article_tag WHERE tagged_member_id = :id"},
             new String[]{"meal_log", "DELETE FROM meal_log WHERE member_id = :id"},
+            // 약속 참석 기록(#428): '못 갔어요'는 본인만 보는 기록이라 지운다. '참석'은 함께 먹은 상대의 완료 기록이라
+            // 확정 약속 행처럼 남긴다(이름은 '탈퇴한 회원'으로 보인다). 지우면 상대의 지난 약속이 완료 안 됨으로 바뀐다.
+            new String[]{"meeting_attendance", "DELETE FROM meeting_attendance WHERE member_id = :id AND attended = 0"},
             // 내 글. 달린 댓글·좋아요·태그·식사 기록은 ON DELETE CASCADE 로 같이 지워진다.
             new String[]{"article", "DELETE FROM article WHERE author_id = :id"},
             new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"}

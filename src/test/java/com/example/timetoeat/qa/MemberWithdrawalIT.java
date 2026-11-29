@@ -102,6 +102,9 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         var confirmed = savePost(b, 2, Status.CLOSED, LocalDateTime.now().minusHours(1), LocalDateTime.now().plusDays(2));
         jdbc.update("insert into participation (post_id, member_id) values (?, ?)", confirmed.getId(), a.getId());
         jdbc.update("insert into confirmed_meeting (post_id, restaurant) values (?, '김밥집')", confirmed.getId());
+        // 지난 약속 참석 기록(#428): '참석'은 상대의 완료 기록이라 남고, '못 갔어요'는 지운다
+        jdbc.update("insert into meeting_attendance (kind, meeting_id, member_id, attended, responded_at) values "
+                + "('ANNOUNCEMENT', 900001, ?, 1, now()), ('INVITATION', 900002, ?, 0, now())", a.getId(), a.getId());
 
         mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + phone.access())
                         .cookie(new Cookie("refreshToken", phone.refresh())))
@@ -125,6 +128,8 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         assertThat(count("select count(*) from push_token where member_id=?", a.getId())).isZero();
         assertThat(count("select count(*) from member_custom_allergy where member_id=?", a.getId())).isZero();
         assertThat(jdbc.queryForObject("select reason from member_withdrawal where member_id=?", String.class, a.getId())).isEqualTo("NOT_USED");
+        assertThat(count("select count(*) from meeting_attendance where member_id=? and attended=1", a.getId())).isOne();
+        assertThat(count("select count(*) from meeting_attendance where member_id=? and attended=0", a.getId())).isZero();
 
         // 이전 토큰: access 는 401 탈퇴, refresh 는 갱신 불가(두 기기 모두)
         mvc.perform(get("/api/v1/members/me/profile").header("Authorization", "Bearer " + phone.access()))
