@@ -100,6 +100,16 @@ class ChallengeRewardClaimTest {
         verifyNoInteractions(coupons);
     }
 
+    /** 월간을 받은 뒤 상태는 monthRewardAvailable=false. 다시 누르면 '불가'(400)가 아니라 '이미 받음'(409). */
+    @Test
+    void monthAgainAfterClaimIsConflictNotUnavailable() {
+        available(false, false);
+        when(rewards.existsByMember_IdAndTypeAndAchievedAt(1L, RewardType.MONTH, LocalDate.of(2026, 11, 30))).thenReturn(true);
+        assertEquals(ChallengeErrorCode.ALREADY_CLAIMED, code(() -> service.claim(1L, RewardType.MONTH)));
+        verify(rewards, never()).save(any());
+        verifyNoInteractions(coupons);
+    }
+
     @Test
     void uniqueViolationFromDoubleClickIsConflictAndNoCoupon() {
         available(true, false);

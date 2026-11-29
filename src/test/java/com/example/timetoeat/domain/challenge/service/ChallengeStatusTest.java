@@ -103,6 +103,31 @@ class ChallengeStatusTest {
     }
 
     @Test
+    void monthRewardHiddenAndClaimedAfterReceivingThisMonth() {
+        LocalDate last = LocalDate.of(2026, 11, 30);
+        var rewards = mock(ChallengeRewardHistoryRepository.class);
+        when(rewards.existsByMember_IdAndTypeAndAchievedAt(1L, RewardType.MONTH, last)).thenReturn(true);
+        var r = service(last, streak(last, 30), rewards).getMyStatus(1L);
+        assertFalse(r.isMonthRewardAvailable(), "받은 뒤에는 받기 버튼을 띄우지 않음");
+        assertTrue(r.isMonthRewardClaimed(), "이미 받았다고 알려 줘서 화면이 '쿠폰 보관함 보기'를 띄움");
+        verify(rewards, times(1)).existsByMember_IdAndTypeAndAchievedAt(1L, RewardType.MONTH, last);
+    }
+
+    @Test
+    void monthClaimedFalseBeforeReceivingAndNoQueryBeforeLastDay() {
+        LocalDate last = LocalDate.of(2026, 11, 30);
+        var r = service(last, streak(last, 30)).getMyStatus(1L);
+        assertTrue(r.isMonthRewardAvailable());
+        assertFalse(r.isMonthRewardClaimed());
+
+        LocalDate before = LocalDate.of(2026, 11, 29);
+        var rewards = mock(ChallengeRewardHistoryRepository.class);
+        var r2 = service(before, streak(before, 29), rewards).getMyStatus(1L);
+        assertFalse(r2.isMonthRewardClaimed());
+        verify(rewards, never()).existsByMember_IdAndTypeAndAchievedAt(anyLong(), eq(RewardType.MONTH), any());
+    }
+
+    @Test
     void februaryOfLeapYear() {
         LocalDate last = LocalDate.of(2028, 2, 29);
         var r = service(last, streak(last, 29)).getMyStatus(1L);
