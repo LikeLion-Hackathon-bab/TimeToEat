@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.coupon.exception.CouponErrorCode;
 import com.example.timetoeat.domain.coupon.repository.CouponRedemptionRepository;
 import com.example.timetoeat.domain.coupon.repository.MemberCouponRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -25,11 +26,12 @@ import java.time.LocalDateTime;
  * ({@link com.example.timetoeat.domain.merchant.service.MerchantRedemptionService}).
  * 새 코드를 받으면 같은 쿠폰의 옛 코드는 CANCELLED 가 된다.
  */
+@Slf4j
 @Service
 public class CouponRedemptionService {
 
     private static final SecureRandom RND = new SecureRandom();
-    private static final int ISSUE_ATTEMPTS = 5;
+    private static final int ISSUE_ATTEMPTS = 8;
 
     private final MemberCouponRepository coupons;
     private final CouponRedemptionRepository redemptions;
@@ -62,8 +64,13 @@ public class CouponRedemptionService {
             try {
                 return tx.execute(s -> startOnce(memberId, couponId));
             } catch (DataIntegrityViolationException | PessimisticLockingFailureException retryable) {
-                // 숫자가 겹쳤거나(유일 키) 잠금 대기·교착으로 밀려났다 → 새 트랜잭션으로 다시
-                if (attempt >= ISSUE_ATTEMPTS) throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
+                // 숫자가 겹쳤거나(유일 키) 잠금 대기·교착으로 밀려났다 → 잠깐 쉬고 새 트랜잭션으로 다시.
+                // 이웃한 쿠폰들이 같은 유일 색인 구간에 동시에 넣으면 InnoDB 가 교착을 내므로, 쉬는 시간을 흩어 다시 겹치지 않게 한다
+                if (attempt >= ISSUE_ATTEMPTS) {
+                    log.warn("사용 코드 받기 {}번 실패 coupon={}", attempt, couponId, retryable);
+                    throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
+                }
+                backoff(attempt);
             }
         }
     }
@@ -108,6 +115,15 @@ public class CouponRedemptionService {
         // 남의 쿠폰은 없는 쿠폰과 같은 404
         if (!coupon.getMember().getId().equals(memberId)) throw new CustomException(CouponErrorCode.COUPON_NOT_FOUND);
         return coupon;
+    }
+
+    private static void backoff(int attempt) {
+        try {
+            Thread.sleep(java.util.concurrent.ThreadLocalRandom.current().nextLong(5, 20L * attempt + 10));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
+        }
     }
 
     private String newCode() {

@@ -301,7 +301,10 @@ class CouponRedemptionIT extends QaIntegrationSupport {
                 fs.add(pool.submit(() -> { go.await(); return redemption.start(people.get(k).getId(), ids.get(k)); }));
             }
             go.countDown();
-            for (var f : fs) assertNotNull(f.get(60, TimeUnit.SECONDS));
+            for (var f : fs) {
+                try { assertNotNull(f.get(60, TimeUnit.SECONDS)); }
+                catch (ExecutionException e) { fail("round " + round + ": " + (e.getCause() instanceof CustomException c ? c.getBaseError() : e.getCause())); }
+            }
             assertEquals(n, jdbc.queryForObject("select count(*) from coupon_redemption where status='PENDING'", Integer.class)); // 앞 판 코드는 새 코드로 취소됨
         }
         pool.shutdown();
