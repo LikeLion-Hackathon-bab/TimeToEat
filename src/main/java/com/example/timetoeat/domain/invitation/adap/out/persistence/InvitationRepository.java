@@ -11,9 +11,24 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
             SELECT i From InvitationEntity i
             JOIN FETCH i.inviter
             WHERE i.invitee.id = :inviteeId AND i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
+              AND i.expiresAt > :now
             ORDER BY i.id DESC
             """)
-    List<InvitationEntity> findInviterByInvitee(@Param("inviteeId") Long inviteeId);
+    List<InvitationEntity> findInviterByInvitee(@Param("inviteeId") Long inviteeId, @Param("now") java.time.LocalDateTime now);
+
+    /** 보낸 초대(#344). since 뒤에 보낸 것만, 최근 것부터. */
+    @Query("""
+            SELECT i FROM InvitationEntity i
+            JOIN FETCH i.invitee
+            WHERE i.inviter.id = :inviterId AND i.createdAt >= :since
+            ORDER BY i.id DESC
+            """)
+    List<InvitationEntity> findSentByInviter(@Param("inviterId") Long inviterId,
+                                             @Param("since") java.time.LocalDateTime since,
+                                             org.springframework.data.domain.Pageable page);
+
+    @Query("SELECT i FROM InvitationEntity i JOIN FETCH i.inviter JOIN FETCH i.invitee WHERE i.id = :id")
+    java.util.Optional<InvitationEntity> findWithMembers(@Param("id") Long id);
 
     @Query("""
             select i.id from InvitationEntity i
@@ -28,9 +43,39 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
     @Query("""
             update InvitationEntity i set i.status = :status
             where i.id = :id and i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
+              and i.expiresAt > :now
             """)
     int resolvePending(@Param("id") Long id,
-                       @Param("status") com.example.timetoeat.domain.invitation.domain.InvitationStatus status);
+                       @Param("status") com.example.timetoeat.domain.invitation.domain.InvitationStatus status,
+                       @Param("now") java.time.LocalDateTime now);
+
+    /** 대기 중 초대를 보낸 사람이 취소(#344). 마감 전이고 아직 대기 중일 때만 1. 수락·거절과 동시에 오면 한쪽만 바뀐다. */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("""
+            update InvitationEntity i set i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.CANCELLED
+            where i.id = :id and i.inviter.id = :inviterId
+              and i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
+              and i.expiresAt > :now
+            """)
+    int cancelPending(@Param("id") Long id, @Param("inviterId") Long inviterId, @Param("now") java.time.LocalDateTime now);
+
+    /** 마감이 지난 대기 중 초대를 EXPIRED 로(#344). 스케줄러가 부른다. */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("""
+            update InvitationEntity i set i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.EXPIRED
+            where i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING and i.expiresAt <= :now
+            """)
+    int expireDue(@Param("now") java.time.LocalDateTime now);
+
+    /** 같은 보낸이→받는이의 마감 지난 대기 초대를 EXPIRED 로. 다시 초대하기 전에 부른다(유일 인덱스가 PENDING 1건만 허용). */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("""
+            update InvitationEntity i set i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.EXPIRED
+            where i.inviter.id = :inviterId and i.invitee.id = :inviteeId
+              and i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING and i.expiresAt <= :now
+            """)
+    int expireDuePair(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId,
+                      @Param("now") java.time.LocalDateTime now);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InvitationEntity i where i.id = :id") // member 행은 잠그지 않는다(A→B·B→A 동시 결과 데드락)
@@ -53,6 +98,14 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
               and i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
             """)
     boolean existsPending(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId);
+
+    /** 같은 보낸이→받는이로 since 뒤에 만든 초대 수(취소·만료 포함). 재전송 횟수 제한에 쓴다. */
+    @Query("""
+            select count(i) from InvitationEntity i
+            where i.inviter.id = :inviterId and i.invitee.id = :inviteeId and i.createdAt >= :since
+            """)
+    long countSentSince(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId,
+                        @Param("since") java.time.LocalDateTime since);
 
     /** 두 회원 사이에 대기·수락 상태 초대가 있는지(방향 무관). 알레르기 공개 범위(같은 방 상대) 판단에 쓴다. */
     @Query("""

@@ -203,7 +203,9 @@ class RoomLeaveIT extends QaIntegrationSupport {
     void pendingOrConfirmedInvitationsCannotBeCancelled() throws Exception {
         var from = member("보낸"); var to = member("받은");
         long pending = invitation(from, to, InvitationStatus.PENDING);
-        mvc.perform(post("/api/v1/invitations/" + pending + "/cancel").with(as(from.getId()))).andExpect(status().isConflict());
+        // 대기 중 초대는 받은 사람이 취소할 수 없다(거절을 쓴다). 보낸 사람 취소는 #344 에서 생겼다(InvitationCancelExpiryIT)
+        mvc.perform(post("/api/v1/invitations/" + pending + "/cancel").with(as(to.getId()))).andExpect(status().isForbidden());
+        assertEquals("PENDING", statusOf(pending));
         long done = invitation(from, to, InvitationStatus.APPROVED);
         jdbc.update("insert into confirmed_invitation_meeting(invitation_id, meeting_at, location, restaurant) values (?, now(), '강남역', '초밥집')", done);
         mvc.perform(post("/api/v1/invitations/" + done + "/cancel").with(as(to.getId())))
