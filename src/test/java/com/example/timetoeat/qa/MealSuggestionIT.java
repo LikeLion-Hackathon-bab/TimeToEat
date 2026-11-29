@@ -252,6 +252,60 @@ class MealSuggestionIT extends QaIntegrationSupport {
         assertEquals("[]", jdbc.queryForObject("select candidates_json from meal_suggestion where article_id=?", String.class, id));
     }
 
+    /** 글을 올리는 트랜잭션 안에서 대기(PENDING) 행이 생긴다. 인식 상태 기록은 이 행만 잠근다. */
+    @Test
+    void articleCreationCreatesPendingRowInSameTransaction() throws Exception {
+        var author = member("대기행");
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenAnswer(i -> {
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            return InferenceResultDto.of(InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9)), CANDS);
+        });
+        try {
+            long id = article(author.getId(), List.of());
+            var st = jdbc.queryForObject("select analysis_status from meal_suggestion where article_id=?", String.class, id);
+            assertTrue(List.of("PENDING", "PROCESSING").contains(st), st);
+            mvc.perform(get("/api/v1/articles/" + id + "/meal-suggestion").with(as(author.getId())))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.candidates.length()").value(0));
+            release.countDown();
+            awaitAnalysis(id, "SUCCEEDED");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** 행이 없는 예전 글에 PUT 두 개가 동시에 와도 500 없이 둘 다 끝난다(첫 행 경합은 한 번 더 시도). */
+    @Test
+    void concurrentFirstPutsOnOldArticleDoNotFail() throws Exception {
+        var author = member("예전글동시");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(InferenceResultDto.of(
+                InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9))));
+        for (int round = 0; round < 5; round++) {
+            long id = article(author.getId(), List.of());
+            awaitAnalysis(id, "SUCCEEDED");
+            jdbc.update("delete from meal_suggestion where article_id=?", id);
+            String base = "/api/v1/articles/" + id + "/meal-suggestion";
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            var start = new java.util.concurrent.CountDownLatch(1);
+            try {
+                java.util.concurrent.Callable<Integer> put1 = () -> { start.await(); return mvc.perform(put(base).with(as(author.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body("04017001"))).andReturn().getResponse().getStatus(); };
+                java.util.concurrent.Callable<Integer> put2 = () -> { start.await(); return mvc.perform(put(base).with(as(author.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body("02011027"))).andReturn().getResponse().getStatus(); };
+                var a = pool.submit(put1);
+                var b = pool.submit(put2);
+                start.countDown();
+                assertEquals(200, a.get(20, java.util.concurrent.TimeUnit.SECONDS));
+                assertEquals(200, b.get(20, java.util.concurrent.TimeUnit.SECONDS));
+            } finally {
+                pool.shutdownNow();
+            }
+            assertEquals(1, jdbc.queryForObject("select count(*) from meal_suggestion where article_id=?", Integer.class, id));
+            assertEquals(2, jdbc.queryForObject("select revision from meal_suggestion where article_id=?", Integer.class, id));
+        }
+    }
+
     private void awaitAnalysis(long articleId, String status) throws InterruptedException {
         long until = System.currentTimeMillis() + 10_000;
         while (System.currentTimeMillis() < until) {

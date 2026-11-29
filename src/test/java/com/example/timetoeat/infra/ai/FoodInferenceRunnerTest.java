@@ -148,6 +148,7 @@ class FoodInferenceRunnerTest {
         var r = runner(List.of());
         r.shutdown();
         assertDoesNotThrow(() -> r.submit(1L, 7L, URL, MEAL));
+        verify(suggestions).markAnalysis(1L, MealAnalysisStatus.FAILED); // 종료 중이라 못 받은 작업은 실패로 남긴다
     }
 
     @Test

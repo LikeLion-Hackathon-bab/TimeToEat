@@ -87,13 +87,16 @@ public class FoodInferenceRunner {
         mark(articleId, MealAnalysisStatus.PENDING);
         if (executor.getQueue().size() >= MAX_PENDING) {
             log.warn("food-ai queue full ({}), hand over to retry queue if enabled. articleId={}", MAX_PENDING, articleId);
-            aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
+            // 재시도 큐가 있으면 거기서 처리되니 PENDING 그대로, 없으면 여기서 끝이다
+            aiRetryProducer.ifPresentOrElse(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst),
+                    () -> mark(articleId, MealAnalysisStatus.FAILED));
             return;
         }
         try {
             executor.execute(() -> attempt(articleId, authorId, imageUrl, mealAtKst, 0));
         } catch (RejectedExecutionException ex) { // 서버 종료 중
             log.warn("food-ai runner is shutting down, skip. articleId={}", articleId);
+            mark(articleId, MealAnalysisStatus.FAILED);
         }
     }
 
@@ -115,6 +118,7 @@ public class FoodInferenceRunner {
         } catch (CustomException ex) {
             // 글이 그 사이 지워진 경우 등 업무 오류. 다시 해도 같다.
             log.info("AI inference result not saved. articleId={}, reason={}", articleId, ex.getMessage());
+            mark(articleId, MealAnalysisStatus.FAILED); // 글이 지워졌으면 행도 없어 아무 일도 없다
         } catch (Exception ex) {
             if (tried < retryDelays.size()) {
                 long delay = retryDelays.get(tried);
@@ -123,6 +127,7 @@ public class FoodInferenceRunner {
                     executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException shuttingDown) {
                     log.warn("food-ai runner is shutting down, drop retry. articleId={}", articleId);
+                    mark(articleId, MealAnalysisStatus.FAILED);
                 }
             } else {
                 log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
@@ -166,6 +171,16 @@ public class FoodInferenceRunner {
                 log.debug("temp image delete failed: {}", image);
             }
         }
+    }
+
+    /** 인식이 꺼져 있어 돌리지 않은 글. */
+    public void markSkipped(Long articleId) {
+        mark(articleId, MealAnalysisStatus.SKIPPED);
+    }
+
+    /** 재시도 큐가 메시지를 버릴 때(다시 해도 같은 오류). */
+    public void markFailed(Long articleId) {
+        mark(articleId, MealAnalysisStatus.FAILED);
     }
 
     /**

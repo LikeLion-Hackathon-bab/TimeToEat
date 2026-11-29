@@ -364,6 +364,19 @@ class MealSuggestionServiceTest {
     }
 
     @Test
+    void 오래_멈춘_인식은_FAILED로_보인다() {
+        MealSuggestion s = MealSuggestion.analyzing(article, MealAnalysisStatus.PROCESSING);
+        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.of(s));
+        org.springframework.test.util.ReflectionTestUtils.setField(s, "updatedAt", LocalDateTime.now().minusMinutes(3));
+        assertEquals(MealAnalysisStatus.PROCESSING, service.get(ARTICLE, AUTHOR).orElseThrow().analysis());
+
+        org.springframework.test.util.ReflectionTestUtils.setField(s, "updatedAt",
+                LocalDateTime.now().minus(MealSuggestionService.STALE_ANALYSIS).minusSeconds(5));
+        assertEquals(MealAnalysisStatus.FAILED, service.get(ARTICLE, AUTHOR).orElseThrow().analysis());
+        assertEquals(MealAnalysisStatus.PROCESSING, s.getAnalysisStatus()); // 저장값은 그대로
+    }
+
+    @Test
     void 메뉴_목록은_401개이고_식별불가와_시험용_코드가_없다() {
         var catalog = new MenuCatalog();
         assertEquals(401, catalog.size());

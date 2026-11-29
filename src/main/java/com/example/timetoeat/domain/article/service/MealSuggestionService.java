@@ -16,6 +16,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,6 +35,12 @@ public class MealSuggestionService {
      * 걸러서 남는 게 없으면 후보 없이 인식만 끝난 것으로 둔다(글쓴이는 메뉴 목록에서 직접 고를 수 있다).
      */
     static final double MIN_CANDIDATE_CONFIDENCE = 0.02; // 인식 서버(food-clip)의 하한과 같게 둔다
+
+    /**
+     * 인식이 이보다 오래 PENDING·PROCESSING 에 머물면 실패로 보여 준다. 서버가 재시작돼 예약된 재시도가 사라지는 등
+     * 상태를 쓰지 못한 채 끝난 작업이 영원히 "찾는 중"으로 남지 않게 한다. 재시도(5초·30초)와 큐 지연을 넉넉히 넘는 값.
+     */
+    static final Duration STALE_ANALYSIS = Duration.ofMinutes(10);
 
     private final ArticleRepository articleRepository;
     private final MealSuggestionRepository suggestionRepository;
@@ -93,7 +101,8 @@ public class MealSuggestionService {
     public Optional<MealSuggestionResponse> get(Long articleId, Long meId) {
         Article article = authoredArticle(articleId, meId);
         return suggestionRepository.findByArticle_Id(articleId)
-                .map(s -> responseOf(s, currentOf(article)));
+                .map(s -> new MealSuggestionResponse(s.getStatus(), visibleAnalysis(s), s.getRevision(),
+                        currentOf(article), s.getCandidates()));
     }
 
     /**
@@ -131,6 +140,16 @@ public class MealSuggestionService {
     /** 예전 글처럼 후보 행이 없으면 만든다. 동시에 둘이 만들면 유일 키 위반이 나고, 컨트롤러가 한 번 더 부른다. */
     private MealSuggestion newManualRow(Article article) {
         return suggestionRepository.saveAndFlush(MealSuggestion.manual(article));
+    }
+
+    /** 오래된 PENDING·PROCESSING 은 FAILED 로 보인다(저장값은 그대로, 늦게 성공하면 SUCCEEDED). */
+    private MealAnalysisStatus visibleAnalysis(MealSuggestion s) {
+        MealAnalysisStatus a = s.getAnalysisStatus();
+        if (a != MealAnalysisStatus.PENDING && a != MealAnalysisStatus.PROCESSING) return a;
+        LocalDateTime since = s.getUpdatedAt() != null ? s.getUpdatedAt() : s.getCreatedAt();
+        // created_at·updated_at 은 JPA 감사가 JVM 기본 시간대로 쓴다. 같은 기준(LocalDateTime.now())으로 비교한다
+        if (since != null && since.isBefore(LocalDateTime.now().minus(STALE_ANALYSIS))) return MealAnalysisStatus.FAILED;
+        return a;
     }
 
     private static MealSuggestionResponse responseOf(MealSuggestion s, MealSuggestionResponse.Current current) {

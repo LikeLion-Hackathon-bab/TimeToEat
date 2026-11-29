@@ -13,7 +13,10 @@ public enum MealAnalysisStatus {
     /** 인식하지 않았다(인식 꺼짐, 예전 글). 글쓴이가 직접 고른 경우. */
     SKIPPED;
 
-    /** 끝난 상태는 늦게 온 중간 상태(PENDING·PROCESSING·FAILED)로 되돌리지 않는다. */
+    /**
+     * SUCCEEDED 는 늦게 온 중간 상태(PENDING·PROCESSING·FAILED)로 되돌리지 않는다.
+     * FAILED·SKIPPED 는 재시도 큐나 다시 돈 인식이 PROCESSING·SUCCEEDED 로 바꿀 수 있다.
+     */
     public boolean canMoveTo(MealAnalysisStatus next) {
         if (this == SUCCEEDED) return next == SUCCEEDED;
         return true;

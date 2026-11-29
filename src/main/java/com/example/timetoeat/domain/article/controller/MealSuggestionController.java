@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -43,8 +44,9 @@ public class MealSuggestionController {
     ) {
         try {
             return mealSuggestionService.choose(articleId, meId, request.code(), request.revision());
-        } catch (DataIntegrityViolationException firstRowRace) {
-            // 후보 행이 없는 글에 두 요청이 동시에 첫 행을 넣었다. 이제 행이 있으니 잠그고 한 번 더 한다
+        } catch (DataIntegrityViolationException | CannotAcquireLockException firstRowRace) {
+            // 후보 행이 없는 예전 글에 두 요청이 동시에 첫 행을 넣었다. MySQL 은 없는 행의 FOR UPDATE 가 간격 잠금이라
+            // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 한 번 더 한다
             return mealSuggestionService.choose(articleId, meId, request.code(), request.revision());
         }
     }
