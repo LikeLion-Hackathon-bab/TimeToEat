@@ -60,6 +60,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
     void authorEditsOwnComment() {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 글쓴이의 친구만 댓글을 단다(#316)
         Article a = article(owner);
         Long root = comment(a, friend, null, "맛있겟다");
         Long reply = comment(a, owner, root, "고마워");
@@ -72,7 +73,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
         assertNotNull(res.getEditedAt());
         assertNull(res.getParentCommentId());
         assertEquals(root, replyRes.getParentCommentId(), "답글은 원댓글 아래로");
-        List<CommentResponse> list = query.getCommentsFlat(a.getId());
+        List<CommentResponse> list = query.getCommentsFlat(a.getId(), a.getAuthor().getId());
         assertEquals("맛있겠다", list.get(0).getContent());
         assertNotNull(list.get(0).getEditedAt(), "목록에도 고친 시각");
         assertEquals("고마워!", list.get(1).getContent());
@@ -95,6 +96,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
     void onlyCommentAuthorCanEdit() {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 글쓴이의 친구만 댓글을 단다(#316)
         Article a = article(owner);
         Article other = article(owner);
         Long c = comment(a, friend, null, "친구 댓글");
@@ -113,6 +115,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
     void deletingRootWithReplyLeavesPlaceholder() {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 글쓴이의 친구만 댓글을 단다(#316)
         Article a = article(owner);
         Long root = comment(a, friend, null, "지울 댓글");
         Long reply = comment(a, owner, root, "남을 답글");
@@ -121,7 +124,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
 
         assertEquals("", jdbc.queryForObject("select content from article_comment where id=?", String.class, root),
                 "지운 내용은 DB에도 남기지 않음");
-        List<CommentResponse> list = query.getCommentsFlat(a.getId());
+        List<CommentResponse> list = query.getCommentsFlat(a.getId(), a.getAuthor().getId());
         assertEquals(List.of(root, reply), list.stream().map(CommentResponse::getCommentId).toList());
         assertTrue(list.get(0).isDeleted());
         assertNull(list.get(0).getAuthorId(), "지운 댓글은 누가 썼는지 안 보임");
@@ -143,6 +146,7 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
     void lastReplyDeletedRemovesPlaceholder() {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 글쓴이의 친구만 댓글을 단다(#316)
         Article a = article(owner);
         Long root = comment(a, friend, null, "원댓글");
         Long reply1 = comment(a, owner, root, "답글1");
@@ -155,14 +159,16 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
         cmd.deleteComment(reply2, friend.getId());
         assertEquals(0, rows(a), "마지막 답글이 지워지면 자리도 지움");
         assertEquals(0, commentCount(a));
-        assertTrue(query.getCommentsFlat(a.getId()).isEmpty());
+        assertTrue(query.getCommentsFlat(a.getId(), a.getAuthor().getId()).isEmpty());
     }
 
     @Test
     void articleOwnerDeletingRootWithReplyAlsoLeavesPlaceholder() {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 글쓴이의 친구만 댓글을 단다(#316)
         var friend2 = member("친구2");
+        befriend(owner, friend2);
         Article a = article(owner);
         Long root = comment(a, friend, null, "친구 댓글");
         comment(a, friend2, root, "다른 친구 답글");

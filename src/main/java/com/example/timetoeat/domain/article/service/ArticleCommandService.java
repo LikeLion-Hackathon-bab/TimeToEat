@@ -40,6 +40,7 @@ public class ArticleCommandService {
     private final ArticleTagRepository tagRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
@@ -48,9 +49,35 @@ public class ArticleCommandService {
 
     // 게시글 작성
     public Long createArticle(CreateArticleRequest req, Long authorId) {
+        return createArticle(req, authorId, null);
+    }
+
+    /**
+     * idempotencyKey 가 있으면 같은 글쓴이의 같은 키로는 글을 한 번만 만든다(#301).
+     * 이미 만든 글이 있으면 그 id 를 돌려주고 태그·알림·음식 인식은 다시 하지 않는다.
+     * 두 요청이 동시에 오면 늦은 쪽 INSERT 가 유일 키에 걸린다. 그 경우는 컨트롤러가 먼저 저장된 글을 찾아 돌려준다.
+     */
+    public Long createArticle(CreateArticleRequest req, Long authorId, String idempotencyKey) {
+        if (idempotencyKey != null) {
+            var existing = articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
-        if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
+        java.net.URI imageUri = imageUrlPolicy.parseAllowed(req.getImageUrl());
+        if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
+        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
+        if (!isCanonicalPath(imageUri)) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        Long uploaderId = uploaderIdOf(imageUri);
+        if (uploaderId != null && !uploaderId.equals(authorId)) {
+            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
@@ -58,6 +85,10 @@ public class ArticleCommandService {
         if (ids.stream().anyMatch(id -> id == null || id <= 0)
                 || (!ids.isEmpty() && memberRepository.countByIdIn(ids) != ids.size())) {
             throw new CustomException(GlobalErrorCode.BAD_REQUEST, "태그할 회원이 올바르지 않습니다.");
+        }
+        // 나만 보기 글은 태그된 친구도 볼 수 없다. 열 수 없는 글로 태그 알림을 보내지 않게 막는다(#347).
+        if (!ids.isEmpty() && req.resolvedVisibility() == ArticleVisibility.PRIVATE) {
+            throw new CustomException(ArticleErrorCode.TAG_NOT_ALLOWED_PRIVATE);
         }
         // 태그 후보 화면과 같은 출처(FriendDirectory). 친구가 아닌 회원을 태그해 알림·피드 노출을 만들지 못하게 한다
         if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
@@ -73,7 +104,7 @@ public class ArticleCommandService {
         // mealTime은 프론트가 보낸 HH:mm:ss를 그대로 사용(없으면 now 기준으로 폴백)
         var resolvedTime = (req.getMealTime() != null) ? req.getMealTime() : nowKst.toLocalTime();
 
-        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime);
+        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime, idempotencyKey);
         articleRepository.save(article);
 
         // 태그 저장 (자기 자신 제거 + 중복 제거, 위에서 검증)
@@ -84,7 +115,12 @@ public class ArticleCommandService {
 
         Long id = article.getId();
 
+        // 식사 시각은 지금을 넘지 않는다. 저녁 6시에 "야식"(20:00)을 골라 올리면 마지막 식사 시각이 미래가 되어
+        // 식사 상태가 4시간보다 오래 유지됐다(#300). 글에 저장하는 끼니 시간(mealTime)은 고른 그대로 둔다.
         LocalDateTime mealAtKst = LocalDateTime.of(resolvedDate, resolvedTime);
+        if (mealAtKst.isAfter(nowKst)) {
+            mealAtKst = nowKst;
+        }
 
         // 커밋 이후 처리할 이벤트 발행
         applicationEventPublisher.publishEvent(
@@ -94,6 +130,51 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    /** 같은 키로 먼저 저장된 글의 id. 동시에 온 같은 요청이 유일 키에 걸린 뒤 컨트롤러가 부른다. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
+        return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+    }
+
+    // 경로 어디에 있든 articles/{숫자}/ 를 찾는다(버킷 이름 같은 앞 경로가 붙어도 놓치지 않게)
+    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
+    // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
+    private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
+
+    /** 경로가 그대로 읽히는 모양인지. ., .. 조각, 빈 조각(//), 역빗금, 감싼 점·빗금이 있으면 false. */
+    static boolean isCanonicalPath(java.net.URI imageUri) {
+        String raw = imageUri.getRawPath();
+        if (raw == null || raw.isEmpty()) return true;
+        if (raw.contains("\\") || raw.contains("//") || ENCODED_SEPARATOR.matcher(raw).find()) return false;
+        for (String segment : raw.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다.
+     * 저장소는 %61 같은 글자를 풀어서 파일을 찾으므로 회원 번호는 푼 경로에서 본다.
+     * %2e·%2f·%5c 는 앞에서 막았으니 풀어도 / 나 . 이 새로 생기지 않는다.
+     */
+    static Long uploaderIdOf(java.net.URI imageUri) {
+        String path = imageUri.getPath();
+        if (path == null) return null;
+        var m = UPLOAD_PATH.matcher(path);
+        return m.find() ? Long.valueOf(m.group(1)) : null;
+    }
+
+    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글은 404, 보이지만 남의 글이면 403.
+    public void changeVisibility(Long articleId, Long requesterId, ArticleVisibility visibility) {
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(requesterId, article);
+        if (!article.isAuthoredBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+        if (article.getVisibility() == visibility) return;
+        // 이미 단 태그는 남긴다. 태그된 친구의 식사 기록이 이 태그에 기대기 때문이다. 나만 보기면 그 친구도 글을 못 본다.
+        articleRepository.updateVisibility(articleId, requesterId, visibility);
     }
 
     // 게시글 삭제 (작성자만)
@@ -110,6 +191,7 @@ public class ArticleCommandService {
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
@@ -138,6 +220,7 @@ public class ArticleCommandService {
      * 토글과 같이 글 행을 먼저 잠가서 같은 글의 좋아요 요청끼리 차례로 처리한다(MySQL 교착 방지).
      */
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         Long authorId = article.getAuthor().getId();
@@ -162,6 +245,7 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
@@ -190,7 +274,7 @@ public class ArticleCommandService {
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
                 article.getId(), article.getAuthor().getId(), saved.getId(), memberId,
-                replied == null ? null : replied.getId(), replied == null ? null : replied.getAuthor().getId(),
+                replied == null ? null : replied.getId(), replyNoticeTarget(replied, article),
                 req.getContent()));
         return saved.getId();
     }
@@ -208,6 +292,14 @@ public class ArticleCommandService {
         comment.edit(req.getContent(), LocalDateTime.now(clock));
         ArticleComment parent = comment.getParentComment();
         return CommentResponse.from(comment, parent == null ? null : rootOf(parent).getId());
+    }
+
+    // 답글 알림을 받을 사람. 그 사람이 이 글을 볼 수 없으면(나만 보기로 바뀐 글, 끊은 친구) 보내지 않는다.
+    // 알림에 답글 내용이 들어가므로 볼 수 없는 글의 내용이 알림으로 새지 않게 한다.
+    private Long replyNoticeTarget(ArticleComment replied, Article article) {
+        if (replied == null || replied.getAuthor() == null) return null;
+        Long target = replied.getAuthor().getId();
+        return articleAccess.canView(target, article) ? target : null;
     }
 
     // 댓글 삭제 (글 소유자: 모든 댓글 / 댓글 작성자: 본인 댓글만)

@@ -15,16 +15,48 @@ import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
-    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순
+    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순. from·to 둘 다 포함한다.
+    // to(지금)보다 뒤에 만든 글은 뺀다. 서버 시계가 어긋나 미래 시각으로 저장된 글이 맨 위에 뜨지 않게 한다.
+    // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347).
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdInAndCreatedAtGreaterThanEqual(Collection<Long> authorIds, LocalDateTime threshold, Pageable pageable);
+    @Query(value = """
+            select a from Article a
+            where a.author.id in :authorIds
+              and a.createdAt between :from and :to
+              and (a.author.id = :meId
+                   or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+            """,
+            countQuery = """
+            select count(a) from Article a
+            where a.author.id in :authorIds
+              and a.createdAt between :from and :to
+              and (a.author.id = :meId
+                   or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+            """)
+    Page<Article> findHomeFeed(@Param("meId") Long meId, @Param("authorIds") Collection<Long> authorIds,
+                               @Param("from") LocalDateTime from, @Param("to") LocalDateTime to, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
 
+    // 친구가 보는 밥그릇: 나만 보기 글은 뺀다(#347)
+    @EntityGraph(attributePaths = "author")
+    Page<Article> findByAuthor_IdAndVisibility(Long authorId, com.example.timetoeat.domain.article.entity.ArticleVisibility visibility,
+                                               Pageable pageable);
+
+    /** 공개 범위만 바꾼다. 좋아요·댓글 수와 @Version 을 건드리지 않는다. 글쓴이 글이 아니면 0. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Article a set a.visibility = :visibility where a.id = :id and a.author.id = :authorId")
+    int updateVisibility(@Param("id") Long id, @Param("authorId") Long authorId,
+                         @Param("visibility") com.example.timetoeat.domain.article.entity.ArticleVisibility visibility);
+
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
+
+    // 같은 작성 요청(Idempotency-Key)으로 이미 만든 글의 id
+    @Query("select a.id from Article a where a.author.id = :authorId and a.idempotencyKey = :key")
+    Optional<Long> findIdByAuthorIdAndIdempotencyKey(@Param("authorId") Long authorId, @Param("key") String key);
 
     // 삭제 권한 확인 (글 작성자인지)
     boolean existsByIdAndAuthor_Id(Long articleId, Long authorId);

@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.article.dto.response.ArticleSummaryResponse;
 import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.ArticleComment;
+import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleCommentRepository;
 import com.example.timetoeat.domain.article.repository.ArticleLikeRepository;
@@ -32,6 +33,7 @@ public class ArticleQueryService {
     private final ArticleTagRepository tagRepository;
     private final ArticleCommentRepository articleCommentRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -51,7 +53,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqual(authors, threshold, sorted);
+        Page<Article> page = articleRepository.findHomeFeed(loginId, authors, threshold, now, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -59,11 +61,15 @@ public class ArticleQueryService {
     public Page<ArticleSummaryResponse> getUserFeed(Long targetMemberId, Long meId, Pageable pageable) {
 
         Long loginId = requireLogin(meId);
+        articleAccess.requireViewAuthor(loginId, targetMemberId);
 
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
-        Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+        // 내 밥그릇은 모든 글, 친구 밥그릇은 친구 공개 글만(#347)
+        Page<Article> page = loginId.equals(targetMemberId)
+                ? articleRepository.findByAuthor_Id(targetMemberId, sorted)
+                : articleRepository.findByAuthor_IdAndVisibility(targetMemberId, ArticleVisibility.FRIENDS, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -103,17 +109,19 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, a);
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
         return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
     }
 
-    public List<CommentResponse> getCommentsFlat(Long articleId) {
+    public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {
 
-        if (!articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
+        Long loginId = requireLogin(meId);
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, article);
 
         // 한 번에 읽어 원댓글별로 묶는다. 답글의 답글처럼 깊게 저장된 글도 원댓글 아래에 넣는다.
         List<ArticleComment> all = articleCommentRepository.findByArticle_IdOrderByIdAsc(articleId);

@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.article.controller;
 
+import com.example.timetoeat.domain.article.dto.request.ChangeVisibilityRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
 import com.example.timetoeat.domain.article.dto.request.UpdateCommentRequest;
@@ -7,8 +8,10 @@ import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
 import com.example.timetoeat.domain.article.service.ArticleCommandService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -24,6 +27,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 @PreAuthorize("isAuthenticated()")
 public class ArticleCommandController {
 
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+
     private final ArticleCommandService articleCommandService;
 
     // 게시글 업로드
@@ -31,11 +36,35 @@ public class ArticleCommandController {
     public ResponseEntity<Void> createArticle(
             @Valid @RequestBody CreateArticleRequest createArticleRequest,
             @AuthenticationPrincipal(expression = "memberId") Long meId,
+            // 선택. 앱이 작성 한 번마다 만든 값. 응답을 못 받아 다시 보낼 때 같은 값을 보내면 글이 하나만 생긴다.
+            @RequestHeader(value = IDEMPOTENCY_KEY, required = false)
+            @Pattern(regexp = CreateArticleRequest.IDEMPOTENCY_KEY_PATTERN, message = "Idempotency-Key 형식이 올바르지 않습니다.")
+            String headerKey,
             UriComponentsBuilder uriComponentsBuilder) {
 
-        Long id = articleCommandService.createArticle(createArticleRequest, meId);
+        String idempotencyKey = (headerKey != null) ? headerKey : createArticleRequest.getIdempotencyKey();
+        Long id;
+        try {
+            id = articleCommandService.createArticle(createArticleRequest, meId, idempotencyKey);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 키의 요청이 동시에 와서 늦은 쪽이 유일 키에 걸렸다. 먼저 저장된 글을 돌려준다.
+            // 다른 제약 위반이면 같은 키의 글이 없으므로 그대로 던진다.
+            if (idempotencyKey == null) throw e;
+            id = articleCommandService.findByIdempotencyKey(meId, idempotencyKey).orElseThrow(() -> e);
+        }
 
         return ResponseEntity.created(uriComponentsBuilder.path("/api/v1/articles/{id}").buildAndExpand(id).toUri()).build();
+    }
+
+    // 공개 범위 바꾸기 (글쓴이만). FRIENDS = 친구 공개, PRIVATE = 나만 보기
+    @PatchMapping("/{articleId}/visibility")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeVisibility(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody ChangeVisibilityRequest changeVisibilityRequest,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.changeVisibility(articleId, meId, changeVisibilityRequest.getVisibility());
     }
 
     // 게시글 삭제 (작성자만)

@@ -81,7 +81,15 @@ public class JwtService {
         SessionTooOldException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
     }
 
-    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class})
+    static class InactiveMemberException extends CustomException {
+        InactiveMemberException(com.example.timetoeat.domain.member.entity.MemberStatus status) {
+            super(status == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
+                    ? com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_SUSPENDED
+                    : com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_WITHDRAWN);
+        }
+    }
+
+    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class, InactiveMemberException.class})
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -109,6 +117,11 @@ public class JwtService {
         }
 
         MemberEntity member = memberService.getById(memberId);
+        if (!member.isActive()) {
+            // 탈퇴·정지 회원은 새 토큰을 받지 못한다. 남은 기기 행도 모두 지운다.
+            refreshTokenRepository.deleteAllByMemberId(memberId);
+            throw new InactiveMemberException(member.getStatus());
+        }
         if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
                 && (demoWindow == null || !demoWindow.isOpen())) {
             refreshTokenRepository.deleteAllByMemberId(memberId);
