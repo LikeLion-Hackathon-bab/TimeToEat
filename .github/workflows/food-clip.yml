@@ -6,7 +6,7 @@ on:
       - 'ai/food-clip/**'
       - '.github/workflows/food-clip.yml'
   push:
-    branches: ['dev']
+    branches: ['main', 'dev']
     paths:
       - 'ai/food-clip/**'
       - '.github/workflows/food-clip.yml'
