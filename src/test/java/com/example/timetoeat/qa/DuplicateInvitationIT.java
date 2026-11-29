@@ -52,6 +52,7 @@ class DuplicateInvitationIT extends QaIntegrationSupport {
     @RepeatedTest(3)
     void concurrentDoubleSendStoresOnce() throws Exception {
         var a = member("가"); var b = member("나");
+        befriend(a, b); // 초대는 친구에게만
         var tasks = new ArrayList<Runnable>();
         for (int i = 0; i < 6; i++) tasks.add(send(a.getId(), b.getId()));
         assertEquals(List.of(200, 409, 409, 409, 409, 409), together(tasks));
@@ -61,6 +62,7 @@ class DuplicateInvitationIT extends QaIntegrationSupport {
     @RepeatedTest(3)
     void oppositeDirectionsAtOnceBothSucceedWithoutDeadlock() throws Exception {
         var a = member("가"); var b = member("나");
+        befriend(a, b); // 초대는 친구에게만
         assertEquals(List.of(200, 200), together(List.of(send(a.getId(), b.getId()), send(b.getId(), a.getId()))));
         assertEquals(1, pending(a.getId(), b.getId()));
         assertEquals(1, pending(b.getId(), a.getId()));
@@ -69,6 +71,7 @@ class DuplicateInvitationIT extends QaIntegrationSupport {
     @Test
     void conflictBodyAndReinviteAfterDecision() {
         var a = member("가"); var b = member("나");
+        befriend(a, b); // 초대는 친구에게만
         send(a.getId(), b.getId()).run();
         var e = assertThrows(CustomException.class, send(a.getId(), b.getId())::run);
         var response = new CustomExceptionHandler().handleBusinessException(e);

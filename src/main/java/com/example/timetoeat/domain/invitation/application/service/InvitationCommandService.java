@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.invitation.application.service;
 
+import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.domain.invitation.application.port.in.command.SendInvitationCommand;
 import com.example.timetoeat.domain.invitation.application.port.in.usecase.InvitationUseCase;
 import com.example.timetoeat.domain.invitation.application.port.out.LoadInvitation;
@@ -28,6 +29,7 @@ public class InvitationCommandService implements InvitationUseCase {
     private final SaveInvitation saveInvitation;
     private final LoadInvitation loadInvitation;
     private final PublishEventPort publishEventPort;
+    private final FriendDirectory friendDirectory;
 
     @Override
     public void sendInvitation(MemberId inviterId, SendInvitationCommand command) {
@@ -40,6 +42,13 @@ public class InvitationCommandService implements InvitationUseCase {
         loadInvitation.lockPair(inviterId, command.inviteeId());
         if (loadInvitation.existsPending(inviterId, command.inviteeId())) {
             throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
+        }
+        // 친구(FriendDirectory: 추천 코드 수령 관계, 시연 회원끼리)에게만. 자기 자신은 아래 Invitation 생성에서 거절.
+        // 없는 회원 id도 친구가 아니므로 400(회원 존재 여부를 드러내지 않음).
+        // 잠금 뒤에 확인한다: 잠금 전에 일반 조회를 하면 MySQL REPEATABLE READ 스냅숏이 잠금 전에 잡혀
+        // existsPending 이 동시에 커밋된 초대를 못 보고 중복 PENDING 이 생긴다.
+        if (!inviteeId.equals(inviterId.getId()) && !friendDirectory.friendIdsOf(inviterId.getId()).contains(inviteeId)) {
+            throw new CustomException(InvitationErrorCode.NOT_FRIEND);
         }
         Invitation invitation = Invitation.withoutId(
                 inviterId,
