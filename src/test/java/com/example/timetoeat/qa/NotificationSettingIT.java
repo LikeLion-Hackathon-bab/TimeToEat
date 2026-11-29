@@ -103,6 +103,25 @@ class NotificationSettingIT extends QaIntegrationSupport {
     }
 
     @Test
+    void twoDevicesCannotMakeStartEqualEnd() throws Exception {
+        long me = member("두기기").getId();
+        patchSettings(me, "{\"quietEnabled\":true}").andExpect(status().isOk()); // 22:00~08:00
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var ready = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<Integer> a = () -> { ready.await();
+            return patchSettings(me, "{\"quietStart\":\"09:00\"}").andReturn().getResponse().getStatus(); };
+        java.util.concurrent.Callable<Integer> b = () -> { ready.await();
+            return patchSettings(me, "{\"quietEnd\":\"09:00\"}").andReturn().getResponse().getStatus(); };
+        var fa = pool.submit(a); var fb = pool.submit(b);
+        ready.countDown();
+        int sa = fa.get(), sb = fb.get();
+        pool.shutdown();
+        assertEquals(1, (sa == 200 ? 1 : 0) + (sb == 200 ? 1 : 0), "하나만 저장되고 다른 하나는 400: " + sa + "," + sb);
+        var row = jdbc.queryForMap("select quiet_start, quiet_end from notification_setting where member_id=?", me);
+        assertNotEquals(row.get("quiet_start").toString(), row.get("quiet_end").toString());
+    }
+
+    @Test
     void adsAreNotPushedWithoutConsent() {
         long me = member("광고").getId();
         notifications.notify(me, NotificationType.DISCOUNT_NEWS, "할인", "본문", "/noti", "DISCOUNT_NEWS:qa-setting-" + me);

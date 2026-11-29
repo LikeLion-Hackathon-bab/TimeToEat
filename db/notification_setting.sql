@@ -8,8 +8,8 @@ CREATE TABLE IF NOT EXISTS notification_setting (
     benefit_enabled BIT(1) NOT NULL,
     news_enabled BIT(1) NOT NULL,
     quiet_enabled BIT(1) NOT NULL,
-    quiet_start TIME NOT NULL,
-    quiet_end TIME NOT NULL,
+    quiet_start TIME(6) NOT NULL,
+    quiet_end TIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL,
     updated_at DATETIME(6) NOT NULL,
     PRIMARY KEY (member_id)

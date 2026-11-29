@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.notification.repository.NotificationSettingR
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -36,20 +37,21 @@ public class NotificationSettingService {
     }
 
     /**
-     * 처음 바꾸는 회원은 행을 새로 만든다. 두 기기에서 동시에 처음 저장하면 한쪽이 기본 키 충돌로 실패하므로
+     * 행을 잠그고 바꾼다(시작·끝 같은지 검사가 다른 기기 수정과 엇갈리지 않게).
+     * 처음 바꾸는 회원은 행을 새로 만든다. 두 기기에서 동시에 처음 저장하면 한쪽이 기본 키 충돌이나 잠금 교착으로 실패하므로
      * 그때는 다른 쪽이 만든 행 위에 한 번 더 적용한다.
      */
     public NotificationSettingResponse update(Long memberId, NotificationSettingUpdateRequest req) {
         try {
             return tx.execute(s -> apply(memberId, req));
-        } catch (DataIntegrityViolationException firstInsertRace) {
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException firstInsertRace) {
             log.debug("notification_setting insert race member={}", memberId);
             return tx.execute(s -> apply(memberId, req));
         }
     }
 
     private NotificationSettingResponse apply(Long memberId, NotificationSettingUpdateRequest req) {
-        NotificationSetting s = repository.findById(memberId).orElseGet(() -> NotificationSetting.defaults(memberId));
+        NotificationSetting s = repository.findForUpdate(memberId).orElseGet(() -> NotificationSetting.defaults(memberId));
         if (req.pushEnabled() != null) s.changePush(req.pushEnabled());
         if (req.activity() != null) s.changeActivity(req.activity());
         if (req.meal() != null) s.changeMeal(req.meal());
