@@ -172,15 +172,23 @@ public class ArticleCommandService {
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
-        ArticleComment parent = null;
+        ArticleComment replied = null; // 사용자가 답글을 단 글
+        ArticleComment parent = null;  // 저장할 부모(항상 원댓글)
         if (req.getParentCommentId() != null) {
-            parent = commentRepository.findById(req.getParentCommentId())
+            replied = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
-            if (parent.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
-            rejectIfBlocked(parent.getAuthor().getId(), memberId);
+            if (replied.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
+            rejectIfBlocked(replied.getAuthor().getId(), memberId);
             // 부모 댓글이 같은 글인지 확인
-            if (!parent.getArticle().getId().equals(article.getId())) {
+            if (!replied.getArticle().getId().equals(article.getId())) {
                 throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_IN_ARTICLE);
+            }
+            // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
+            parent = replied;
+            for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
+            if (parent != replied) { // 숨긴 원댓글이나 차단한 회원의 원댓글 아래에도 못 단다
+                if (parent.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
+                rejectIfBlocked(parent.getAuthor().getId(), memberId);
             }
         }
 
@@ -190,7 +198,7 @@ public class ArticleCommandService {
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
                 article.getId(), article.getAuthor().getId(), saved.getId(), memberId,
-                parent == null ? null : parent.getId(), parent == null ? null : parent.getAuthor().getId(),
+                replied == null ? null : replied.getId(), replied == null ? null : replied.getAuthor().getId(),
                 req.getContent()));
         return saved.getId();
     }
@@ -210,12 +218,9 @@ public class ArticleCommandService {
         boolean isCommentAuthor = comment.isWrittenBy(requesterId);
         if (!isArticleOwner && !isCommentAuthor) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
 
-        int delta = 1;
-        if (comment.getParentComment() == null) {
-            delta += (int) commentRepository.countRepliesForUpdate(comment.getId()); // 답글은 DB에서 같이 지워진다
-        }
+        // 아래에 달린 글은 DB에서 같이 지워진다. 몇 단계로 달렸든 맞도록 지운 뒤 남은 행을 다시 센다.
         commentRepository.delete(comment);
-        articleRepository.decreaseCommentCount(articleId, delta);
+        articleRepository.syncCommentCount(articleId);
     }
 
     /** 차단 관계(어느 쪽이든)인 사람의 글·댓글에는 좋아요·댓글을 달 수 없다. 글이 없는 것처럼 404로 답한다. */

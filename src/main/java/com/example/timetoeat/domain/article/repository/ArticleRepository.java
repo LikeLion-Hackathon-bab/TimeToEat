@@ -59,9 +59,10 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("update Article a set a.commentCount = a.commentCount + 1 where a.id = :id")
     int increaseCommentCount(@Param("id") Long id);
 
-    @Modifying(flushAutomatically = true)
-    @Query("update Article a set a.commentCount = case when a.commentCount > :n then a.commentCount - :n else 0 end where a.id = :id")
-    int decreaseCommentCount(@Param("id") Long id, @Param("n") int n);
+    /** 댓글 수를 실제 행 수로 맞춘다. 글 행을 잠근 뒤에 부른다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id) where a.id = :id", nativeQuery = true)
+    int syncCommentCount(@Param("id") Long id);
 
     // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로
     // 글 행에 공유 잠금을 거는데, 그 뒤 개수 UPDATE가 배타 잠금을 원해 동시 요청끼리 교착(deadlock)이 났다.
