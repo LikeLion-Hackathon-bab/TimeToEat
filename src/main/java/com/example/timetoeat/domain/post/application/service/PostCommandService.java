@@ -36,7 +36,8 @@ public class PostCommandService implements PostUseCase {
         LocalDateTime meetingAt = command.getMeetingAt();
         // 화면은 지난 시각을 고를 수 없게 막지만 API 로는 들어올 수 있어 서버에서도 막는다(400).
         if (!meetingAt.isAfter(now)) {
-            throw new IllegalArgumentException("만날 시간은 지금보다 뒤여야 합니다.");
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "만날 시간이 이미 지났어요. 시간을 다시 골라 주세요.");
         }
         // 모집은 2시간 동안 받되, 만날 시간이 그보다 가까우면 만날 시간에 끝낸다.
         LocalDateTime recruitUntil = now.plusHours(2);

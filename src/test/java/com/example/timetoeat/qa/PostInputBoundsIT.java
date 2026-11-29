@@ -31,8 +31,13 @@ class PostInputBoundsIT extends QaIntegrationSupport {
         return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
 
+    /** meetingAt은 한국 벽시계다. 테스트 JVM은 TZ=UTC로 돌 수 있다. */
+    private static LocalDateTime seoulNow() {
+        return LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+    }
+
     private static String meetingAt() {
-        return at(LocalDateTime.now().plusDays(1));
+        return at(seoulNow().plusDays(1));
     }
 
     private static String at(LocalDateTime time) {
@@ -80,8 +85,9 @@ class PostInputBoundsIT extends QaIntegrationSupport {
     @Test
     void pastMeetingAtIs400AndStoresNothing() throws Exception {
         long me = member("지난시각").getId();
-        for (LocalDateTime past : new LocalDateTime[]{LocalDateTime.now().minusDays(1), LocalDateTime.now().minusMinutes(1)}) {
-            create(me, body(at(past))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUEST_001"));
+        for (LocalDateTime past : new LocalDateTime[]{seoulNow().minusDays(1), seoulNow().minusMinutes(1)}) {
+            create(me, body(at(past))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("만날 시간이 이미 지났어요. 시간을 다시 골라 주세요."));
         }
         assertEquals(0, postsOf(me));
     }
@@ -89,7 +95,7 @@ class PostInputBoundsIT extends QaIntegrationSupport {
     @Test
     void recruitmentEndsAtMeetingTimeWhenItIsWithinTwoHours() throws Exception {
         long soon = member("곧만남").getId();
-        create(soon, body(at(LocalDateTime.now().plusMinutes(30)))).andExpect(status().isCreated());
+        create(soon, body(at(seoulNow().plusMinutes(30)))).andExpect(status().isCreated());
         assertEquals(1, jdbc.queryForObject(
                 "select count(*) from post where member_id=? and expired_at = meeting_at", Integer.class, soon));
 
