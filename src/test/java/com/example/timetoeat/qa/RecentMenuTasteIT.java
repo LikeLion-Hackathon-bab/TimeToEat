@@ -28,6 +28,8 @@ class RecentMenuTasteIT extends QaIntegrationSupport {
                 .dislikedCodes(List.of("90010003"))
                 .allergyCodes(List.of("90020005"))
                 .customAllergyLabels(List.of("새우"))
+                .customLikedLabels(List.of("마라탕", "떡볶이"))
+                .customDislikedLabels(List.of("고수"))
                 .build();
         preferences.saveOnboarding(me.getId(), req);
 
@@ -37,12 +39,16 @@ class RecentMenuTasteIT extends QaIntegrationSupport {
         assertEquals(List.of("90010003"), mine.dislikes());
         assertEquals(List.of("90020005"), mine.allergies());
         assertEquals(List.of("새우"), mine.customAllergies());
+        assertEquals(List.of("마라탕", "떡볶이"), mine.customLikes());
+        assertEquals(List.of("고수"), mine.customDislikes());
         var other = out.stream().filter(r -> r.userId().equals(String.valueOf(plain.getId()))).findFirst().orElseThrow();
         assertTrue(other.likes().isEmpty() && other.allergies().isEmpty());
+        assertTrue(other.customLikes().isEmpty() && other.customDislikes().isEmpty());
 
         // Socket 이 읽는 필드 이름
         String body = json.writeValueAsString(mine);
-        for (String f : List.of("\"userId\"", "\"menu\"", "\"likes\"", "\"dislikes\"", "\"allergies\"", "\"customAllergies\""))
+        for (String f : List.of("\"userId\"", "\"menu\"", "\"likes\"", "\"dislikes\"", "\"allergies\"", "\"customAllergies\"",
+                "\"customLikes\"", "\"customDislikes\""))
             assertTrue(body.contains(f), body);
     }
 }
