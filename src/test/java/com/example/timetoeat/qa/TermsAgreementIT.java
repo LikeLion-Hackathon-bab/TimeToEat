@@ -150,6 +150,30 @@ class TermsAgreementIT extends QaIntegrationSupport {
     }
 
     @Test
+    void allergiesOfMemberWithoutConsentAreHiddenFromOthers() throws Exception {
+        // 약관 기능 전에 알레르기를 저장한 회원(동의 기록 없음)
+        var old = memberWithoutAgreements("기존");
+        jdbc.update("insert into member_food_preference (member_id, food_code, type) values (?, '90020005', 'ALLERGY')",
+                old.getId());
+        var friend = member("친구");
+        befriend(old, friend);
+        mvc.perform(get("/api/v1/members/" + old.getId() + "/profile/detail").with(as(friend.getId())))
+                .andExpect(jsonPath("$.data.allergiesHidden").value(true))
+                .andExpect(jsonPath("$.data.allergies", empty()));
+        // 본인은 보고 지울 수 있다
+        mvc.perform(get("/api/v1/members/me/profile/detail").with(as(old.getId())))
+                .andExpect(jsonPath("$.data.allergies[0].code").value("90020005"));
+        agree(old.getId(), it("ALLERGY", false)).andExpect(status().isOk());
+        assertEquals(0, prefRows(old.getId()));
+    }
+
+    @Test
+    void staleBearerDoesNotBlockPublicTerms() throws Exception {
+        mvc.perform(get("/api/v1/terms").header("Authorization", "Bearer expired.or.broken"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void needsLogin() throws Exception {
         mvc.perform(get("/api/v1/members/me/agreements")).andExpect(status().isUnauthorized());
     }
