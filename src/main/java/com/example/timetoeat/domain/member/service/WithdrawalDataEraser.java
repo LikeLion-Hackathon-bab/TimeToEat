@@ -42,6 +42,9 @@ public class WithdrawalDataEraser {
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
+            // 친구 요청(#352): 주고받은 요청과 요청 수락으로 맺은 친구 관계
+            new String[]{"friend_request", "DELETE FROM friend_request WHERE requester_id = :id OR receiver_id = :id"},
+            new String[]{"friendship", "DELETE FROM friendship WHERE member_low_id = :id OR member_high_id = :id"},
             // 남의 글에 누른 좋아요: 수를 먼저 줄이고 행을 지운다
             new String[]{"article_like", "UPDATE article SET like_count = GREATEST(like_count - 1, 0) "
                     + "WHERE author_id <> :id AND id IN (SELECT article_id FROM article_like WHERE member_id = :id)"},
