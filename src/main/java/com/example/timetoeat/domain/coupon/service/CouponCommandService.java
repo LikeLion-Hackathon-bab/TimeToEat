@@ -26,12 +26,18 @@ public class CouponCommandService {
     private final Clock clock;
     private final org.springframework.context.ApplicationEventPublisher events;
 
-    /** 쿠폰 사용(F76). 로그인 없음 401, 없는(남의) 쿠폰 404, 이미 사용 409, 만료 409(당일까지 사용 가능). */
+    /**
+     * 예전 방식의 본인 사용 처리(F76). 지금 화면은 사용 코드 + 가맹점 직원 승인(#355, CouponRedemptionService)을 쓴다.
+     * 이미 설치된 예전 화면이 부를 수 있어 남겨 둔다. 가맹점 전용 쿠폰은 거절한다.
+     * 쿠폰 사용(F76). 로그인 없음 401, 없는(남의) 쿠폰 404, 이미 사용 409, 만료 409(당일까지 사용 가능). */
     public void use(Long memberId, Long couponId) {
         if (memberId == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         MemberCoupon coupon = coupons.findByIdAndMember_Id(couponId, memberId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "쿠폰을 찾을 수 없습니다."));
         if (coupon.isUsed()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 사용한 쿠폰입니다.");
+        // 가맹점 전용 쿠폰은 직원 승인(사용 코드)으로만 쓴다(#355)
+        if (coupon.getMerchantId() != null)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "매장에서 사용 코드로 확인받아야 하는 쿠폰입니다.");
         if (coupon.isExpired(LocalDate.now(clock)))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "만료된 쿠폰입니다.");
         // 동시 사용 요청: 조건부 UPDATE 로 한 건만 성공

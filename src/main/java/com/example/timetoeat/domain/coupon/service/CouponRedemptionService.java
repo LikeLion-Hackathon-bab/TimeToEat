@@ -1,0 +1,112 @@
+package com.example.timetoeat.domain.coupon.service;
+
+import com.example.timetoeat.domain.coupon.dto.response.RedemptionResponse;
+import com.example.timetoeat.domain.coupon.entity.CouponRedemption;
+import com.example.timetoeat.domain.coupon.entity.MemberCoupon;
+import com.example.timetoeat.domain.coupon.entity.RedemptionStatus;
+import com.example.timetoeat.domain.coupon.exception.CouponErrorCode;
+import com.example.timetoeat.domain.coupon.repository.CouponRedemptionRepository;
+import com.example.timetoeat.domain.coupon.repository.MemberCouponRepository;
+import com.example.timetoeat.global.error.exception.CustomException;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.LocalDateTime;
+
+/**
+ * 회원 쪽 쿠폰 사용 코드(#355). 코드를 받아도 쿠폰은 아직 사용 전이고, 가맹점 직원이 승인해야 사용 처리된다
+ * ({@link com.example.timetoeat.domain.merchant.service.MerchantRedemptionService}).
+ * 새 코드를 받으면 같은 쿠폰의 옛 코드는 CANCELLED 가 된다.
+ */
+@Service
+public class CouponRedemptionService {
+
+    private static final SecureRandom RND = new SecureRandom();
+    private static final int ISSUE_ATTEMPTS = 5;
+
+    private final MemberCouponRepository coupons;
+    private final CouponRedemptionRepository redemptions;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    private final TransactionTemplate readTx;
+
+    @Value("${app.coupon.code-ttl-seconds:120}")
+    private long codeTtlSeconds = 120;
+
+    public CouponRedemptionService(MemberCouponRepository coupons, CouponRedemptionRepository redemptions,
+                                   Clock clock, PlatformTransactionManager tm) {
+        this.coupons = coupons;
+        this.redemptions = redemptions;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(tm);
+        this.readTx = new TransactionTemplate(tm);
+        this.readTx.setReadOnly(true);
+    }
+
+    /**
+     * 사용 코드 받기. 쓸 수 없는 쿠폰이면 이유별 409(사용함·만료·시작 전·시간대 밖), 남의 쿠폰은 404.
+     * 다른 회원과 같은 숫자가 동시에 뽑혀 유일 키에 걸리면 새 트랜잭션으로 다시 뽑는다.
+     */
+    public RedemptionResponse start(Long memberId, Long couponId) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return tx.execute(s -> startOnce(memberId, couponId));
+            } catch (DataIntegrityViolationException dup) {
+                if (attempt >= ISSUE_ATTEMPTS) throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
+            }
+        }
+    }
+
+    private RedemptionResponse startOnce(Long memberId, Long couponId) {
+        MemberCoupon coupon = lockOwned(memberId, couponId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        CouponRules.checkUsable(coupon, now);
+
+        redemptions.expirePendingBefore(now);   // 지난 코드는 쓰고 있는 코드 유일 키에서 빠진다
+        redemptions.cancelPendingOf(couponId);  // 옛 코드 무효
+        String code = newCode();
+        CouponRedemption saved = redemptions.saveAndFlush(
+                new CouponRedemption(couponId, memberId, code, now.plusSeconds(codeTtlSeconds)));
+        return RedemptionResponse.of(saved, now);
+    }
+
+    /** 가장 최근 코드의 상태. 받은 적이 없으면 null. 화면이 몇 초마다 불러 승인을 알아챈다 */
+    public RedemptionResponse current(Long memberId, Long couponId) {
+        return readTx.execute(s -> {
+            coupons.findByIdAndMember_Id(couponId, memberId)
+                    .orElseThrow(() -> new CustomException(CouponErrorCode.COUPON_NOT_FOUND));
+            return redemptions.findFirstByCouponIdOrderByIdDesc(couponId)
+                    .map(r -> RedemptionResponse.of(r, LocalDateTime.now(clock)))
+                    .orElse(null);
+        });
+    }
+
+    /** 진행 중 코드 취소. 없으면 아무것도 하지 않는다(다시 눌러도 204) */
+    public void cancel(Long memberId, Long couponId) {
+        tx.executeWithoutResult(s -> {
+            lockOwned(memberId, couponId);
+            redemptions.cancelPendingOf(couponId);
+        });
+    }
+
+    private MemberCoupon lockOwned(Long memberId, Long couponId) {
+        MemberCoupon coupon = coupons.findByIdForUpdate(couponId)
+                .orElseThrow(() -> new CustomException(CouponErrorCode.COUPON_NOT_FOUND));
+        // 남의 쿠폰은 없는 쿠폰과 같은 404
+        if (!coupon.getMember().getId().equals(memberId)) throw new CustomException(CouponErrorCode.COUPON_NOT_FOUND);
+        return coupon;
+    }
+
+    private String newCode() {
+        for (int i = 0; i < 20; i++) {
+            String code = String.format("%06d", RND.nextInt(1_000_000));
+            if (!redemptions.existsByCodeAndStatus(code, RedemptionStatus.PENDING)) return code;
+        }
+        throw new CustomException(CouponErrorCode.CODE_ISSUE_BUSY);
+    }
+}
