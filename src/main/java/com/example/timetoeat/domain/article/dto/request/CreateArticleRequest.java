@@ -38,7 +38,11 @@ public class CreateArticleRequest {
     @Valid
     private RestaurantRequest restaurant;
 
+    // 친구는 최대 30명이다. 상한이 없으면 한 글에 수천 명을 태그해 태그 저장·알림·식사 상태 처리가 그만큼 늘어난다.
+    public static final int MAX_TAGS = 30;
+
     @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @Size(max = MAX_TAGS, message = "태그는 " + MAX_TAGS + "명까지 할 수 있습니다.")
     private List<@NotNull Long> taggedMemberIds = new ArrayList<>();
 
     // <카메라로 직접 찍어서 업로드 or 앨범에서 업로드> 그대로 저장하고 응답에도 싣는다
