@@ -394,6 +394,34 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void concurrentSubscribesKeepCapAndNoDuplicates() throws Exception {
+        var a = member("작성"); var c = member("C");
+        var ids = new ArrayList<Long>();
+        for (int i = 0; i < 60; i++) ids.add(recruit(a, 3).getId());
+        var pool = Executors.newFixedThreadPool(20);
+        try {
+            var go = new CountDownLatch(1);
+            List<Future<Integer>> fs = new ArrayList<>();
+            for (long id : ids) fs.add(pool.submit(() -> { go.await(); return subscribe(c, id).andReturn().getResponse().getStatus(); }));
+            go.countDown();
+            for (var f : fs) assertTrue(List.of(200, 409).contains(f.get()), "200 또는 409만");
+            assertEquals(50, jdbc.queryForObject("select count(*) from subscription where member_id=?", Integer.class, c.getId()), "동시에 눌러도 상한 50");
+
+            var d = member("D"); var p = recruit(a, 3);
+            var go2 = new CountDownLatch(1);
+            List<Future<Integer>> same = new ArrayList<>();
+            for (int i = 0; i < 20; i++) same.add(pool.submit(() -> { go2.await(); return subscribe(d, p.getId()).andReturn().getResponse().getStatus(); }));
+            go2.countDown();
+            List<Integer> codes = new ArrayList<>();
+            for (var f : same) codes.add(f.get());
+            assertEquals(1, codes.stream().filter(x -> x == 200).count(), "같은 공고 동시 구독은 한 번만 성공");
+            assertEquals(19, codes.stream().filter(x -> x == 409).count(), "나머지는 409(500 없음)");
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void concurrentApprovalsNeverExceedCapacity() throws Exception {
         var pool = Executors.newFixedThreadPool(2);
         try {
