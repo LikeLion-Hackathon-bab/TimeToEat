@@ -26,7 +26,8 @@ import static org.mockito.Mockito.*;
  * 리스너가 부르는 REQUIRED 서비스가 이미 커밋된 트랜잭션에 참여하면 쓰기가 커밋되지 않아 두 테이블이 0행이 된다.
  * 테스트 메서드는 트랜잭션 밖에서 실제 서비스를 불러 진짜 커밋과 AFTER_COMMIT 단계를 거친다. AI 서버만 대역.
  */
-@TestPropertySource(properties = "app.ai.outbound-key=qa-ai-key")
+// 재시도 간격을 짧게 해서 재시도가 이 시험 안에서 끝나게 한다(다음 시험으로 넘어가지 않게)
+@TestPropertySource(properties = {"app.ai.outbound-key=qa-ai-key", "app.ai.food-retry-delays-millis=50,50"})
 class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     @Autowired ArticleCommandService articles;
     @Autowired MemberMealStatusRepository mealStatuses;
@@ -127,6 +128,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
 
         Long articleId = articles.createArticle(request(List.of()), author.getId());
 
+        // 첫 시도 + 재시도 2번이 모두 실패한다
+        verify(ai, timeout(5_000).times(3)).inferFoodSync(eq(articleId), anyLong(), anyString(), any());
         assertEquals(1, jdbc.queryForObject("select count(*) from article where id=?", Integer.class, articleId));
         assertEquals(0, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
         assertEquals(1, jdbc.queryForObject("select count(*) from member_meal_status where member_id=? and last_meal_at is not null",

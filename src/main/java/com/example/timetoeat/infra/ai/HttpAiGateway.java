@@ -2,7 +2,6 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.fasterxml.jackson.databind.JsonNode;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.FileSystemResource;
@@ -18,11 +17,17 @@ import java.time.ZoneId;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class HttpAiGateway implements AiGateway {
 
-    private final @Qualifier("foodAiWebClient") WebClient aiWebClient;
+    private final WebClient aiWebClient;
     private final AiProperties props;
+
+    // Lombok 생성자는 필드의 @Qualifier 를 옮기지 않는다(lombok.config 없음). 그러면 @Primary 인
+    // defaultWebClient(Socket 용 5초)가 주입된다. 생성자 매개변수에 직접 붙인다.
+    public HttpAiGateway(@Qualifier("foodAiWebClient") WebClient aiWebClient, AiProperties props) {
+        this.aiWebClient = aiWebClient;
+        this.props = props;
+    }
 
     @Override
     public InferenceResultDto inferFoodSync(Long articleId, Long authorId, String imagePath, LocalDateTime mealAtKst) {

@@ -111,4 +111,26 @@ class FoodInferenceRunnerTest {
         verify(fetcher, times(1)).fetch(anyString());
         verifyNoInteractions(ai, producer);
     }
+
+    @Test
+    void businessErrorIsNotRetried() throws Exception {
+        var r = runner(List.of(10L));
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        doThrow(new com.example.timetoeat.global.error.exception.CustomException(
+                com.example.timetoeat.domain.article.exception.ArticleErrorCode.ARTICLE_NOT_FOUND))
+                .when(save).upsertMealLog(anyLong(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        Thread.sleep(300);
+
+        verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void submitAfterShutdownDoesNotThrow() throws Exception {
+        var r = runner(List.of());
+        r.shutdown();
+        assertDoesNotThrow(() -> r.submit(1L, 7L, URL, MEAL));
+    }
 }
