@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.post.adap.out.persistence;
 
+import org.hibernate.annotations.ColumnDefault;
 import com.example.timetoeat.domain.post.domain.Status;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import jakarta.persistence.*;
@@ -61,6 +62,8 @@ public class PostEntity {
      * 승인제 공고(E2E-12). true면 참여가 '신청 → 작성자 승인'이고 신청은 인원에 들어가지 않는다.
      * 작성할 때만 정하고 바꾸지 않는다. 기존 DB는 db/seat_alert_approval.sql 로 열을 더한다(기존 공고는 false).
      */
+    // 운영 DB(db/seat_alert_approval.sql)와 같게 기본값 0을 둔다. 열을 모르는 INSERT도 바로 참여 공고가 된다
+    @ColumnDefault("0")
     @Column(name = "approval_required", nullable = false)
     private boolean approvalRequired;
 
