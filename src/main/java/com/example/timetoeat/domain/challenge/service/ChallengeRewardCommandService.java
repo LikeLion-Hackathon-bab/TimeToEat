@@ -61,6 +61,10 @@ public class ChallengeRewardCommandService {
                     meId, type, ChallengeQueryService.weekClaimWindowStart(achievedAt), achievedAt)) {
                 throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
             }
+            // 월간도 받은 뒤에는 monthRewardAvailable=false 라 같은 이유로 '이미 받음'(409)
+            if (type == RewardType.MONTH && rewardRepo.existsByMember_IdAndTypeAndAchievedAt(meId, type, achievedAt)) {
+                throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
+            }
             throw new CustomException(ChallengeErrorCode.REWARD_NOT_AVAILABLE);
         }
 
