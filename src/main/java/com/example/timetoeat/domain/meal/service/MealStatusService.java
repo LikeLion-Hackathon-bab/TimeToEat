@@ -56,13 +56,8 @@ public class MealStatusService {
         }
         var s = sOpt.get();
         LocalDateTime base = s.getLastMealAt();
-        // 미래로 저장된 식사 시각은 지금으로 본다. 그래야 자동 꺼짐까지 남은 시간이 4시간을 넘지 않는다(#376).
-        if (base != null && base.isAfter(now)) {
-            base = now;
-        }
-        // 수동 OFF가 식사 시각과 같거나 더 최근이면 그 시점부터 공복으로 간주
-        if (s.getManualFastingSince() != null
-                && (base == null || !s.getManualFastingSince().isBefore(base))) {
+        // 토글로 배고파를 켜 두었으면 그 시점부터 공복으로 간주(#376)
+        if (s.isManuallyFasting(now)) {
             base = s.getManualFastingSince();
             long mins = Duration.between(base, now).toMinutes();
             return MealStatusResponse.fasting(s.getLastMealAt(), mins, mins / 60);

@@ -48,11 +48,23 @@ public class MemberMealStatus extends BaseTimeEntity {
     }
 
     public void setManualFasting(LocalDateTime since) {
-        // 예전에 미래 시각(예: 아침 6시에 '아침' 09:00)으로 저장된 마지막 식사 시각이 남아 있으면
-        // 수동 끄기가 그 시각보다 이르다는 이유로 무시됐다(#376). 끄는 순간 그 시각을 지금으로 당긴다.
+        // 아직 오지 않은 식사 시각이 남아 있으면 끄는 시각으로 당긴다. 그대로 두면 그 시각이 지나는 순간
+        // 켜 둔 배고파보다 식사가 나중이 되어 다시 배불러로 돌아간다(#376).
         if (this.lastMealAt != null && this.lastMealAt.isAfter(since)) {
             this.lastMealAt = since;
         }
         this.manualFastingSince = since;
+    }
+
+    /**
+     * 토글로 배고파를 켠 시각이 마지막 식사 이후라서, 지금 공복으로 봐야 하는지.
+     * 마지막 식사 시각이 아직 오지 않은 미래면(#307 전에 아침 6시에 '아침' 09:00으로 올린 글) 그 식사는 아직
+     * 없었던 것으로 보고 켜 둔 값을 따른다. 예전에는 이 경우 토글을 눌러도 계속 배불러로 보였다(#376).
+     * 내 상태 조회와 친구 목록이 같은 판정을 쓰도록 여기 둔다.
+     */
+    public boolean isManuallyFasting(LocalDateTime now) {
+        if (manualFastingSince == null) return false;
+        if (lastMealAt == null || lastMealAt.isAfter(now)) return true;
+        return !manualFastingSince.isBefore(lastMealAt);
     }
 }
