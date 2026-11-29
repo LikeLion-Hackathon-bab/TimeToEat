@@ -51,6 +51,9 @@ class MealSuggestionIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired ArticleCommandService articles;
     @Autowired FoodInferenceRunner runner;
+    @Autowired com.example.timetoeat.domain.article.service.MealSuggestionService suggestionService;
+    @Autowired com.example.timetoeat.domain.article.repository.MealSuggestionRepository suggestionRepository;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     @MockitoBean AiGateway ai;
     @MockitoBean ArticleImageFetcher imageFetcher;
 
@@ -170,6 +173,91 @@ class MealSuggestionIT extends QaIntegrationSupport {
         mvc.perform(put("/api/v1/articles/" + id + "/meal-suggestion").with(as(author.getId())).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(body(null)))
                 .andExpect(status().isNotFound());
+    }
+
+    private long pendingArticle(long authorId, List<Long> tagged) throws Exception {
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(InferenceResultDto.of(
+                InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9)), CANDS));
+        long id = article(authorId, tagged);
+        awaitSuggestion(id);
+        return id;
+    }
+
+    /** 기록이 없는 글에 PUT 두 개가 동시에 와도 meal_log 유일 키 위반(500) 없이 차례로 처리된다. */
+    @Test
+    void concurrentPutsDoNotCollideOnMealLog() throws Exception {
+        var author = member("동시작성자");
+        var friend = member("동시친구");
+        befriend(author, friend);
+        long id = pendingArticle(author.getId(), List.of(friend.getId()));
+
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var a = pool.submit(() -> { start.await(); return suggestionService.choose(id, author.getId(), "01014004"); });
+            var b = pool.submit(() -> { start.await(); return suggestionService.choose(id, author.getId(), "04017001"); });
+            start.countDown();
+            a.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            b.get(20, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        var logs = jdbc.queryForList("select member_id, code from meal_log where article_id=?", id);
+        assertEquals(2, logs.size(), logs.toString());
+        String chosen = jdbc.queryForObject("select chosen_code from meal_suggestion where article_id=?", String.class, id);
+        assertTrue(logs.stream().allMatch(r -> chosen.equals(r.get("code"))), "기록과 선택이 같아야 한다: " + chosen + " " + logs);
+    }
+
+    /**
+     * 추론 쪽이 후보 행을 잡고 있는 동안 고르기는 기다린다. 고른 뒤 늦게 끝난 추론은 선택을 PENDING 으로 되돌리지 않는다.
+     */
+    @Test
+    void chooseWaitsForInferenceLockAndLateInferenceKeepsChoice() throws Exception {
+        var author = member("잠금작성자");
+        long id = pendingArticle(author.getId(), List.of());
+        var tx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+
+        var locked = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var holder = pool.submit(() -> tx.executeWithoutResult(st -> {
+                suggestionRepository.lockByArticleId(id).orElseThrow();
+                locked.countDown();
+                try { release.await(20, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            }));
+            assertTrue(locked.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            var choose = pool.submit(() -> suggestionService.choose(id, author.getId(), "01014004"));
+            Thread.sleep(700);
+            assertFalse(choose.isDone(), "잠금이 풀리기 전에 고르기가 끝나면 안 된다");
+            release.countDown();
+            holder.get(20, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("CONFIRMED", choose.get(20, java.util.concurrent.TimeUnit.SECONDS).status().name());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        // 고른 뒤 도착한 추론(decided 있음): 후보·상태·식사 기록 모두 그대로
+        assertFalse(suggestionService.saveInference(id, InferenceResultDto.of("02011027", "자장면", 0.9,
+                OffsetDateTime.now(ZoneOffset.ofHours(9)), List.of(new FoodCandidate("02011027", "자장면", 0.9)))));
+        assertEquals(Map.of("status", "CONFIRMED", "chosen_code", "01014004"),
+                jdbc.queryForMap("select status, chosen_code from meal_suggestion where article_id=?", id));
+        assertEquals(List.of(Map.of("code", "01014004")), jdbc.queryForList("select code from meal_log where article_id=?", id));
+    }
+
+    @Test
+    void junkCandidatesOnlyGive204() throws Exception {
+        var author = member("잡후보");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(InferenceResultDto.of(
+                InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9)),
+                List.of(new FoodCandidate("04017001", "된장찌개", 0.01), new FoodCandidate("01014004", "김밥", 0.0))));
+        long id = article(author.getId(), List.of());
+        runner.inferAndSave(id, author.getId(), "https://cdn.example.com/articles/qa-pick.jpg", LocalDateTime.now());
+
+        assertEquals(0, jdbc.queryForObject("select count(*) from meal_suggestion where article_id=?", Integer.class, id));
+        mvc.perform(get("/api/v1/articles/" + id + "/meal-suggestion").with(as(author.getId())))
+                .andExpect(status().isNoContent());
     }
 
     /** 운영(ddl-auto=validate)용 db/meal_suggestion.sql 이 Hibernate가 만든 표와 열 모양이 같은지. */
