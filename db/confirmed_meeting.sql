@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS confirmed_meeting (
 );
 
 -- 개별 초대 방의 확정 결과(초대당 1건). meeting_at은 Asia/Seoul 벽시계(post.meeting_at과 같은 규칙).
--- 계약: qa-cloud/contracts/invitation-result.md
 CREATE TABLE IF NOT EXISTS confirmed_invitation_meeting (
     invitation_id BIGINT NOT NULL,
     meeting_at DATETIME(6) NOT NULL,

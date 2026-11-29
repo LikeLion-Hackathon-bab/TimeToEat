@@ -36,7 +36,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** F46/D13 대기실 나가기. 계약: qa-cloud/contracts/participation-cancel.md */
+/** F46/D13 대기실 나가기. */
 @AutoConfigureMockMvc
 class RoomLeaveIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;

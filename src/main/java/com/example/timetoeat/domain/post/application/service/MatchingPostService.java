@@ -84,7 +84,7 @@ public class MatchingPostService {
     }
 
     /**
-     * 대기실 나가기 알림(F46). 계약: qa-cloud/contracts/participation-cancel.md
+     * 대기실 나가기 알림(F46).
      * 커밋 뒤에 부르고 결과를 기다리지 않는다. 실패는 로그만 남긴다(Spring 상태가 기준이다).
      */
     public void leaveAnnouncement(long postId, long userId, boolean dissolve) {
