@@ -4,6 +4,8 @@ import com.example.timetoeat.domain.preference.entity.MemberFoodPreference;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
@@ -17,4 +19,8 @@ public interface MemberFoodPreferenceRepository extends JpaRepository<MemberFood
     boolean existsByMember_IdAndFoodCode_CodeAndType(Long memberId, String code, PreferenceType type);
 
     boolean existsByMember_Id(Long memberId);
+
+    /** 취향 revision 해시용 "TYPE:code" 목록. */
+    @Query("select concat(str(p.type), ':', p.foodCode.code) from MemberFoodPreference p where p.member.id = :memberId")
+    List<String> findTypeCodesByMemberId(@Param("memberId") Long memberId);
 }
