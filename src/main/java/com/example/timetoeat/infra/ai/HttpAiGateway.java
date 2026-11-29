@@ -2,7 +2,6 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.fasterxml.jackson.databind.JsonNode;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.FileSystemResource;
@@ -18,11 +17,17 @@ import java.time.ZoneId;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class HttpAiGateway implements AiGateway {
 
-    private final @Qualifier("aiWebClient") WebClient aiWebClient;
+    private final WebClient aiWebClient;
     private final AiProperties props;
+
+    // Lombok 생성자는 필드의 @Qualifier 를 옮기지 않는다(lombok.config 없음). 그러면 @Primary 인
+    // defaultWebClient(Socket 용 5초)가 주입된다. 생성자 매개변수에 직접 붙인다.
+    public HttpAiGateway(@Qualifier("foodAiWebClient") WebClient aiWebClient, AiProperties props) {
+        this.aiWebClient = aiWebClient;
+        this.props = props;
+    }
 
     @Override
     public InferenceResultDto inferFoodSync(Long articleId, Long authorId, String imagePath, LocalDateTime mealAtKst) {
@@ -66,59 +71,29 @@ public class HttpAiGateway implements AiGateway {
         );
     }
 
-    private static class Det {
+    static class Det {
         String code, label; double confidence;
         Det(String c, String l, double conf) { code = c; label = l; confidence = conf; }
     }
 
-    private Det selectBestDetection(JsonNode root) {
-        if (root == null) return new Det("00000000", "식별불가", 0.0);
-
-        // decided
-        JsonNode decided = root.get("decided");
-        if (decided != null && !decided.isNull()) {
-            return new Det(
-                    decided.path("code").asText("00000000"),
-                    decided.path("label").asText("식별불가"),
-                    decided.path("confidence").asDouble(0.0)
-            );
-        }
-
-        // candidates[0]
-        JsonNode cands = root.get("candidates");
-        if (cands != null && cands.isArray() && cands.size() > 0) {
-            JsonNode c0 = cands.get(0);
-            return new Det(
-                    c0.path("code").asText("00000000"),
-                    c0.path("label").asText("식별불가"),
-                    c0.path("confidence").asDouble(0.0)
-            );
-        }
-
-        // all_detections max confidence
-        JsonNode all = root.get("all_detections");
-        if (all != null && all.isArray() && all.size() > 0) {
-            JsonNode best = all.get(0);
-            for (JsonNode n : all) {
-                if (n.path("confidence").asDouble(0.0) > best.path("confidence").asDouble(0.0)) best = n;
+    /**
+     * food-ai 가 스스로 정한 decided 만 쓴다. decided 는 음식 후보 신뢰도가 0.5 이상이거나
+     * 배경(00000000)과 차이가 작을 때만 채워진다. 비어 있으면 "모름"(00000000)으로 돌려주고
+     * 호출부가 저장하지 않는다(InferenceResultDto.isFood).
+     * 예전에는 candidates[0], 그다음 all_detections 의 배경까지 골라 식별불가·오답이 식사 기록에 남았다.
+     * 실사진 398장 측정: 예전 규칙은 정답 27%·식별불가 37%·오답 35%, decided 만 쓰면 정답 22%·오답 17%·저장 안 함 62%.
+     */
+    static Det selectBestDetection(JsonNode root) {
+        JsonNode decided = root == null ? null : root.get("decided");
+        if (decided != null && decided.isObject()) {
+            String code = decided.path("code").asText("");
+            if (!code.isBlank() && !InferenceResultDto.UNKNOWN_CODE.equals(code)) {
+                return new Det(code,
+                        decided.path("label").asText(code),
+                        decided.path("confidence").asDouble(0.0));
             }
-            return new Det(
-                    best.path("code").asText("00000000"),
-                    best.path("label").asText("식별불가"),
-                    best.path("confidence").asDouble(0.0)
-            );
         }
-
-        // 최상단에 바로 code/label/confidence가 오는 변형 대응
-        if (root.has("code") || root.has("label")) {
-            return new Det(
-                    root.path("code").asText("00000000"),
-                    root.path("label").asText("식별불가"),
-                    root.path("confidence").asDouble(0.0)
-            );
-        }
-
-        return new Det("00000000", "식별불가", 0.0);
+        return new Det(InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0);
     }
 
     @Deprecated

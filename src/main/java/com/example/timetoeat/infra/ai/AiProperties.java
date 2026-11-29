@@ -12,15 +12,31 @@ public class AiProperties {
     private final String tasteBaseUrl;
     private final String outboundKey;
     private final int timeoutMillis;
+    /**
+     * 사진 추론(food-ai) 응답 제한. CPU 추론이라 동시 5건이면 3초를 넘는다(부하 측정).
+     * 글쓰기 요청과 떨어져 뒤에서 돌기 때문에 추천(timeoutMillis)보다 길게 둔다.
+     */
+    private final int foodTimeoutMillis;
+    /** food-ai 에 동시에 보내는 추론 수. 같은 CPU 를 Spring·Socket 과 나눠 쓰므로 작게 둔다. */
+    private final int foodConcurrency;
 
     public AiProperties(String foodBaseUrl, String recoBaseUrl, String tasteBaseUrl,
                         String outboundKey, Integer timeoutMillis) {
+        this(foodBaseUrl, recoBaseUrl, tasteBaseUrl, outboundKey, timeoutMillis, null, null);
+    }
+
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
+    public AiProperties(String foodBaseUrl, String recoBaseUrl, String tasteBaseUrl,
+                        String outboundKey, Integer timeoutMillis,
+                        Integer foodTimeoutMillis, Integer foodConcurrency) {
 
         this.foodBaseUrl = foodBaseUrl;
         this.recoBaseUrl = recoBaseUrl;
         this.tasteBaseUrl = tasteBaseUrl;
         this.outboundKey = outboundKey;
         this.timeoutMillis = timeoutMillis == null ? 3000 : timeoutMillis;
+        this.foodTimeoutMillis = foodTimeoutMillis == null ? 15000 : foodTimeoutMillis;
+        this.foodConcurrency = foodConcurrency == null || foodConcurrency < 1 ? 2 : foodConcurrency;
     }
 
     /**
