@@ -1,6 +1,5 @@
-package com.example.timetoeat.global.error;
+package com.example.timetoeat.global.error.exception;
 
-import com.example.timetoeat.global.error.exception.CustomExceptionHandler;
 import jakarta.validation.constraints.Positive;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,7 +80,8 @@ class CustomExceptionHandlerStatusTest {
     @Test void otherSpringClientErrorKeepsItsStatus() throws Exception {
         mvc.perform(get("/probe/conflict"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("HTTP_409"));
+                .andExpect(jsonPath("$.code").value("HTTP_409"))
+                .andExpect(jsonPath("$.message").value(CustomExceptionHandler.defaultMessage(409)));
     }
 
     @Test void realBugIsStill500() throws Exception {
