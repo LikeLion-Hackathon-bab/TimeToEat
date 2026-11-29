@@ -16,6 +16,14 @@ public enum NotificationType {
     ANNOUNCEMENT_UPDATED,
     /** 참여한 공고를 작성자가 취소함(E2E-11). */
     ANNOUNCEMENT_CANCELED,
+    /** 빈자리 알림을 켠 공고에 자리가 다시 생김(E2E-12). 자동 참여는 없다. */
+    SEAT_OPENED,
+    /** 승인제 공고에 참가 신청이 옴(작성자에게, E2E-12). */
+    JOIN_REQUESTED,
+    /** 참가 신청이 승인됨(E2E-12). */
+    JOIN_APPROVED,
+    /** 참가 신청이 거절됨(E2E-12). */
+    JOIN_REJECTED,
     MATCHING_COMPLETED,
     INVITATION_SENT,
     INVITATION_ACCEPTED,
