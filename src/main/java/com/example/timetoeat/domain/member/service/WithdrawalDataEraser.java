@@ -39,6 +39,9 @@ public class WithdrawalDataEraser {
             new String[]{"member_preference_profile", "DELETE FROM member_preference_profile WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
+            // 쿠폰 사용 코드(#355)는 쿠폰을 가리키므로 쿠폰보다 먼저
+            new String[]{"coupon_redemption", "DELETE FROM coupon_redemption WHERE member_id = :id"},
+            new String[]{"merchant_staff", "DELETE FROM merchant_staff WHERE member_id = :id"},
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},

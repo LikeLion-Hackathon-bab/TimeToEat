@@ -36,6 +36,8 @@ class CouponRedemptionIT extends QaIntegrationSupport {
     @Autowired CouponRedemptionService redemption;
     @Autowired MerchantRedemptionService merchant;
     @Autowired DataSource dataSource;
+    @Autowired com.example.timetoeat.domain.member.service.WithdrawalDataEraser eraser;
+    @Autowired org.springframework.transaction.PlatformTransactionManager tm;
 
     private static volatile boolean schemaReady;
     private long m1, m2;
@@ -228,5 +230,20 @@ class CouponRedemptionIT extends QaIntegrationSupport {
                         + "values (?, ?, '222222', 'APPROVED', now(6), now(6), now(6))", b, owner.getId()));
         List<String> statuses = jdbc.queryForList("select status from coupon_redemption where coupon_id=?", String.class, a);
         assertEquals(List.of("PENDING"), statuses);
+    }
+
+    /** 탈퇴 정리: 사용 코드가 쿠폰을 가리켜도 쿠폰과 함께 지워지고, 직원 등록도 지워진다 */
+    @Test
+    void withdrawalErasesRedemptionsBeforeCouponsAndStaffRow() {
+        long id = coupon();
+        redemption.start(owner.getId(), id);
+        new org.springframework.transaction.support.TransactionTemplate(tm).executeWithoutResult(s -> {
+            eraser.erase(owner.getId());
+            eraser.erase(staff1.getId());
+        });
+        assertEquals(0, jdbc.queryForObject("select count(*) from coupon_redemption where member_id=?", Integer.class, owner.getId()));
+        assertEquals(0, jdbc.queryForObject("select count(*) from member_coupon where member_id=?", Integer.class, owner.getId()));
+        assertEquals(0, jdbc.queryForObject("select count(*) from merchant_staff where member_id=?", Integer.class, staff1.getId()));
+        assertEquals(CouponErrorCode.NOT_MERCHANT_STAFF, err(() -> merchant.me(staff1.getId())));
     }
 }
