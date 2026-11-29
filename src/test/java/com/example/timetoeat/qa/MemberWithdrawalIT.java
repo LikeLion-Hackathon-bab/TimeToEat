@@ -90,6 +90,7 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         var pc = login(a, 300); // 다른 기기(오래된 로그인)도 같이 끊겨야 한다
         jdbc.update("insert into push_token (member_id, token, created_at, updated_at) values (?, 'push-a', now(), now())", a.getId());
         jdbc.update("insert into member_custom_allergy (member_id, label, sort_order) values (?, '땅콩', 0)", a.getId());
+        jdbc.update("insert into member_custom_food (member_id, type, label, sort_order) values (?, 'LIKE', '마라탕', 0)", a.getId());
 
         // 내가 연 모집 중 공고(c 참여), 내가 참여한 b의 모집 중 공고, b가 보낸 대기 초대
         var myPost = openPost(a, 3);
@@ -124,6 +125,7 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         assertThat(count("select count(*) from refresh_token where member_id=?", a.getId())).isZero();
         assertThat(count("select count(*) from push_token where member_id=?", a.getId())).isZero();
         assertThat(count("select count(*) from member_custom_allergy where member_id=?", a.getId())).isZero();
+        assertThat(count("select count(*) from member_custom_food where member_id=?", a.getId())).isZero();
         assertThat(jdbc.queryForObject("select reason from member_withdrawal where member_id=?", String.class, a.getId())).isEqualTo("NOT_USED");
 
         // 이전 토큰: access 는 401 탈퇴, refresh 는 갱신 불가(두 기기 모두)
