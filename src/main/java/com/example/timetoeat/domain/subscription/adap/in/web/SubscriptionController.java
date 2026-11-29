@@ -34,4 +34,18 @@ public class SubscriptionController {
 
         return ApiResponse.success("공고 구독 완료.");
     }
+
+    /** 빈자리 알림 끄기(E2E-12). 구독이 없어도 204. */
+    @org.springframework.web.bind.annotation.DeleteMapping
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    @Operation(summary = "공지 구독 취소 API")
+    public void unsubscribe(
+        @AuthenticationPrincipal(expression = "memberId") Long memberId,
+        @PathVariable Long postId
+    ) {
+        if (memberId == null) {
+            throw new IllegalStateException("로그인이 필요한 서비스입니다.");
+        }
+        subscriptionUseCase.unsubscribe(new MemberId(memberId), new PostId(postId));
+    }
 }
