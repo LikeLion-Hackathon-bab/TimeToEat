@@ -107,6 +107,13 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
                 .andExpect(status().isOk()).andExpect(content().string(not(containsString("K01"))));
         mvc.perform(get("/api/v1/articles/" + article).with(as(a.getId())))
                 .andExpect(jsonPath("$.taggedMemberIds", hasSize(0)));
+        // 마이페이지 통계·태그된 글 목록에도 아직 없다
+        mvc.perform(get("/api/v1/members/me/statistics").with(as(b.getId())))
+                .andExpect(jsonPath("$.data.taggedCount").value(0));
+        mvc.perform(get("/api/v1/members/me/statistics").with(as(a.getId())))
+                .andExpect(jsonPath("$.data.togetherCount").value(0));
+        mvc.perform(get("/api/v1/members/me/articles").param("type", "tagged").with(as(b.getId())))
+                .andExpect(jsonPath("$.data.totalElements").value(0));
         // 글쓴이는 대기 태그를 보고, B는 자기 태그를 본다
         mvc.perform(get("/api/v1/articles/" + article + "/tags").with(as(a.getId())))
                 .andExpect(status().isOk())
@@ -131,6 +138,13 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
                 .andExpect(content().string(containsString("K01")));
         mvc.perform(get("/api/v1/articles/" + article).with(as(a.getId())))
                 .andExpect(jsonPath("$.taggedMemberIds[0]").value(b.getId()));
+
+        mvc.perform(get("/api/v1/members/me/statistics").with(as(b.getId())))
+                .andExpect(jsonPath("$.data.taggedCount").value(1));
+        mvc.perform(get("/api/v1/members/me/statistics").with(as(a.getId())))
+                .andExpect(jsonPath("$.data.togetherCount").value(1));
+        mvc.perform(get("/api/v1/members/me/articles").param("type", "tagged").with(as(b.getId())))
+                .andExpect(jsonPath("$.data.totalElements").value(1));
 
         // AI 가 다시 저장해도 B 기록은 한 줄
         aiSaved(article, "K01");

@@ -29,19 +29,19 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
-    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음
+    // 내가 태그를 수락한 남의 글(#357, 수락 전·거절은 빠짐). from/to 가 null 이면 기간 제한 없음
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and (:from is null or a.mealDate >= :from)
               and (:to is null or a.mealDate <= :to)
             """,
             countQuery = """
             select count(a) from Article a
             where a.author.id <> :memberId
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and (:from is null or a.mealDate >= :from)
               and (:to is null or a.mealDate <= :to)
             """)
