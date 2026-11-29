@@ -95,6 +95,8 @@ public class RabbitMqConfig {
         connectionFactory.setPassword(password);
         connectionFactory.setConnectionTimeout(connectionTimeoutMs);
         connectionFactory.getRabbitConnectionFactory().setHandshakeTimeout(handshakeTimeoutMs);
+        // 브로커가 메시지를 받았는지 확인한다(publisher confirm). AfterCommitPublisher 는 확인을 받은 뒤에만 저장한 이벤트를 지운다
+        connectionFactory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.SIMPLE);
         return connectionFactory;
     }
 
@@ -121,7 +123,7 @@ public class RabbitMqConfig {
 
     @Bean
     public RabbitTemplate rabbitTemplate(ConnectionFactory connectionFactory, MessageConverter messageConverter) {
-        // 재시도 템플릿은 두지 않는다: 발행 실패는 AfterCommitPublisher가 로그로 남기고 입장 API가 복구한다
+        // 재시도 템플릿은 두지 않는다: 발행 실패한 이벤트는 AfterCommitPublisher가 표에 남겨 두고 다시 보낸다
         RabbitTemplate rabbitTemplate = new RabbitTemplate(connectionFactory);
         rabbitTemplate.setMessageConverter(messageConverter);
         return rabbitTemplate;
