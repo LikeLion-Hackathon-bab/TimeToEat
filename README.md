@@ -89,6 +89,10 @@
                       
   챌린지(Challenge) / 쿠폰(Coupon) / 추천 코드(Referral) 기능 구현
 
+### 사진 주소 허용 호스트
+
+`AI_IMAGE_ALLOWED_HOSTS`에는 사진을 올리는 CloudFront 도메인과 S3 버킷 호스트를 쉼표로 넣는다(예: `dxxxx.cloudfront.net,<버킷>.s3.ap-northeast-2.amazonaws.com`). 게시물 사진·프로필 사진 주소를 저장할 때와 AI가 게시물 사진을 내려받을 때 이 호스트의 https 주소만 받는다. 지금 프로필 사진(카카오 기본 사진 등)을 그대로 다시 보내는 것은 허용한다. 비워 두면 https인지만 확인하고, 운영 프로필에서는 시작할 때 WARN 로그를 남긴다.
+
 ### 공고 대기실 연결
 
 `SOCKET_BASE_URL`은 Spring에서 접근할 수 있는 Socket 서버 주소다. `ROOM_RESULT_KEY`는 두 서버에 같은 값으로 설정한다. 웹 클라이언트에는 배포하지 않는다. 기존 DB는 서버 배포 전에 `db/confirmed_meeting.sql`, `db/notification.sql`, `db/invitation_cancel.sql`, `db/post_close_reason.sql`을 차례로 한 번씩 적용한다. 운영 프로필은 시작 시 스키마를 검증한다. 빈 검증용 DB에서만 `SPRING_JPA_HIBERNATE_DDL_AUTO=create`로 초기화한다.
