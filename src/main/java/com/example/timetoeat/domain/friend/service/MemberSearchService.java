@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.friend.dto.response.MemberCardResponse;
 import com.example.timetoeat.domain.friend.entity.FriendRequest;
 import com.example.timetoeat.domain.friend.exception.FriendErrorCode;
 import com.example.timetoeat.domain.friend.repository.FriendRequestRepository;
+import com.example.timetoeat.domain.friend.repository.FriendUnlinkRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -20,6 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * 회원 검색과 친구 추천(#352). 나와 차단 관계(어느 쪽이든)인 회원은 보이지 않는다.
+ * 결과에는 id·닉네임·프로필 사진·관계·함께 아는 친구 수만 준다(이메일·카카오 id 없음). 2~20자, 최대 20명, 회원당 분당 60번.
  * 결과마다 관계(친구·요청 보냄·요청 받음·없음)와 함께 아는 친구 수를 붙여, 동명이인을 화면에서 구분하게 한다.
  */
 @Service
@@ -37,11 +39,14 @@ public class MemberSearchService {
     private final FriendRequestRepository requests;
     private final BlockQueryService blockQuery;
     private final FriendRequestService requestService;
+    private final FriendUnlinkRepository unlinkRepo;
+    private final MemberSearchRateLimiter rateLimiter;
 
     public List<MemberCardResponse> search(Long me, String rawQuery) {
         String q = rawQuery == null ? "" : rawQuery.strip();
         int len = q.codePointCount(0, q.length());
         if (len < MIN_QUERY || len > MAX_QUERY) throw new CustomException(FriendErrorCode.SEARCH_QUERY_INVALID);
+        if (!rateLimiter.tryAcquire(me)) throw new CustomException(FriendErrorCode.SEARCH_TOO_FAST);
         String escaped = escapeLike(q);
         Set<Long> blocked = blockQuery.blockedEitherWay(me);
         // 차단 관계를 뺀 뒤에도 20명이 차도록 넉넉히 읽는다
@@ -51,16 +56,18 @@ public class MemberSearchService {
         return cards(me, visible);
     }
 
-    /** 함께 아는 친구가 1명 이상인 비친구. 많은 순, 같으면 최근 가입(큰 id) 순, 최대 10명. */
+    /** 함께 아는 친구가 1명 이상인 비친구(차단·끊은 상대 제외). 많은 순, 같으면 최근 가입(큰 id) 순, 최대 10명. */
     public List<MemberCardResponse> suggestions(Long me) {
         List<Long> myFriends = directory.friendIdsOf(me);
         if (myFriends.isEmpty()) return List.of();
         Set<Long> mine = new HashSet<>(myFriends);
         Set<Long> blocked = blockQuery.blockedEitherWay(me);
+        // 친구를 끊은 상대는 추천하지 않는다(검색으로는 찾을 수 있다)
+        Set<Long> unlinked = new HashSet<>(unlinkRepo.findUnlinkedIds(me));
         Map<Long, Integer> mutualCount = new HashMap<>();
         for (Long f : myFriends) {
             for (Long c : directory.friendIdsOf(f)) {
-                if (c.equals(me) || mine.contains(c) || blocked.contains(c)) continue;
+                if (c.equals(me) || mine.contains(c) || blocked.contains(c) || unlinked.contains(c)) continue;
                 mutualCount.merge(c, 1, Integer::sum);
             }
         }
