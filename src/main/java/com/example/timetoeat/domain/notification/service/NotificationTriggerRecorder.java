@@ -40,8 +40,13 @@ public class NotificationTriggerRecorder {
 
     // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
+        onTagsAdded(articleId, authorId, tags.findAllTaggedMemberIdsByArticleId(articleId));
+    }
+
+    // 1-1. 글 고치기에서 새로 태그됨(#423). 알림 키가 같아 글쓴이가 뺐다 다시 넣어도 한 번만 간다.
+    public void onTagsAdded(Long articleId, Long authorId, Collection<Long> taggedIds) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(taggedIds)) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
