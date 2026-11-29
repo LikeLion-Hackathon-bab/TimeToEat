@@ -12,6 +12,9 @@ import java.time.OffsetDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class InferenceResultDto {
 
+    /** food-ai 의 배경·식별불가 코드. 식사 기록에 저장하지 않는다. */
+    public static final String UNKNOWN_CODE = "00000000";
+
     @NotBlank
     private String code;       // ex) "11015001"
 
@@ -37,5 +40,10 @@ public class InferenceResultDto {
         return InferenceResultDto.builder()
                 .code(code).label(label).confidence(confidence).timestamp(ts)
                 .build();
+    }
+
+    /** 음식으로 판정된 결과인가. 아니면 식사 기록을 만들지 않는다. */
+    public boolean isFood() {
+        return code != null && !code.isBlank() && !UNKNOWN_CODE.equals(code);
     }
 }
