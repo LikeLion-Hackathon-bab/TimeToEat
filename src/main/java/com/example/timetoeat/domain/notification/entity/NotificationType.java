@@ -12,6 +12,10 @@ public enum NotificationType {
     COMMENT_CREATED,
     REPLY_CREATED,
     ANNOUNCEMENT_JOINED,
+    /** 참여한 공고의 시간·장소가 바뀌어 참여가 풀림(E2E-11). 다시 참여해야 한다. */
+    ANNOUNCEMENT_UPDATED,
+    /** 참여한 공고를 작성자가 취소함(E2E-11). */
+    ANNOUNCEMENT_CANCELED,
     MATCHING_COMPLETED,
     INVITATION_SENT,
     INVITATION_ACCEPTED,

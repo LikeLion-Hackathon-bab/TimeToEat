@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.Optional;
@@ -50,6 +51,30 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("update Article a set a.visibility = :visibility where a.id = :id and a.author.id = :authorId")
     int updateVisibility(@Param("id") Long id, @Param("authorId") Long authorId,
                          @Param("visibility") com.example.timetoeat.domain.article.entity.ArticleVisibility visibility);
+    // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
+    @EntityGraph(attributePaths = "author")
+    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+
+    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 글쓴이가 나만 보기로 바꾼 글은 뺀다(#347)
+    @EntityGraph(attributePaths = "author")
+    @Query(value = """
+            select a from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """,
+            countQuery = """
+            select count(a) from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """)
+    Page<Article> findTaggedArticles(@Param("memberId") Long memberId, @Param("from") LocalDate from,
+                                     @Param("to") LocalDate to, Pageable pageable);
 
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
