@@ -27,6 +27,7 @@ public class ArticleCreatedListener {
     public void afterCommit(ArticleCreatedEvent e) {
         if (!aiProperties.isEnabled()) { // AI_OUTBOUND_KEY 없음: 사진 추론을 건너뛴다(재시도 큐에도 넣지 않음)
             log.info("AI disabled (no AI_OUTBOUND_KEY), skip inference. articleId={}", e.getArticleId());
+            foodInferenceRunner.markSkipped(e.getArticleId());
             return;
         }
         foodInferenceRunner.submit(e.getArticleId(), e.getAuthorId(), e.getImageUrl(), e.getMealAtKst());

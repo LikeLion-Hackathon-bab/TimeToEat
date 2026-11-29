@@ -56,9 +56,8 @@ public class MealStatusService {
         }
         var s = sOpt.get();
         LocalDateTime base = s.getLastMealAt();
-        // 수동 OFF가 더 최근이면 그 시점부터 공복으로 간주
-        if (s.getManualFastingSince() != null
-                && (base == null || s.getManualFastingSince().isAfter(base))) {
+        // 토글로 배고파를 켜 두었으면 그 시점부터 공복으로 간주(#376)
+        if (s.isManuallyFasting(now)) {
             base = s.getManualFastingSince();
             long mins = Duration.between(base, now).toMinutes();
             return MealStatusResponse.fasting(s.getLastMealAt(), mins, mins / 60);

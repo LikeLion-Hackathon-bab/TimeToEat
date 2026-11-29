@@ -91,6 +91,14 @@ public class MatchingPostService {
         leave("/api/announcement/{id}/leave", postId, userId, dissolve);
     }
 
+    /**
+     * 작성자가 공고를 취소해 대기실을 닫는다(E2E-11). reason 은 쿼리로 보낸다: 본문에 모르는 칸이 있으면
+     * 옛 Socket 이 400을 주지만 쿼리는 무시하므로, 옛 Socket 도 방은 닫고 기본 문구만 보인다.
+     */
+    public void closeCanceledAnnouncement(long postId, long ownerId) {
+        leave("/api/announcement/{id}/leave?reason=announcement-canceled", postId, ownerId, true);
+    }
+
     public void leaveInvitation(long invitationId, long userId) {
         leave("/api/invitation/{id}/leave", invitationId, userId, true);
     }
