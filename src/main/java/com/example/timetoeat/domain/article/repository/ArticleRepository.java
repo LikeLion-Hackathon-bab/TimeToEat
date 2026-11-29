@@ -64,6 +64,9 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("select a from Article a where a.id = :id")
     Optional<Article> findByIdForUpdate(@Param("id") Long id);
 
+    @Query("select a.author.id from Article a where a.id = :id")
+    Optional<Long> findAuthorIdById(@Param("id") Long id);
+
     @Query("select a.likeCount from Article a where a.id = :id")
     Optional<Integer> findLikeCount(@Param("id") Long id);
 }

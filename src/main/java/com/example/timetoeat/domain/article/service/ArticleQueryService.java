@@ -10,6 +10,7 @@ import com.example.timetoeat.domain.article.repository.ArticleCommentRepository;
 import com.example.timetoeat.domain.article.repository.ArticleLikeRepository;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.exception.CustomException;
 
@@ -32,6 +33,7 @@ public class ArticleQueryService {
     private final ArticleTagRepository tagRepository;
     private final ArticleCommentRepository articleCommentRepository;
     private final FriendDirectory friendDirectory;
+    private final BlockQueryService blockQuery;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -63,6 +65,10 @@ public class ArticleQueryService {
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
+        // 차단 관계면 서로의 글 목록을 보여 주지 않는다(빈 목록).
+        if (blockQuery.isBlockedEitherWay(loginId, targetMemberId)) {
+            return new PageImpl<>(List.of(), sorted, 0);
+        }
         Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
 
         return mapToSummaryPage(loginId, page);
@@ -103,21 +109,30 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (blockQuery.isBlockedEitherWay(loginId, a.getAuthor().getId())) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 차단 관계면 글이 없는 것처럼
+        }
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
         return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
     }
 
-    public List<CommentResponse> getCommentsFlat(Long articleId) {
+    /** 댓글 + 대댓글. 차단 관계(어느 쪽이든)인 회원의 댓글은 빼고, 그 댓글에 달린 답글도 같이 뺀다. */
+    public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {
 
-        if (!articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        Long authorId = articleRepository.findAuthorIdById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        Set<Long> blocked = blockQuery.blockedEitherWay(meId);
+        if (blocked.contains(authorId)) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 차단 관계면 글이 없는 것처럼
         }
 
         // 루트 댓글 한 번에
         List<ArticleComment> roots =
-                articleCommentRepository.findByArticle_IdAndParentCommentIsNullOrderByIdAsc(articleId);
+                articleCommentRepository.findByArticle_IdAndParentCommentIsNullOrderByIdAsc(articleId).stream()
+                        .filter(c -> !blocked.contains(c.getAuthor().getId()))
+                        .toList();
         if (roots.isEmpty()) return List.of();
 
         // 루트들의 id 모아 대댓글을 한 번에
@@ -128,6 +143,7 @@ public class ArticleQueryService {
         // parentId -> 대댓글들 맵 구성
         Map<Long, List<ArticleComment>> repliesByParent = new HashMap<>();
         for (ArticleComment r : replies) {
+            if (blocked.contains(r.getAuthor().getId())) continue;
             Long pid = r.getParentComment().getId();
             repliesByParent.computeIfAbsent(pid, k -> new ArrayList<>()).add(r);
         }

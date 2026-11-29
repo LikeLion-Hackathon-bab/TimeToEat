@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.friend.service;
 
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.referral.repository.ReferralCodeRepository;
@@ -19,7 +20,7 @@ import java.util.stream.IntStream;
  * 친구 = 추천 코드 수령 관계(양방향, 미수령 코드 제외), 최대 {@value #LIMIT}명.
  * 전에는 빈자리를 최근 가입 회원으로 채워서 모르는 사람의 글이 홈 피드에 보였다. 이제 채우지 않는다.
  * 시연 회원(시연 로그인 5명)끼리는 추천 관계 없이도 서로 친구로 본다. 시연에서 친구 기능을 보여 주기 위해서다.
- * 나 자신과 실제 회원이 아닌 id(0 이하)는 들어가지 않는다.
+ * 나 자신과 실제 회원이 아닌 id(0 이하)는 들어가지 않는다. 차단 관계(어느 쪽이 했든)인 회원도 빠진다.
  */
 @Component
 @RequiredArgsConstructor
@@ -31,6 +32,7 @@ public class FriendDirectory {
 
     private final MemberJpaRepository memberRepo;
     private final ReferralCodeRepository referralRepo;
+    private final BlockQueryService blockQuery;
 
     /** 친구 회원(추천 관계는 최근 친구부터, 그다음 시연 회원끼리). */
     public List<MemberEntity> friendsOf(Long memberId) {
@@ -55,7 +57,15 @@ public class FriendDirectory {
                 if (m.getId() != null && m.getId() > 0 && !m.getId().equals(memberId)) result.putIfAbsent(m.getId(), m);
             }
         }
+        excludeBlocked(memberId, result);
         return List.copyOf(result.values());
+    }
+
+    /** 차단한 회원과 나를 차단한 회원을 뺀다(방향 무관). 차단하면 서로 친구 목록·피드·태그·초대 대상에서 빠진다. */
+    private void excludeBlocked(Long memberId, Map<Long, MemberEntity> candidates) {
+        if (candidates.isEmpty()) return;
+        Set<Long> blocked = blockQuery.blockedEitherWay(memberId);
+        if (!blocked.isEmpty()) candidates.keySet().removeAll(blocked);
     }
 
     /** 친구 id(순서는 {@link #friendsOf}와 같음). */

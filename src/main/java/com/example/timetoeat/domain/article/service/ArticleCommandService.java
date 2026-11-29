@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.*;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 
@@ -38,6 +39,7 @@ public class ArticleCommandService {
     private final ArticleTagRepository tagRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
+    private final BlockQueryService blockQuery;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
@@ -110,6 +112,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        rejectIfBlocked(article.getAuthor().getId(), memberId);
 
         Long authorId = article.getAuthor().getId();
         // 개수는 원자 UPDATE, 좋아요 행은 insert ignore / 조건 delete 로 바꾼다(TX-2·TX-3).
@@ -138,6 +141,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        rejectIfBlocked(article.getAuthor().getId(), memberId);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
         if (like && !present) {
@@ -162,12 +166,14 @@ public class ArticleCommandService {
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        rejectIfBlocked(article.getAuthor().getId(), memberId);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
         ArticleComment parent = null;
         if (req.getParentCommentId() != null) {
             parent = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
+            rejectIfBlocked(parent.getAuthor().getId(), memberId);
             // 부모 댓글이 같은 글인지 확인
             if (!parent.getArticle().getId().equals(article.getId())) {
                 throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_IN_ARTICLE);
@@ -206,5 +212,12 @@ public class ArticleCommandService {
         }
         commentRepository.delete(comment);
         articleRepository.decreaseCommentCount(articleId, delta);
+    }
+
+    /** 차단 관계(어느 쪽이든)인 사람의 글·댓글에는 좋아요·댓글을 달 수 없다. 글이 없는 것처럼 404로 답한다. */
+    private void rejectIfBlocked(Long ownerId, Long memberId) {
+        if (blockQuery.isBlockedEitherWay(ownerId, memberId)) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        }
     }
 }
