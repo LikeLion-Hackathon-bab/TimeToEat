@@ -32,6 +32,21 @@ class CustomExceptionHandlerConcurrencyTest {
                             new SQLException("Duplicate entry 'secret@mail.test' for key 'member.uk_email'", "23000", 1062), "member.uk_email"));
         }
 
+        @GetMapping("/probe/fk")
+        String fk() { throw new DataIntegrityViolationException("x", new SQLException("Cannot add or update a child row", "23000", 1452)); }
+
+        @GetMapping("/probe/too-long")
+        String tooLong() { throw new DataIntegrityViolationException("x", new SQLException("Data too long for column 'nickname'", "22001", 1406)); }
+
+        @GetMapping("/probe/not-null")
+        String notNull() { throw new DataIntegrityViolationException("x", new SQLException("Column 'name' cannot be null", "23000", 1048)); }
+
+        @GetMapping("/probe/redisson-script")
+        String redissonScript() { throw new org.redisson.client.RedisException("ERR Error running script"); }
+
+        @GetMapping("/probe/query-timeout")
+        String queryTimeout() { throw new org.springframework.dao.QueryTimeoutException("Redis command timed out"); }
+
         @GetMapping("/probe/stale")
         String stale() { throw new ObjectOptimisticLockingFailureException(Object.class, 1L); }
 
@@ -69,6 +84,27 @@ class CustomExceptionHandlerConcurrencyTest {
                 .andExpect(jsonPath("$.message").value(not(containsString("이미"))))
                 .andExpect(content().string(not(containsString("secret@mail.test"))))
                 .andExpect(content().string(not(containsString("Duplicate"))));
+    }
+
+    @Test void foreignKeyRaceIs409() throws Exception {
+        mvc.perform(get("/probe/fk")).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("HTTP_409"));
+    }
+
+    /** 길이 초과·NOT NULL 은 동시성 충돌이 아니라 버그라 409 로 덮지 않는다. */
+    @Test void otherIntegrityViolationsStay500() throws Exception {
+        for (String p : new String[]{"/probe/too-long", "/probe/not-null"}) {
+            mvc.perform(get(p)).andExpect(status().isInternalServerError());
+        }
+    }
+
+    /** 연결 실패·시간 초과가 아닌 Redisson 오류(스크립트 오류 등)는 503 으로 덮지 않는다. */
+    @Test void redissonCommandErrorStays500() throws Exception {
+        mvc.perform(get("/probe/redisson-script")).andExpect(status().isInternalServerError());
+    }
+
+    @Test void queryTimeoutIs503() throws Exception {
+        mvc.perform(get("/probe/query-timeout")).andExpect(status().isServiceUnavailable())
+                .andExpect(header().exists("Retry-After"));
     }
 
     @Test void staleUpdateIs409() throws Exception {
