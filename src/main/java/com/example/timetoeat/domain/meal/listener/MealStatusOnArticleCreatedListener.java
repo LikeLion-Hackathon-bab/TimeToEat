@@ -4,6 +4,7 @@ import com.example.timetoeat.domain.article.event.ArticleCreatedEvent;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.meal.service.MealStatusRowCreator;
 import com.example.timetoeat.domain.meal.service.MealStatusService;
+import com.example.timetoeat.domain.meal.service.ShortLockWait;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -46,7 +47,9 @@ public class MealStatusOnArticleCreatedListener {
                 mealStatusService.markAteAll(memberIds, e.getMealAtKst());
                 return;
             } catch (PessimisticLockingFailureException ex) {
-                if (attempt >= MAX_ATTEMPTS) throw ex;
+                // 교착(1213)만 다시 한다. MySQL이 바로 감지해 지연이 거의 없다.
+                // 잠금 대기 시간 초과(1205)는 누가 오래 잡고 있다는 뜻이라 다시 해도 또 기다리기만 한다.
+                if (attempt >= MAX_ATTEMPTS || !ShortLockWait.isDeadlock(ex)) throw ex;
                 log.warn("meal status lock failed, retry {}/{}. articleId={}", attempt, MAX_ATTEMPTS, e.getArticleId());
                 try { Thread.sleep(30L * attempt); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); throw ex; }
             }
