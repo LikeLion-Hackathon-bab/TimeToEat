@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   deploy:
+    # workflow_dispatch 로 main 이외 브랜치를 운영에 배포하지 못하게 막는다
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
