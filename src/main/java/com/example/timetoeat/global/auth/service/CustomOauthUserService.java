@@ -1,6 +1,5 @@
 package com.example.timetoeat.global.auth.service;
 
-import com.example.timetoeat.domain.member.repository.SocialAccountRepository;
 import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
 import com.example.timetoeat.domain.member.entity.SocialAccount;
 import com.example.timetoeat.global.auth.model.CustomOauth2User;
@@ -22,7 +21,6 @@ import java.util.Map;
 @Service
 public class CustomOauthUserService implements OAuth2UserService<OAuth2UserRequest, OAuth2User> {
     private final MemberService memberService;
-    private final SocialAccountRepository socialAccountRepository;
 
     @Override
     public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
@@ -31,14 +29,11 @@ public class CustomOauthUserService implements OAuth2UserService<OAuth2UserReque
         OAuth2User oAuth2User = oAuth2UserService.loadUser(userRequest); // 인가 서버와 통신해서 실제 사용자 정보 조회
         Oauth2Provider oauth2Provider = this.getOauth2ProviderUsers(clientRegistration, oAuth2User);
 
-        String providerId = oauth2Provider.getProviderId();
-        boolean signupRequired = false;
-        SocialAccount socialAccount = socialAccountRepository.findByProviderId(providerId)
-                .orElse(null);
-        if (socialAccount == null) {
-            signupRequired = true;
-            socialAccount = memberService.registerByOAuth2(oauth2Provider);
-        } else {
+        // 같은 계정의 첫 로그인이 겹쳐도 회원은 하나만 만들고, 늦은 쪽은 그 회원으로 로그인한다(#401).
+        MemberService.LoginAccount login = memberService.findOrRegister(oauth2Provider);
+        SocialAccount socialAccount = login.account();
+        boolean signupRequired = login.created();
+        if (!signupRequired) {
             memberService.refreshProviderImage(socialAccount, oauth2Provider);
         }
         Oauth2UserInfo dto = Oauth2UserInfo.from(socialAccount);
