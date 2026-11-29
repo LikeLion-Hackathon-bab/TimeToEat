@@ -16,8 +16,6 @@ import lombok.NoArgsConstructor;
 // 바뀐 열만 UPDATE 한다. 탈퇴 직전에 회원을 읽어 둔 다른 요청이 저장하며 상태·이름을 되돌리지 않게 한다.
 @org.hibernate.annotations.DynamicUpdate
 @Table(name = "member")
-// 바뀐 칸만 UPDATE 한다. 프로필 저장이 그 사이 관리자가 바꾼 status 를 옛 값으로 덮지 않게 한다.
-@org.hibernate.annotations.DynamicUpdate
 @Entity
 public class MemberEntity extends BaseTimeEntity {
     @Id
