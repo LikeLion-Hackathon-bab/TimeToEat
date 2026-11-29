@@ -159,7 +159,7 @@ public class CustomExceptionHandler {
             case 403 -> GlobalErrorCode.INVALID_PERMISSION.getMessage();
             case 404 -> GlobalErrorCode.NOT_FOUND.getMessage();
             case 405 -> GlobalErrorCode.NOT_SUPPORTED_METHOD.getMessage();
-            case 409 -> "이미 처리되었거나 지금은 할 수 없는 요청입니다.";
+            case 409 -> "지금은 처리할 수 없는 요청입니다. 화면을 새로 고친 뒤 다시 시도해 주세요."; // "이미"를 넣지 않는다(Client 는 409+"이미"를 이미 참여로 본다)
             case 415 -> GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE.getMessage();
             case 429 -> "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
             case 503 -> "잠시 후 다시 시도해 주세요.";
