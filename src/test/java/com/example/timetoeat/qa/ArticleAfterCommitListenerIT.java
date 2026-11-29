@@ -43,7 +43,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     private CreateArticleRequest request(List<Long> tagged) {
         return CreateArticleRequest.builder()
                 .imageUrl("https://cdn.example.com/articles/qa-sushi.jpg")
-                .mealTime(LocalTime.of(12, 30))
+                // 식사 시각은 지금을 넘지 않게 저장된다(#300). 언제 돌려도 지난 시각이 되도록 00:00을 쓴다
+                .mealTime(LocalTime.MIDNIGHT)
                 .taggedMemberIds(tagged)
                 .method(com.example.timetoeat.domain.article.entity.UploadMethod.CAMERA)
                 .build();
@@ -69,21 +70,14 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
                 logs.stream().map(r -> ((Number) r.get("member_id")).longValue()).toList());
         assertTrue(logs.stream().allMatch(r -> "초밥".equals(r.get("label")) && "01011001".equals(r.get("code"))));
 
-        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.of(12, 30));
+        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.MIDNIGHT);
         for (var m : List.of(author, friend)) {
             var rows = jdbc.queryForList("select last_meal_at, manual_fasting_since from member_meal_status where member_id=?", m.getId());
             assertEquals(1, rows.size(), "member_meal_status 행(member " + m.getId() + "): " + rows);
             assertNull(rows.get(0).get("manual_fasting_since"));
             // 시각 값은 앱 매핑으로 읽는다(JDBC 원시 읽기는 serverTimezone 변환이 섞인다)
             var saved = mealStatuses.findByMember_Id(m.getId()).orElseThrow();
-            // 12:30 이 아직 오지 않은 시간(한국 오전)에 돌리면 식사 시각은 지금으로 당겨진다(미래 식사 시각 방지)
-            var nowKst = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
-            if (expectedMealAt.isAfter(nowKst)) {
-                assertFalse(saved.getLastMealAt().isAfter(nowKst), "미래가 아님: " + saved.getLastMealAt());
-                assertTrue(saved.getLastMealAt().isAfter(nowKst.minusMinutes(5)), "지금 무렵: " + saved.getLastMealAt());
-            } else {
-                assertEquals(expectedMealAt, saved.getLastMealAt());
-            }
+            assertEquals(expectedMealAt, saved.getLastMealAt());
         }
     }
 
