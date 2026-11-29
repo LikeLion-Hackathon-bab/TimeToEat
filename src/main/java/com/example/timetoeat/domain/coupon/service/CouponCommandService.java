@@ -44,6 +44,18 @@ public class CouponCommandService {
      * id는 DB AUTO_INCREMENT(이전 System.currentTimeMillis() 는 같은 밀리초 두 장이 같은 id라 한 장을 쓰면 둘 다 사용 처리됐다).
      */
     public CouponResponse issueRewardCoupon(Long memberId, String type) {
+        return issueRewardCoupon(memberId, type, null);
+    }
+
+    /**
+     * 지급 키(sourceKey)가 있는 보상 쿠폰(#354). 같은 키로 이미 나간 쿠폰이 있으면 새로 만들지 않고 그 쿠폰을 돌려준다(알림도 다시 보내지 않음).
+     * 동시에 같은 키로 들어오는 경우는 부른 쪽이 행 잠금으로 줄을 세우고, uk_member_coupon_source_key 가 마지막으로 막는다.
+     */
+    public CouponResponse issueRewardCoupon(Long memberId, String type, String sourceKey) {
+        if (sourceKey != null) {
+            var existing = coupons.findBySourceKey(sourceKey);
+            if (existing.isPresent()) return CouponQueryService.toResponse(existing.get());
+        }
         String key = type == null ? "" : type.toUpperCase();
         String title = switch (key) {
             case "WEEK"   -> "주간 챌린지 리워드";
@@ -59,6 +71,7 @@ public class CouponCommandService {
                 .conditionText("매장 방문 시 2,000원 할인 쿠폰 사용 가능")
                 .expiresAt(LocalDate.now(clock).plusDays(30))
                 // 썸네일 없음(null): 제휴점 공통 보상이라 가게 사진이 없다. 외부 picsum 자리 이미지는 쓰지 않는다.
+                .sourceKey(sourceKey)
                 .build());
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CouponIssued(
                 memberId, saved.getId(), title)); // 커밋 뒤 쿠폰 알림(#133)
