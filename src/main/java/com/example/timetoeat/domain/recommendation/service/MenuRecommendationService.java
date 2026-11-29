@@ -2,9 +2,11 @@ package com.example.timetoeat.domain.recommendation.service;
 
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
 import com.example.timetoeat.domain.preference.entity.MemberFoodPreference;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
 import com.example.timetoeat.infra.ai.RecommendGateway;
@@ -51,6 +53,7 @@ public class MenuRecommendationService {
     private final MealLogRepository mealLogRepository;
     private final MemberFoodPreferenceRepository preferenceRepository;
     private final MemberCustomAllergyRepository customAllergyRepository;
+    private final MemberCustomFoodRepository customFoodRepository;
     private final MenuProfiles menuProfiles;
     private final Clock clock;
 
@@ -80,7 +83,7 @@ public class MenuRecommendationService {
             if (p != null && !p.meal()) continue; // 반찬·김치·떡·국은 한 끼 추천에서 뺀다
             if (blocked(item, p, taste)) continue;
             if (!seenLabels.add(item.label())) continue; // 이름이 같은 메뉴는 한 번만
-            ranked.add(new Ranked(item, p, tasteScore(p, taste), eaters.getOrDefault(item.code(), 0L), i));
+            ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(item.code(), 0L), i));
         }
         // 취향 점수 → 최근 많이 먹은 회원 수 → 추천 서버 순서
         ranked.sort(Comparator.comparingInt(Ranked::taste).reversed()
@@ -102,14 +105,18 @@ public class MenuRecommendationService {
      */
     private static List<String> reasons(Ranked r, Taste taste, boolean ateRecently) {
         List<String> out = new ArrayList<>(2);
-        boolean disliked = r.profile() != null && dislikes(r.profile(), taste);
+        boolean disliked = (r.profile() != null && dislikes(r.profile(), taste))
+                || nameHas(r.item().label(), taste.customDislikes());
         if (disliked) {
             out.add("싫어하는 음식이 들었을 수 있어요");
-        } else if (r.profile() != null) {
+        } else if (r.profile() != null
+                && r.profile().c().stream().anyMatch(taste.likeLabels()::containsKey)) {
             r.profile().c().stream()
                     .filter(taste.likeLabels()::containsKey)
                     .findFirst()
                     .ifPresent(c -> out.add("좋아하는 " + taste.likeLabels().get(c) + " 메뉴"));
+        } else {
+            firstIn(r.item().label(), taste.customLikes()).ifPresent(w -> out.add("좋아하는 " + w + " 메뉴"));
         }
         if (r.eaters() >= POPULAR_MIN_EATERS) {
             out.add("최근 2주 " + r.eaters() + "명이 먹은 메뉴");
@@ -130,13 +137,29 @@ public class MenuRecommendationService {
         return taste.customAllergies().stream().anyMatch(label::contains);
     }
 
-    /** 좋아하는 음식 종류면 +1, 싫어하는 종류·재료면 -2. 싫어하는 메뉴는 빼지 않고 뒤로 보낸다 */
-    private static int tasteScore(MenuProfiles.Profile p, Taste taste) {
-        if (p == null) return 0;
+    /**
+     * 좋아하는 음식 종류면 +1, 싫어하는 종류·재료면 -2. 싫어하는 메뉴는 빼지 않고 뒤로 보낸다.
+     * 직접 입력한 좋아하는/못 먹는 음식은 메뉴 이름에 그 글자가 있으면 같은 점수로 센다(Socket tasteScore 와 같다).
+     */
+    private static int tasteScore(MenuRecommendationResponse.Item item, MenuProfiles.Profile p, Taste taste) {
+        String label = item.label();
         int score = 0;
-        if (p.c().stream().anyMatch(taste.likeLabels()::containsKey)) score += 1;
-        if (dislikes(p, taste)) score -= 2;
+        if ((p != null && p.c().stream().anyMatch(taste.likeLabels()::containsKey))
+                || nameHas(label, taste.customLikes())) score += 1;
+        if ((p != null && dislikes(p, taste)) || nameHas(label, taste.customDislikes())) score -= 2;
         return score;
+    }
+
+    /** 한 글자 입력("파")은 파스타·파전까지 걸리므로 두 글자 이상만 이름에서 찾는다 */
+    static final int MIN_NAME_MATCH = 2;
+
+    private static java.util.Optional<String> firstIn(String label, List<String> words) {
+        if (label == null) return java.util.Optional.empty();
+        return words.stream().filter(w -> w.length() >= MIN_NAME_MATCH && label.contains(w)).findFirst();
+    }
+
+    private static boolean nameHas(String label, List<String> words) {
+        return firstIn(label, words).isPresent();
     }
 
     private static boolean dislikes(MenuProfiles.Profile p, Taste taste) {
@@ -155,7 +178,16 @@ public class MenuRecommendationService {
                 .filter(s -> s != null && !s.isBlank())
                 .map(String::trim)
                 .toList();
-        return new Taste(likes, dislikes, allergies, custom);
+        return new Taste(likes, dislikes, allergies, custom,
+                customFoods(meId, PreferenceType.LIKE), customFoods(meId, PreferenceType.DISLIKE));
+    }
+
+    private List<String> customFoods(Long meId, PreferenceType type) {
+        return customFoodRepository.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(meId, type).stream()
+                .map(MemberCustomFood::getLabel)
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .toList();
     }
 
     private Set<String> codes(Long meId, PreferenceType type) {
@@ -172,13 +204,15 @@ public class MenuRecommendationService {
         return out;
     }
 
-    private record Taste(Map<String, String> likeLabels, Set<String> dislikes, Set<String> allergies, List<String> customAllergies) {
+    private record Taste(Map<String, String> likeLabels, Set<String> dislikes, Set<String> allergies, List<String> customAllergies,
+                         List<String> customLikes, List<String> customDislikes) {
         boolean hasAllergy() {
             return !allergies.isEmpty() || !customAllergies.isEmpty();
         }
 
         boolean any() {
-            return !likeLabels.isEmpty() || !dislikes.isEmpty() || !allergies.isEmpty() || !customAllergies.isEmpty();
+            return !likeLabels.isEmpty() || !dislikes.isEmpty() || !allergies.isEmpty() || !customAllergies.isEmpty()
+                    || !customLikes.isEmpty() || !customDislikes.isEmpty();
         }
     }
 

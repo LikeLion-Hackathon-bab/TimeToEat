@@ -36,6 +36,7 @@ public class WithdrawalDataEraser {
             new String[]{"push_token", "DELETE FROM push_token WHERE member_id = :id"},
             new String[]{"member_food_preference", "DELETE FROM member_food_preference WHERE member_id = :id"},
             new String[]{"member_custom_allergy", "DELETE FROM member_custom_allergy WHERE member_id = :id"},
+            new String[]{"member_custom_food", "DELETE FROM member_custom_food WHERE member_id = :id"},
             new String[]{"member_preference_profile", "DELETE FROM member_preference_profile WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
