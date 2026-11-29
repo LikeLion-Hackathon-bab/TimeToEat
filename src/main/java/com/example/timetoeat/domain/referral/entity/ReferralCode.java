@@ -44,6 +44,27 @@ public class ReferralCode extends BaseTimeEntity {
     // 수령 시각
     private LocalDateTime usedAt;
 
+    // 보상 상태(#354). NULL = 아직 아무도 등록하지 않은 코드
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "reward_status", length = 16)
+    private ReferralRewardStatus rewardStatus;
+
+    // 가입한 사람이 첫 식사 인증을 한 시각
+    @Column(name = "qualified_at")
+    private LocalDateTime qualifiedAt;
+
+    // 보상 쿠폰을 준 시각
+    @Column(name = "rewarded_at")
+    private LocalDateTime rewardedAt;
+
+    // 준 쿠폰. 초대한 사람 쪽은 상한을 넘으면 NULL 로 남는다
+    @Column(name = "inviter_coupon_id")
+    private Long inviterCouponId;
+
+    @Column(name = "invitee_coupon_id")
+    private Long inviteeCouponId;
+
     @Builder
     private ReferralCode(MemberEntity inviter, String code, LocalDateTime expiresAt) {
         this.inviter = inviter;
@@ -57,5 +78,22 @@ public class ReferralCode extends BaseTimeEntity {
     public void markUsed(MemberEntity receiver, LocalDateTime when) {
         this.usedBy = receiver;
         this.usedAt = when;
+        this.rewardStatus = ReferralRewardStatus.PENDING; // 가입만으로는 보상하지 않는다(#354)
+    }
+
+    public void markQualified(LocalDateTime when) {
+        this.rewardStatus = ReferralRewardStatus.QUALIFIED;
+        this.qualifiedAt = when;
+    }
+
+    public void markRewarded(LocalDateTime when, Long inviteeCouponId, Long inviterCouponId) {
+        this.rewardStatus = ReferralRewardStatus.REWARDED;
+        this.rewardedAt = when;
+        this.inviteeCouponId = inviteeCouponId;
+        this.inviterCouponId = inviterCouponId;
+    }
+
+    public void markExpired() {
+        this.rewardStatus = ReferralRewardStatus.EXPIRED;
     }
 }

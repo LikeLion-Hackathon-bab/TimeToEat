@@ -45,7 +45,7 @@ class SpringServiceDefectReproTest {
         var members = mock(MemberJpaRepository.class);
         var coupons = mock(CouponCommandService.class);
         var now = LocalDateTime.of(2026, 11, 28, 12, 0);
-        var svc = new ReferralCommandService(codes, members, coupons, e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
+        var svc = new ReferralCommandService(codes, members, e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
         var a = MemberEntity.builder().id(1L).build(); var b = MemberEntity.builder().id(3L).build();
         var me = MemberEntity.builder().id(2L).build();
         var codeA = ReferralCode.builder().inviter(a).code("CODEA00000").expiresAt(now.plusDays(1)).build();
@@ -61,7 +61,7 @@ class SpringServiceDefectReproTest {
         var e = assertThrows(CustomException.class, () -> svc.redeem(2L, "CODEB00000"), "두 번째 추천 코드 등록은 거절돼야 함");
         assertEquals(ReferralErrorCode.ALREADY_REDEEMED, e.getBaseError());
         assertNull(codeB.getUsedBy(), "거절된 코드는 사용 처리되지 않음");
-        verify(coupons, times(1)).issueRewardCoupon(2L, "INVITE");
+        verifyNoInteractions(coupons); // 등록만으로는 쿠폰을 주지 않는다(#354, 첫 식사 인증 뒤 ReferralRewardService)
     }
 
     /** T2: 동시 요청이 사전 검사를 함께 통과해도 유니크 충돌이 나면 409, 쿠폰 없음. */
@@ -71,7 +71,7 @@ class SpringServiceDefectReproTest {
         var members = mock(MemberJpaRepository.class);
         var coupons = mock(CouponCommandService.class);
         var now = LocalDateTime.of(2026, 11, 28, 12, 0);
-        var svc = new ReferralCommandService(codes, members, coupons, e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
+        var svc = new ReferralCommandService(codes, members, e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
         when(members.findById(2L)).thenReturn(Optional.of(MemberEntity.builder().id(2L).build()));
         when(codes.findForUpdateByCode("CODEB00000")).thenReturn(Optional.of(ReferralCode.builder()
                 .inviter(MemberEntity.builder().id(3L).build()).code("CODEB00000").expiresAt(now.plusDays(1)).build()));

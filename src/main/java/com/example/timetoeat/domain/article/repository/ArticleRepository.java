@@ -29,6 +29,9 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     // 삭제 권한 확인 (글 작성자인지)
     boolean existsByIdAndAuthor_Id(Long articleId, Long authorId);
 
+    /** 이 기간(양 끝 포함)에 올린 글이 있는지. 추천 보상의 첫 식사 인증 확인(#354) */
+    boolean existsByAuthor_IdAndCreatedAtBetween(Long authorId, java.time.LocalDateTime from, java.time.LocalDateTime to);
+
     // 글 ID와 작성자 ID가 모두 일치할 때만 삭제 (삭제 성공 시 1, 없으면 0 반환)
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from Article a where a.id = :articleId and a.author.id = :authorId")

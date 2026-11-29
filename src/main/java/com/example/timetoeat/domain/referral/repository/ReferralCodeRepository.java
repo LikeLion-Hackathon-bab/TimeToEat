@@ -38,6 +38,22 @@ public interface ReferralCodeRepository extends JpaRepository<ReferralCode, Long
         return ids;
     }
 
+    /** 이 회원이 등록한 추천 관계(회원당 1개) */
+    Optional<ReferralCode> findByUsedBy_Id(Long memberId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from ReferralCode r where r.id = :id")
+    Optional<ReferralCode> findForUpdateById(@Param("id") Long id);
+
+    /** 아직 끝나지 않은 추천(PENDING·QUALIFIED) id. 주기 점검이 오래된 것부터 본다 */
+    @Query("select r.id from ReferralCode r where r.rewardStatus in :statuses and r.id > :afterId order by r.id")
+    List<Long> findIdsByRewardStatusIn(@Param("statuses") java.util.Collection<com.example.timetoeat.domain.referral.entity.ReferralRewardStatus> statuses,
+                                       @Param("afterId") Long afterId,
+                                       org.springframework.data.domain.Pageable page);
+
+    /** 초대한 사람이 보상 쿠폰을 받은 추천 수(상한 확인) */
+    long countByInviter_IdAndInviterCouponIdIsNotNull(Long inviterId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ReferralCode r where r.code = :code")
     Optional<ReferralCode> findForUpdateByCode(@Param("code") String code);

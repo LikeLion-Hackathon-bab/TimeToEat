@@ -163,7 +163,7 @@ public class NotificationTriggerRecorder {
         if (Objects.equals(e.inviterId(), e.redeemerId())) return;
         notifications.notify(e.inviterId(), NotificationType.REFERRAL_ACTIVITY,
                 "추천한 친구가 밥먹댕에 왔어요",
-                nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요.",
+                nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요. 첫 밥 인증을 하면 두 분 모두 쿠폰을 받아요.",
                 "/profile",
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
     }

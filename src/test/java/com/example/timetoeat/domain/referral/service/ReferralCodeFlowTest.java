@@ -1,6 +1,5 @@
 package com.example.timetoeat.domain.referral.service;
 
-import com.example.timetoeat.domain.coupon.service.CouponCommandService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -29,7 +28,6 @@ class ReferralCodeFlowTest {
 
     private ReferralCodeRepository codes;
     private MemberJpaRepository members;
-    private CouponCommandService coupons;
     private ReferralCommandService command;
     private final MemberEntity inviter = MemberEntity.builder().id(1L).username("초대한사람").build();
     private final MemberEntity invitee = MemberEntity.builder().id(2L).username("새친구").build();
@@ -38,8 +36,7 @@ class ReferralCodeFlowTest {
     void setUp() {
         codes = mock(ReferralCodeRepository.class);
         members = mock(MemberJpaRepository.class);
-        coupons = mock(CouponCommandService.class);
-        command = new ReferralCommandService(codes, members, coupons, e -> {}, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        command = new ReferralCommandService(codes, members, e -> {}, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
         ReflectionTestUtils.setField(command, "ttlDays", 7);
         ReflectionTestUtils.setField(command, "configuredBaseUrl", "");
         ReflectionTestUtils.setField(command, "clientBaseUrl", "https://babmuckdang.vercel.app/");
@@ -88,14 +85,15 @@ class ReferralCodeFlowTest {
     }
 
     @Test
-    void redeemNormalizesCaseAndSpacesThenMarksUsedAndIssuesInviteCoupon() {
+    void redeemNormalizesCaseAndSpacesThenMarksUsedAsPending() {
         var c = code("ABCDEFGH23", inviter, NOW.plusDays(1));
         when(codes.findForUpdateByCode("ABCDEFGH23")).thenReturn(Optional.of(c));
         command.redeem(2L, "  abcdefgh23 ");
         assertTrue(c.isUsed());
         assertSame(invitee, c.getUsedBy());
         assertEquals(NOW, c.getUsedAt());
-        verify(coupons).issueRewardCoupon(2L, "INVITE");
+        // 가입만으로는 보상하지 않는다(#354): 첫 식사 인증을 기다린다
+        assertEquals(com.example.timetoeat.domain.referral.entity.ReferralRewardStatus.PENDING, c.getRewardStatus());
     }
 
     @Test
@@ -118,7 +116,7 @@ class ReferralCodeFlowTest {
         when(codes.findForUpdateByCode("USED000000")).thenReturn(Optional.of(c));
         assertEquals(ReferralErrorCode.CODE_ALREADY_USED, error(() -> command.redeem(2L, "USED000000")));
         assertEquals(3L, c.getUsedBy().getId(), "처음 사용자 유지");
-        verifyNoInteractions(coupons);
+        verify(codes, never()).saveAndFlush(any());
     }
 
     @Test
@@ -127,7 +125,7 @@ class ReferralCodeFlowTest {
         when(codes.findForUpdateByCode("SELF000000")).thenReturn(Optional.of(c));
         assertEquals(ReferralErrorCode.SELF_REFERRAL_NOT_ALLOWED, error(() -> command.redeem(1L, "SELF000000")));
         assertFalse(c.isUsed());
-        verifyNoInteractions(coupons);
+        verify(codes, never()).saveAndFlush(any());
     }
 
     @Test
@@ -135,7 +133,7 @@ class ReferralCodeFlowTest {
         when(codes.findForUpdateByCode(any())).thenReturn(Optional.empty());
         assertEquals(ReferralErrorCode.CODE_NOT_FOUND, error(() -> command.redeem(2L, "NOPE")));
         assertEquals(ReferralErrorCode.CODE_NOT_FOUND, error(() -> command.redeem(2L, null)));
-        verifyNoInteractions(coupons);
+        verify(codes, never()).saveAndFlush(any());
     }
 
     @Test

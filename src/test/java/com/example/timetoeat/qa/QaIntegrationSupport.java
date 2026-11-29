@@ -32,6 +32,8 @@ import java.util.UUID;
         "post.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
+        // 추천 보상 주기 점검도 끈다. 시험은 ReferralRewardSweeper.sweep() 을 직접 부른다
+        "app.referral.sweep-enabled=false",
         "logging.level.org.hibernate.SQL=warn",
         // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY

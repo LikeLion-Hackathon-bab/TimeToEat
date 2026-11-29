@@ -1,6 +1,5 @@
 package com.example.timetoeat.domain.referral.service;
 
-import com.example.timetoeat.domain.coupon.service.CouponCommandService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -26,7 +25,6 @@ public class ReferralCommandService {
 
     private final ReferralCodeRepository referralRepo;
     private final MemberJpaRepository memberRepo;
-    private final CouponCommandService couponCommandService;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -109,7 +107,7 @@ public class ReferralCommandService {
         if (entity.getInviter().getId().equals(me.getId()))
             throw new CustomException(ReferralErrorCode.SELF_REFERRAL_NOT_ALLOWED);
 
-        // 회원당 1회: 다른 추천인의 코드를 또 등록해 INVITE 쿠폰을 반복 수령하지 못하게
+        // 회원당 1회: 다른 추천인의 코드를 또 등록해 추천 보상을 반복 수령하지 못하게
         if (referralRepo.existsByUsedBy_Id(me.getId()))
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
 
@@ -121,7 +119,7 @@ public class ReferralCommandService {
         } catch (DataIntegrityViolationException dup) {
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
         }
-        couponCommandService.issueRewardCoupon(me.getId(), "INVITE");
+        // 쿠폰은 여기서 주지 않는다. 가입한 사람이 첫 식사 인증을 하면 ReferralRewardService 가 두 사람에게 준다(#354)
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
                 entity.getId(), entity.getInviter().getId(), me.getId()));
     }
