@@ -38,7 +38,7 @@ public final class NotificationEvents {
     public record SeatOpened(Long postId) {}
 
     /** 승인제 공고에 참가 신청이 들어옴(작성자에게). */
-    public record JoinRequested(Long postId, Long ownerId, Long requesterId, String location) {}
+    public record JoinRequested(Long postId, Long requestId, Long ownerId, Long requesterId, String location) {}
 
     /** 작성자가 신청을 승인(approved=true)하거나 거절함(신청자에게). */
     public record JoinDecided(Long postId, Long requestId, Long requesterId, boolean approved, String location) {}

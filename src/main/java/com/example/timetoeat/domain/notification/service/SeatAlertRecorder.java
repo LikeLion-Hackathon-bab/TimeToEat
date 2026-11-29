@@ -59,7 +59,7 @@ public class SeatAlertRecorder {
         Set<Long> skip = new HashSet<>(joined);
         skip.add(((Number) post.get("member_id")).longValue());
         skip.addAll(jdbc.queryForList(
-                "select member_id from participation_request where post_id=? and status='PENDING'", Long.class, e.postId()));
+                "select member_id from participation_request where post_id=? and status in ('PENDING','REJECTED')", Long.class, e.postId()));
         String place = place((String) post.get("location"));
         long stamp = now.toEpochSecond(ZoneOffset.UTC);
         for (Long subscriber : new LinkedHashSet<>(subscriptions.findMemberIdsByPostId(e.postId()))) {
@@ -78,7 +78,7 @@ public class SeatAlertRecorder {
                 "참가 신청이 왔어요",
                 nameOf(e.requesterId()) + "님이 " + place(e.location()) + "공고에 참가를 신청했어요.",
                 "/matching?tab=announcement&requests=" + e.postId(),
-                "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId());
+                "JOIN_REQUESTED:" + e.requestId());
     }
 
     public void onJoinDecided(JoinDecided e) {

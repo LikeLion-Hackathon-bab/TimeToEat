@@ -323,6 +323,54 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void approvedMemberCanRequestAgainAfterLeavingOrScheduleChange() throws Exception {
+        var a = member("작성"); var b = member("B");
+        var p = approvalPost(a, 3);
+        participate(b, p.getId()).andExpect(status().isOk());
+        decide(a, p.getId(), requestId(p.getId(), b), "approve").andExpect(status().isOk());
+        // 승인 뒤 스스로 나감 → 다시 신청하면 새 대기 신청, 작성자에게 다시 알림
+        leave(b, p.getId()).andExpect(status().isNoContent());
+        participate(b, p.getId()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING"));
+        getPost(b, p.getId()).andExpect(jsonPath("$.data.myRequest").value("PENDING"));
+        assertEquals(2, waitNotifications(a.getId(), "JOIN_REQUESTED", 2), "다시 신청해도 작성자에게 알림");
+        decide(a, p.getId(), requestId(p.getId(), b), "approve").andExpect(status().isOk());
+        assertEquals(2, waitNotifications(b.getId(), "JOIN_APPROVED", 2), "두 번째 승인도 알림");
+        // 승인 뒤 장소 변경으로 참여가 풀림 → 다시 신청할 수 있다
+        mvc.perform(patch("/api/v1/posts/{id}", p.getId()).with(as(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"location\":\"역삼역\",\"version\":0}")).andExpect(status().isOk());
+        assertEquals(0, participationRows(p.getId()));
+        participate(b, p.getId()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING"));
+        assertEquals(3, waitNotifications(a.getId(), "JOIN_REQUESTED", 3));
+    }
+
+    @Test
+    void withdrawnAndReRequestedNotifiesOwnerAgain() throws Exception {
+        var a = member("작성"); var b = member("B");
+        var p = approvalPost(a, 2);
+        participate(b, p.getId()).andExpect(status().isOk());
+        leave(b, p.getId()).andExpect(status().isNoContent());
+        participate(b, p.getId()).andExpect(status().isOk());
+        assertEquals(2, waitNotifications(a.getId(), "JOIN_REQUESTED", 2));
+    }
+
+    @Test
+    void rejectedRequesterCannotSubscribeAndGetsNoSeatAlert() throws Exception {
+        var a = member("작성"); var b = member("B"); var c = member("C");
+        var p = approvalPost(a, 3);
+        subscribe(c, p.getId()).andExpect(status().isOk());
+        participate(c, p.getId()).andExpect(status().isOk());
+        decide(a, p.getId(), requestId(p.getId(), c), "reject").andExpect(status().isOk());
+        subscribe(c, p.getId()).andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("거절된 공고는 알림을 받을 수 없습니다."));
+        // 예전 구독 행이 남아 있어도(신청 때 지워졌지만 억지로 넣어 봄) 빈자리 알림은 가지 않는다
+        jdbc.update("insert into subscription(member_id, post_id) values (?, ?)", c.getId(), p.getId());
+        participate(b, p.getId()).andExpect(status().isOk());
+        decide(a, p.getId(), requestId(p.getId(), b), "approve").andExpect(status().isOk());
+        leave(b, p.getId()).andExpect(status().isNoContent());
+        Thread.sleep(1500);
+        assertEquals(0, notifications(c.getId(), "SEAT_OPENED"));
+    }
+
+    @Test
     void concurrentApprovalsNeverExceedCapacity() throws Exception {
         var pool = Executors.newFixedThreadPool(2);
         try {
@@ -351,7 +399,7 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
     }
 
     @Test
-    void approvalRacesWithLeaveAndCancel() throws Exception {
+    void approvalRacesWithCancel() throws Exception {
         // 승인과 작성자 취소가 동시에 와도 취소된 공고에 참여 행이 남지 않는다
         var pool = Executors.newFixedThreadPool(2);
         try {

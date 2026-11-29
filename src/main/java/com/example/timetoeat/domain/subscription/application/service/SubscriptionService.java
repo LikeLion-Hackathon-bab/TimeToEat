@@ -46,7 +46,10 @@ public class SubscriptionService implements SubscriptionUseCase {
         if (ended) throw new ResponseStatusException(HttpStatus.CONFLICT, "모집이 끝난 공고입니다.");
         boolean joined = participations.findAllByPostId(postId.getId()).stream()
                 .anyMatch(p -> p.getMember().getId().equals(memberId.getId()));
-        boolean requested = joinRequests.findPendingMemberIds(postId.getId()).contains(memberId.getId());
+        var request = joinRequests.findByPostAndMember(postId.getId(), memberId.getId());
+        if (request.isPresent() && request.get().getStatus() == com.example.timetoeat.domain.participation.request.JoinRequestStatus.REJECTED)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "거절된 공고는 알림을 받을 수 없습니다.");
+        boolean requested = request.isPresent() && request.get().getStatus() == com.example.timetoeat.domain.participation.request.JoinRequestStatus.PENDING;
         if (joined || requested) throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 참여한 공고입니다.");
         if (saveSubscription.exists(memberId, postId)) {
             // 두 번 누르는 건 사용자 동작이라 500 이 아니라 409(#243)

@@ -84,15 +84,20 @@ public class ParticipationTransactionManager {
             var status = existing.get().getStatus();
             if (status == com.example.timetoeat.domain.participation.request.JoinRequestStatus.REJECTED)
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "거절된 신청은 다시 보낼 수 없습니다.");
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
+            if (status == com.example.timetoeat.domain.participation.request.JoinRequestStatus.PENDING)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
+            // APPROVED 인데 참여 행이 없다 = 승인 뒤 스스로 나갔거나 시간·장소 변경으로 풀렸다. 새 신청으로 받는다.
+            // 옛 행을 지우고 새 행을 만든다(알림 dedup 키가 신청 id 라 다시 알림이 가게)
+            joinRequests.delete(existing.get());
+            joinRequests.flush();
         }
         var member = members.findById(memberId.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."));
-        joinRequests.save(new com.example.timetoeat.domain.participation.request.JoinRequestEntity(
+        var saved = joinRequests.save(new com.example.timetoeat.domain.participation.request.JoinRequestEntity(
                 postRow, member, java.time.LocalDateTime.now()));
         subscriptions.deleteByPostAndMember(postRow.getId(), memberId.getId());
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.JoinRequested(
-                postRow.getId(), post.getMemberId().getId(), memberId.getId(), post.getLocation()));
+                postRow.getId(), saved.getId(), post.getMemberId().getId(), memberId.getId(), post.getLocation()));
         return com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome.PENDING;
     }
 }
