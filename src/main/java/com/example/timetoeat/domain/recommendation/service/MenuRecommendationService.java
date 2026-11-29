@@ -90,12 +90,18 @@ public class MenuRecommendationService {
                 .map(r -> new MenuRecommendationResponse.Item(
                         r.item().code(), r.item().label(), r.item().score(), reasons(r, taste, ateRecently)))
                 .toList();
-        return new MenuRecommendationResponse(items, ai.excludedCodes(), taste.any() || ateRecently);
+        return new MenuRecommendationResponse(items, ai.excludedCodes(), taste.any() || ateRecently, taste.hasAllergy());
     }
 
-    /** 사실인 것만 이유로 쓴다. 근거가 없으면 빈 목록. 화면이 첫 이유를 목록 오른쪽에 보여 주니 중요한 것부터 둔다. */
+    /**
+     * 사실인 것만 이유로 쓴다. 근거가 없으면 빈 목록. 화면이 첫 이유를 목록 오른쪽에 보여 주니 중요한 것부터 둔다.
+     * 싫어하는 종류·재료는 빼지 않고 뒤로 보내므로, 그래도 올라오면 그 사실을 먼저 알린다.
+     */
     private static List<String> reasons(Ranked r, Taste taste, boolean ateRecently) {
         List<String> out = new ArrayList<>(2);
+        if (r.profile() != null && dislikes(r.profile(), taste)) {
+            out.add("싫어하는 음식이 들었을 수 있어요");
+        }
         if (r.profile() != null) {
             r.profile().c().stream()
                     .filter(taste.likeLabels()::containsKey)
@@ -126,10 +132,12 @@ public class MenuRecommendationService {
         if (p == null) return 0;
         int score = 0;
         if (p.c().stream().anyMatch(taste.likeLabels()::containsKey)) score += 1;
-        if (p.c().stream().anyMatch(taste.dislikes()::contains) || p.a().stream().anyMatch(taste.dislikes()::contains)) {
-            score -= 2;
-        }
+        if (dislikes(p, taste)) score -= 2;
         return score;
+    }
+
+    private static boolean dislikes(MenuProfiles.Profile p, Taste taste) {
+        return p.c().stream().anyMatch(taste.dislikes()::contains) || p.a().stream().anyMatch(taste.dislikes()::contains);
     }
 
     private Taste loadTaste(Long meId) {
@@ -162,6 +170,10 @@ public class MenuRecommendationService {
     }
 
     private record Taste(Map<String, String> likeLabels, Set<String> dislikes, Set<String> allergies, List<String> customAllergies) {
+        boolean hasAllergy() {
+            return !allergies.isEmpty() || !customAllergies.isEmpty();
+        }
+
         boolean any() {
             return !likeLabels.isEmpty() || !dislikes.isEmpty() || !allergies.isEmpty() || !customAllergies.isEmpty();
         }

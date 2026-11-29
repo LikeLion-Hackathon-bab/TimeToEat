@@ -81,6 +81,7 @@ class MenuRecommendationServiceTest {
         assertEquals(List.of("낙지탕", "비빔냉면", "참치죽"), labels(res));
         assertTrue(res.items().stream().allMatch(i -> i.reasons().isEmpty()), "근거가 없으면 이유를 비운다");
         assertFalse(res.personalized());
+        assertFalse(res.allergyFiltered());
     }
 
     @Test
@@ -94,6 +95,7 @@ class MenuRecommendationServiceTest {
 
         assertEquals(List.of("비빔냉면"), labels(res));
         assertTrue(res.personalized());
+        assertTrue(res.allergyFiltered(), "재료는 이름으로 추정한 값이라 화면이 확인 안내를 띄운다");
     }
 
     @Test
@@ -107,6 +109,8 @@ class MenuRecommendationServiceTest {
         assertEquals(List.of("짬뽕", "불고기", "낙지탕"), labels(res));
         assertEquals(List.of("좋아하는 중식 메뉴"), res.items().get(0).reasons());
         assertEquals(List.of(), res.items().get(1).reasons());
+        assertEquals(List.of("싫어하는 음식이 들었을 수 있어요"), res.items().get(2).reasons());
+        assertFalse(res.allergyFiltered());
     }
 
     @Test
