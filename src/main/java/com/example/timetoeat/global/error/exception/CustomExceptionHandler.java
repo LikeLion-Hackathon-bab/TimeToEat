@@ -134,7 +134,7 @@ public class CustomExceptionHandler {
             log.warn("Client error {} : {}", er.getStatusCode().value(), e.getMessage());
             return ResponseEntity.status(er.getStatusCode()).body(ApiResponse.builder()
                     .code("HTTP_" + er.getStatusCode().value())
-                    .message(org.springframework.http.HttpStatus.valueOf(er.getStatusCode().value()).getReasonPhrase())
+                    .message(defaultMessage(er.getStatusCode().value()))
                     .build());
         }
         log.error("Exception : {}", e.getMessage(), e);
