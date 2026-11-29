@@ -53,4 +53,13 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
               and i.status = com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
             """)
     boolean existsPending(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId);
+
+    /** 두 회원 사이에 대기·수락 상태 초대가 있는지(방향 무관). 알레르기 공개 범위(같은 방 상대) 판단에 쓴다. */
+    @Query("""
+            select count(i) > 0 from InvitationEntity i
+            where ((i.inviter.id = :a and i.invitee.id = :b) or (i.inviter.id = :b and i.invitee.id = :a))
+              and i.status in (com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING,
+                               com.example.timetoeat.domain.invitation.domain.InvitationStatus.APPROVED)
+            """)
+    boolean existsActiveBetween(@Param("a") Long a, @Param("b") Long b);
 }
