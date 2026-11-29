@@ -40,8 +40,9 @@ public class ParticipationTransactionManager {
         Participation participation = loadParticipation.getParticipationByPostId(post.getPostId());
 
 
+        // "이미"를 넣지 않는다. Client 는 409 문구에 "이미"가 있으면 이미 참여한 것으로 본다(#249)
         if (!post.canApply(participation)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 마감되었거나 인원이 가득 찬 공고입니다");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "마감되었거나 인원이 가득 찬 공고입니다.");
         }
         if (participation.contains(memberId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
