@@ -9,11 +9,12 @@ spring:
     active: prod
 
   jpa:
-    show-sql: true
+    # show-sql 은 로거를 거치지 않고 표준 출력에 바로 찍어, 아래 org.hibernate.SQL 로그와 같은 쿼리가 두 번 남았다.
+    # SQL 은 로거로만 본다. 로컬에서 보려면 SQL_LOG_LEVEL=debug.
+    show-sql: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
-        format_sql: true
 
   data:
     redis:
@@ -37,7 +38,8 @@ jwt:
 
 logging:
   level:
-    org.hibernate.SQL: debug
+    # 기본은 쿼리를 남기지 않는다. 운영에서 모든 쿼리를 DEBUG 로 남기면 로그 양과 디스크 사용이 크게 는다.
+    org.hibernate.SQL: ${SQL_LOG_LEVEL:info}
 
 
 management:
