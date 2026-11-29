@@ -33,22 +33,32 @@ public class FriendUnlinkService {
         }
         if (unlinkRepo.isUnlinked(meId, otherId)) return;
         if (!friendDirectory.areFriends(meId, otherId)) throw new CustomException(FriendErrorCode.NOT_FRIEND);
+        // 시연 회원끼리는 여러 사람이 같이 쓰는 계정이라 한 사람이 끊으면 모두에게 끊긴 채로 남는다
+        if (friendDirectory.isDemoPairOnly(meId, otherId)) throw new CustomException(FriendErrorCode.DEMO_PAIR);
         unlink(meId, otherId);
     }
 
     /**
-     * 두 회원의 친구 관계를 끊은 상태로 남긴다. 친구인지 확인하지 않는다(차단 등 다른 기능이 부른다).
-     * 이미 끊겼으면 아무것도 하지 않는다. 순서는 상관없다. 부른 쪽 트랜잭션에 참여한다.
+     * 끊은 사람(by)이 상대(other)와의 친구 관계를 끊은 상태로 남긴다. 친구인지 확인하지 않는다(차단 등 다른 기능이 부른다).
+     * 이미 끊겼으면 아무것도 하지 않는다(먼저 끊은 사람이 남음). 부른 쪽 트랜잭션에 참여한다.
      */
-    public void unlink(Long a, Long b) {
-        requirePair(a, b);
-        unlinkRepo.insertIgnore(Math.min(a, b), Math.max(a, b), LocalDateTime.now(clock));
+    public void unlink(Long by, Long other) {
+        requirePair(by, other);
+        unlinkRepo.insertIgnore(Math.min(by, other), Math.max(by, other), by, LocalDateTime.now(clock));
     }
 
-    /** 다시 친구가 됐을 때(추천 코드 등록) 끊은 기록을 지운다. 없으면 아무것도 하지 않는다. */
-    public void relink(Long a, Long b) {
-        requirePair(a, b);
-        unlinkRepo.deletePair(Math.min(a, b), Math.max(a, b));
+    /**
+     * 추천 코드 등록으로 두 사람이 다시 맺어질 때 끊은 기록을 지울지 정한다.
+     * 끊은 사람이 직접 등록했거나, 코드가 끊은 뒤에 만들어졌으면(끊은 뒤 새로 나눈 코드) 지운다.
+     * 끊긴 쪽이 끊기 전에 받아 둔 코드로 혼자 되돌리는 것은 막는다. 이때 코드 등록은 되지만 친구로는 보이지 않는다.
+     */
+    public void relinkOnRedeem(Long inviterId, Long redeemerId, LocalDateTime codeCreatedAt) {
+        requirePair(inviterId, redeemerId);
+        unlinkRepo.findPair(inviterId, redeemerId).ifPresent(u -> {
+            boolean byUnlinker = u.getUnlinkedBy().equals(redeemerId);
+            boolean newCode = codeCreatedAt != null && codeCreatedAt.isAfter(u.getCreatedAt());
+            if (byUnlinker || newCode) unlinkRepo.deletePair(Math.min(inviterId, redeemerId), Math.max(inviterId, redeemerId));
+        });
     }
 
     private static void requirePair(Long a, Long b) {

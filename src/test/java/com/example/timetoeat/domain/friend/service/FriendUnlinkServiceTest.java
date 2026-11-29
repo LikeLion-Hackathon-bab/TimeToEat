@@ -24,14 +24,14 @@ class FriendUnlinkServiceTest {
     void friendIsUnlinkedWithLowHighOrder() {
         when(dir.areFriends(9L, 4L)).thenReturn(true);
         svc.removeFriend(9L, 4L);
-        verify(repo).insertIgnore(eq(4L), eq(9L), any());
+        verify(repo).insertIgnore(eq(4L), eq(9L), eq(9L), any());
     }
 
     @Test
     void alreadyUnlinkedIsSuccessWithoutWrite() {
         when(repo.isUnlinked(1L, 2L)).thenReturn(true);
         assertDoesNotThrow(() -> svc.removeFriend(1L, 2L));
-        verify(repo, never()).insertIgnore(anyLong(), anyLong(), any());
+        verify(repo, never()).insertIgnore(anyLong(), anyLong(), anyLong(), any());
     }
 
     @Test
@@ -39,7 +39,7 @@ class FriendUnlinkServiceTest {
         var e = assertThrows(CustomException.class, () -> svc.removeFriend(1L, 2L));
         assertEquals(404, e.getBaseError().getHttpStatus().value());
         assertEquals("FRIEND_NOT_FOUND", e.getBaseError().getCode());
-        verify(repo, never()).insertIgnore(anyLong(), anyLong(), any());
+        verify(repo, never()).insertIgnore(anyLong(), anyLong(), anyLong(), any());
     }
 
     @Test
@@ -52,13 +52,44 @@ class FriendUnlinkServiceTest {
     }
 
     @Test
-    void unlinkAndRelinkDoNotCheckFriendship() {
+    void demoOnlyPairCannotBeUnlinked() {
+        when(dir.areFriends(1L, 2L)).thenReturn(true);
+        when(dir.isDemoPairOnly(1L, 2L)).thenReturn(true);
+        var e = assertThrows(CustomException.class, () -> svc.removeFriend(1L, 2L));
+        assertEquals("FRIEND_DEMO_PAIR", e.getBaseError().getCode());
+        verify(repo, never()).insertIgnore(anyLong(), anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void unlinkDoesNotCheckFriendshipAndKeepsWhoUnlinked() {
         svc.unlink(7L, 3L);
-        verify(repo).insertIgnore(eq(3L), eq(7L), any());
-        svc.relink(7L, 3L);
-        verify(repo).deletePair(3L, 7L);
+        verify(repo).insertIgnore(eq(3L), eq(7L), eq(7L), any());
         verifyNoInteractions(dir);
         assertThrows(IllegalArgumentException.class, () -> svc.unlink(3L, 3L));
+    }
+
+    private static com.example.timetoeat.domain.friend.entity.FriendUnlink row(long by, java.time.LocalDateTime at) {
+        var u = mock(com.example.timetoeat.domain.friend.entity.FriendUnlink.class);
+        when(u.getUnlinkedBy()).thenReturn(by);
+        when(u.getCreatedAt()).thenReturn(at);
+        return u;
+    }
+
+    @Test
+    void relinkOnlyWhenUnlinkerRedeemsOrCodeIsNewer() {
+        var at = java.time.LocalDateTime.of(2026, 11, 29, 12, 0);
+        // B(2)가 A(1)를 끊음
+        var unlinked = row(2L, at);
+        when(repo.findPair(any(), any())).thenReturn(java.util.Optional.of(unlinked));
+
+        svc.relinkOnRedeem(2L, 1L, at.minusDays(1)); // 끊긴 A가 끊기 전 B 코드 등록
+        verify(repo, never()).deletePair(anyLong(), anyLong());
+
+        svc.relinkOnRedeem(2L, 1L, at.plusMinutes(1)); // 끊은 뒤 B가 새로 만든 코드
+        verify(repo, times(1)).deletePair(1L, 2L);
+
+        svc.relinkOnRedeem(1L, 2L, at.minusDays(1)); // 끊은 B가 직접 A의 옛 코드 등록
+        verify(repo, times(2)).deletePair(1L, 2L);
     }
 
     private static <T> T eq(T v) { return org.mockito.ArgumentMatchers.eq(v); }

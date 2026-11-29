@@ -11,11 +11,15 @@ import java.util.List;
 
 public interface FriendUnlinkRepository extends JpaRepository<FriendUnlink, FriendUnlink.Pair> {
 
-    /** 끊은 행을 남긴다. 이미 있으면(같은 요청 두 번, 동시 요청) 아무것도 바꾸지 않는다. low < high 로 넘긴다. */
+    /** 끊은 행을 남긴다. 이미 있으면(같은 요청 두 번, 동시 요청) 먼저 끊은 사람·시각을 그대로 둔다. low < high 로 넘긴다. */
     @Modifying
-    @Query(value = "insert ignore into friend_unlink (member_low_id, member_high_id, created_at) values (:low, :high, :at)",
+    @Query(value = "insert ignore into friend_unlink (member_low_id, member_high_id, unlinked_by, created_at) values (:low, :high, :by, :at)",
             nativeQuery = true)
-    int insertIgnore(@Param("low") Long low, @Param("high") Long high, @Param("at") LocalDateTime at);
+    int insertIgnore(@Param("low") Long low, @Param("high") Long high, @Param("by") Long by, @Param("at") LocalDateTime at);
+
+    default java.util.Optional<FriendUnlink> findPair(Long a, Long b) {
+        return findById(new FriendUnlink.Pair(a, b));
+    }
 
     /** 다시 친구가 될 때(추천 코드 등록) 그 쌍의 행을 지운다. */
     @Modifying

@@ -24,6 +24,10 @@ public class FriendUnlink {
     @EmbeddedId
     private Pair id;
 
+    /** 먼저 끊은 회원. 끊긴 쪽이 끊기 전 코드로 혼자 다시 맺지 못하게 쓴다. */
+    @Column(name = "unlinked_by", nullable = false)
+    private Long unlinkedBy;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

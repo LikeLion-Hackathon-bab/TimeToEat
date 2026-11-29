@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 public enum FriendErrorCode implements BaseError {
 
     INVALID_TARGET(HttpStatus.BAD_REQUEST, "FRIEND_INVALID_TARGET", "끊을 친구가 올바르지 않아요."),
+    DEMO_PAIR(HttpStatus.BAD_REQUEST, "FRIEND_DEMO_PAIR", "시연 계정끼리는 친구를 끊을 수 없어요."),
     NOT_FRIEND(HttpStatus.NOT_FOUND, "FRIEND_NOT_FOUND", "친구가 아니에요.");
 
     private final HttpStatus httpStatus;
