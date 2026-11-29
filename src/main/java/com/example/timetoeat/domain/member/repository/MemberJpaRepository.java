@@ -4,6 +4,7 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -26,6 +27,15 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     /** 두 회원 행을 작은 id부터 잠근다. 차단·초대·코드 등록이 같은 순서로 잠가 교착 없이 한 줄로 선다. */
     @Query(value = "select id from member where id in (:low, :high) order by id for update", nativeQuery = true)
     List<Long> lockPairInIdOrder(@Param("low") Long low, @Param("high") Long high);
+
+    /** 요청마다 부르는 세션 번호 조회. 회원 행 전체를 읽지 않고 한 칸만 읽는다. */
+    @Query("select m.sessionVersion from MemberEntity m where m.id = :id")
+    Optional<Integer> findSessionVersionById(@Param("id") Long id);
+
+    /** 모든 기기 로그아웃. 지금까지 나간 access 토큰을 모두 낡은 것으로 만든다. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update MemberEntity m set m.sessionVersion = m.sessionVersion + 1 where m.id = :id")
+    int increaseSessionVersion(@Param("id") Long id);
 
     /** 회원 상태만 읽는다(토큰 필터가 요청마다 부름). 회원이 없으면 비어 있다. */
     @Query("select m.status from MemberEntity m where m.id = :id")

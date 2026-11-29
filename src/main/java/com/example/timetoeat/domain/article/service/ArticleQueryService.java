@@ -5,8 +5,10 @@ import com.example.timetoeat.domain.article.dto.response.ArticleSummaryResponse;
 import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.ArticleComment;
+import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleCommentRepository;
+import com.example.timetoeat.domain.article.repository.ArticleFeedHideRepository;
 import com.example.timetoeat.domain.article.repository.ArticleLikeRepository;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
@@ -36,6 +38,7 @@ public class ArticleQueryService {
     private final FriendDirectory friendDirectory;
     private final BlockQueryService blockQuery;
     private final ArticleAccess articleAccess;
+    private final ArticleFeedHideRepository feedHideRepository;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -55,7 +58,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtBetween(authors, threshold, now, sorted);
+        Page<Article> page = articleRepository.findHomeFeed(loginId, authors, threshold, now, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -68,7 +71,10 @@ public class ArticleQueryService {
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
-        Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+        // 내 밥그릇은 모든 글, 친구 밥그릇은 친구 공개 글만(#347)
+        Page<Article> page = loginId.equals(targetMemberId)
+                ? articleRepository.findByAuthor_Id(targetMemberId, sorted)
+                : articleRepository.findByAuthor_IdAndVisibility(targetMemberId, ArticleVisibility.FRIENDS, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -135,7 +141,9 @@ public class ArticleQueryService {
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
-        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
+        boolean hidden = feedHideRepository.existsByMember_IdAndArticle_Id(loginId, articleId);
+
+        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId), hidden);
     }
 
     /** 댓글 + 대댓글. 차단 관계(어느 쪽이든)인 회원의 댓글은 빼고, 그 댓글에 달린 답글도 같이 뺀다. */
