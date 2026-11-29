@@ -51,8 +51,9 @@ public class MemberProfileCommandService {
     }
 
     // 2) 필드 버전: 유효성/trim 가드 한 곳에서 처리
+    // 가입(온보딩)에서 부른다. 버전 확인은 없지만 같은 잠금을 잡아, 버전을 확인하는 저장과 겹쳐도 한쪽씩 처리한다.
     public void updateProfile(Long meId, String userName, String profileImageUrl, String bio) {
-        MemberEntity me = memberJpaRepository.findById(meId)
+        MemberEntity me = memberJpaRepository.findByIdForUpdate(meId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
         updateProfile(me, userName, profileImageUrl, bio);
     }
