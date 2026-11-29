@@ -32,7 +32,9 @@ import java.util.UUID;
         "post.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
-        "logging.level.org.hibernate.SQL=warn"
+        "logging.level.org.hibernate.SQL=warn",
+        // Socket → Spring 결과 저장 시험이 보내는 X-Room-Key. 환경변수에 기대지 않아야 어느 기기·CI 에서도 같게 돈다
+        "ROOM_RESULT_KEY=qa-room-key"
 })
 public abstract class QaIntegrationSupport {
     @Autowired protected MemberJpaRepository members;
