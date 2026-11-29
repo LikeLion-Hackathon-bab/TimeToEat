@@ -41,6 +41,7 @@ public class WithdrawalDataEraser {
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
+            new String[]{"inquiry", "DELETE FROM inquiry WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
             // 남의 글에 누른 좋아요: 수를 먼저 줄이고 행을 지운다
