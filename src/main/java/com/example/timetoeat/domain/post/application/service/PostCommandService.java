@@ -27,6 +27,7 @@ public class PostCommandService implements PostUseCase {
     private final LoadPost loadPost;
     private final PublishPostEvent publishPostEvent;
     private final DeletePost deletePost;
+    private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository postRepository;
 
     @Override
     public void create(MemberId memberId, CreatePostCommand command) {
@@ -40,7 +41,10 @@ public class PostCommandService implements PostUseCase {
                 command.getLocation(),
                 command.getMessage()
         );
-        savePost.save(post);
+        Post saved = savePost.save(post);
+        if (command.isApprovalRequired()) {
+            postRepository.findById(saved.getPostId().getId()).ifPresent(e -> e.requireApproval());
+        }
     }
 
     @Override

@@ -46,7 +46,8 @@ public class PostController {
                 postReq.targetCount(),
                 postReq.meetingAt(),
                 postReq.location(),
-                postReq.message()
+                postReq.message(),
+                postReq.approval()
         );
         command.validateSelf();
 

@@ -57,11 +57,18 @@ public class PostEntity {
     @JoinColumn(name = "member_id", nullable = false)
     private MemberEntity member;
 
+    /**
+     * 승인제 공고(E2E-12). true면 참여가 '신청 → 작성자 승인'이고 신청은 인원에 들어가지 않는다.
+     * 작성할 때만 정하고 바꾸지 않는다. 기존 DB는 db/seat_alert_approval.sql 로 열을 더한다(기존 공고는 false).
+     */
+    @Column(name = "approval_required", nullable = false)
+    private boolean approvalRequired;
+
     /** version 열 전의 생성자(시험 코드가 씀). 새 공고는 version 0. */
     public PostEntity(Long id, int targetCount, Status status, LocalDateTime createdAt, LocalDateTime meetingAt,
                       LocalDateTime expiredAt, String location, String message,
                       com.example.timetoeat.domain.post.domain.CloseReason closeReason, MemberEntity member) {
-        this(id, targetCount, status, createdAt, meetingAt, expiredAt, location, message, closeReason, 0L, member);
+        this(id, targetCount, status, createdAt, meetingAt, expiredAt, location, message, closeReason, 0L, member, false);
     }
 
     public void setStatus(Status status) {
@@ -91,6 +98,11 @@ public class PostEntity {
 
     public void setMessage(String message) {
         this.message = message;
+    }
+
+    /** 승인제로 만든다(작성 직후에만 부른다). */
+    public void requireApproval() {
+        this.approvalRequired = true;
     }
 
     public void setVersion(long version) {
