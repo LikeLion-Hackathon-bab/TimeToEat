@@ -25,13 +25,15 @@ public class ParticipationController {
 
     @PostMapping("/{postId}")
     @Operation(summary = "공지 참여 API")
-    public ApiResponse<Object> participate(
+    public ApiResponse<java.util.Map<String, String>> participate(
             @AuthenticationPrincipal(expression = "memberId") Long memberId,
             @PathVariable Long postId
     )
     {
-        participationUseCase.apply(new MemberId(memberId), new PostId(postId));
-        return ApiResponse.success("참가 신청이 완료되었습니다.");
+        var outcome = participationUseCase.join(new MemberId(memberId), new PostId(postId));
+        // data.status: JOINED(바로 참여) | PENDING(승인제 공고에 신청, 작성자 승인 대기). 옛 Client는 data를 보지 않는다
+        String message = outcome == ParticipationUseCase.JoinOutcome.PENDING ? "참가 신청을 보냈습니다." : "참가 신청이 완료되었습니다.";
+        return ApiResponse.success(java.util.Map.of("status", outcome.name()), message);
     }
 
     /** 참여 취소·대기실 나가기(F46). */

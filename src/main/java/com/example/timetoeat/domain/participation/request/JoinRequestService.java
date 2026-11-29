@@ -1,0 +1,118 @@
+package com.example.timetoeat.domain.participation.request;
+
+import com.example.timetoeat.domain.notification.event.NotificationEvents;
+import com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationEntity;
+import com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository;
+import com.example.timetoeat.domain.post.adap.out.persistence.PostEntity;
+import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
+import com.example.timetoeat.domain.post.application.port.dto.response.PostRes;
+import com.example.timetoeat.domain.post.application.port.in.usecase.GetPostUseCase;
+import com.example.timetoeat.domain.post.application.port.out.LoadPost;
+import com.example.timetoeat.domain.post.application.port.out.PublishPostEvent;
+import com.example.timetoeat.domain.post.application.port.out.SavePost;
+import com.example.timetoeat.domain.post.domain.CloseReason;
+import com.example.timetoeat.domain.post.domain.Status;
+import com.example.timetoeat.domain.post.domain.event.PostCompletedEvent;
+import com.example.timetoeat.domain.post.domain.vo.post.PostId;
+import com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 승인제 공고의 신청 목록·승인·거절(E2E-12). 작성자만 할 수 있다.
+ *
+ * 잠금: 공고 행을 FOR UPDATE로 먼저 잡는다. 바로 참여(ParticipationTransactionManager)·마감·만료·수정·취소·대기실 나가기와
+ * 같은 행에서 차례로 처리되므로 승인과 마지막 자리 참여가 동시에 와도 정원을 넘지 않는다.
+ * 승인으로 인원이 차면 바로 참여와 똑같이 CLOSED(FULL) 후 매칭 완료 이벤트를 낸다.
+ */
+@Service
+@RequiredArgsConstructor
+public class JoinRequestService {
+
+    public record PendingRequest(Long requestId, Long memberId, String name, String profileImageUrl, LocalDateTime requestedAt) {}
+
+    private final PostRepository posts;
+    private final LoadPost loadPost;
+    private final SavePost savePost;
+    private final PublishPostEvent publishPostEvent;
+    private final ParticipationRepository participations;
+    private final JoinRequestRepository requests;
+    private final SubscriptionRepository subscriptions;
+    private final GetPostUseCase getPost;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+
+    @Transactional(readOnly = true)
+    public List<PendingRequest> pending(Long viewer, long postId) {
+        PostEntity post = posts.findById(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
+        requireOwner(post, viewer, "신청을 처리할 권한이 없습니다.");
+        return requests.findByPostAndStatus(postId, JoinRequestStatus.PENDING).stream()
+                .map(r -> new PendingRequest(r.getId(), r.getMember().getId(), r.getMember().getUsername(),
+                        r.getMember().getProfileImageUrl(), r.getCreatedAt()))
+                .toList();
+    }
+
+    @Transactional
+    public PostRes approve(Long viewer, long postId, long requestId) {
+        PostEntity post = lockOwned(viewer, postId, "신청을 처리할 권한이 없습니다.");
+        JoinRequestEntity request = pendingRequest(postId, requestId);
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 만료 시각이 지났으면(스케줄러가 1분 안에 닫는다) 승인하지 않는다
+        if (post.getStatus() != Status.OPEN || !post.getExpiredAt().isAfter(now))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "모집 중인 공고만 승인할 수 있습니다.");
+        int joined = participations.findAllByPostId(postId).size();
+        if (joined >= post.getTargetCount())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "마감되었거나 인원이 가득 찬 공고입니다.");
+
+        Long member = request.getMember().getId();
+        participations.save(new ParticipationEntity(post, request.getMember()));
+        request.decide(JoinRequestStatus.APPROVED, now);
+        subscriptions.deleteByPostAndMember(postId, member);
+        events.publishEvent(new NotificationEvents.JoinDecided(postId, requestId, member, true, post.getLocation()));
+        if (joined + 1 >= post.getTargetCount()) {
+            var closed = savePost.save(loadPost.findById(new PostId(postId)).close(CloseReason.FULL));
+            publishPostEvent.publish(new PostCompletedEvent(closed));
+        }
+        return getPost.getPost(new PostId(postId), viewer);
+    }
+
+    /** 거절. 공고가 끝난 뒤에도 남은 신청을 정리할 수 있게 상태는 따지지 않는다. */
+    @Transactional
+    public PostRes reject(Long viewer, long postId, long requestId) {
+        PostEntity post = lockOwned(viewer, postId, "신청을 처리할 권한이 없습니다.");
+        JoinRequestEntity request = pendingRequest(postId, requestId);
+        request.decide(JoinRequestStatus.REJECTED, LocalDateTime.now(clock));
+        events.publishEvent(new NotificationEvents.JoinDecided(postId, requestId, request.getMember().getId(), false, post.getLocation()));
+        return getPost.getPost(new PostId(postId), viewer);
+    }
+
+    private PostEntity lockOwned(Long viewer, long postId, String forbidden) {
+        PostEntity post = posts.findForUpdate(postId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
+        requireOwner(post, viewer, forbidden);
+        return post;
+    }
+
+    private JoinRequestEntity pendingRequest(long postId, long requestId) {
+        JoinRequestEntity request = requests.findById(requestId)
+                .filter(r -> r.getPost().getId().equals(postId))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "신청을 찾을 수 없습니다."));
+        if (request.getStatus() != JoinRequestStatus.PENDING)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 신청입니다.");
+        return request;
+    }
+
+    private static void requireOwner(PostEntity post, Long viewer, String message) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        if (!post.getMember().getId().equals(viewer)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, message);
+    }
+}

@@ -41,6 +41,8 @@ public class RoomLeaveService {
     private final ConfirmedInvitationRepository invitationResults;
     private final MatchingPostService socket;
     private final Clock clock;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public enum Outcome { LEFT, LEFT_AND_REOPENED, LEFT_AND_DISSOLVED }
 
@@ -55,9 +57,15 @@ public class RoomLeaveService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 확정된 밥약입니다.");
         if (post.getStatus() == Status.CANCELED) // 취소된 공고는 다시 열지 않는다
             throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 공고입니다.");
-        if (participations.deleteByPostAndMember(postId, viewer) == 0)
+        if (participations.deleteByPostAndMember(postId, viewer) == 0) {
+            // 승인제 공고에서 대기 중 신청만 있으면 신청을 거둔다(E2E-12). 인원에 없던 사람이라 자리는 그대로다
+            if (joinRequests.deletePending(postId, viewer) > 0) return Outcome.LEFT;
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "참여 중인 공고가 아닙니다.");
-        if (post.getStatus() == Status.OPEN) return Outcome.LEFT; // 아직 방이 없다
+        }
+        if (post.getStatus() == Status.OPEN) {
+            events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened(postId)); // 빈자리 알림(E2E-12)
+            return Outcome.LEFT; // 아직 방이 없다
+        }
 
         boolean alone = participations.findAllByPostId(postId).isEmpty();
         var outcome = Outcome.LEFT;
@@ -69,6 +77,7 @@ public class RoomLeaveService {
                 post.setCloseReason(null); // 다시 모집 중: 마감 사유를 지운다
                 post.setExpiredAt(until.isBefore(post.getMeetingAt()) ? until : post.getMeetingAt());
                 outcome = Outcome.LEFT_AND_REOPENED;
+                events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened(postId)); // 다시 모집: 빈자리 알림(E2E-12)
             } else {
                 outcome = Outcome.LEFT_AND_DISSOLVED; // 만남 시각이 지났으면 되살리지 않는다(대기실 목록에서도 빠진다)
             }
