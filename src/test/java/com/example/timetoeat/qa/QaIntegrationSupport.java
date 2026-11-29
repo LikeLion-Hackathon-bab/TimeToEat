@@ -32,9 +32,13 @@ import java.util.UUID;
         "post.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
-        "logging.level.org.hibernate.SQL=warn"
+        "logging.level.org.hibernate.SQL=warn",
+        // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
+        "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY
 })
 public abstract class QaIntegrationSupport {
+    /** 시험용 X-Room-Key. 운영 값이 아니다. */
+    protected static final String ROOM_KEY = "qa-room-key";
     @Autowired protected MemberJpaRepository members;
     @Autowired protected PostRepository posts;
     @Autowired protected JdbcTemplate jdbc;
