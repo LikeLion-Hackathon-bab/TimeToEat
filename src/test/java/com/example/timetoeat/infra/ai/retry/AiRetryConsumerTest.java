@@ -3,6 +3,7 @@ package com.example.timetoeat.infra.ai.retry;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.AiImageFiles;
+import com.example.timetoeat.infra.ai.AiRequestRejectedException;
 import com.example.timetoeat.infra.ai.FoodInferenceRunner;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,13 @@ class AiRetryConsumerTest {
     @Test
     void businessErrorIsDropped() throws Exception {
         doThrow(new CustomException(GlobalErrorCode.NOT_FOUND))
+                .when(runner).inferAndSave(anyLong(), anyLong(), anyString(), any());
+        assertDoesNotThrow(() -> consumer.consume(msg("https://cdn.example.invalid/a.jpg")));
+    }
+
+    @Test
+    void requestRejectedByAiIsDropped() throws Exception {
+        doThrow(new AiRequestRejectedException("422"))
                 .when(runner).inferAndSave(anyLong(), anyLong(), anyString(), any());
         assertDoesNotThrow(() -> consumer.consume(msg("https://cdn.example.invalid/a.jpg")));
     }

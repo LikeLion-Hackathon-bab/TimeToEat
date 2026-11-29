@@ -56,4 +56,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken rt where rt.memberId = :memberId")
     void deleteAllByMemberId(@Param("memberId") Long memberId);
+
+    /** 잠그지 않고 찾는다(탈퇴 재인증 확인용). */
+    Optional<RefreshToken> findByToken(String token);
 }

@@ -32,4 +32,8 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update MemberEntity m set m.sessionVersion = m.sessionVersion + 1 where m.id = :id")
     int increaseSessionVersion(@Param("id") Long id);
+
+    /** 회원 상태만 읽는다(토큰 필터가 요청마다 부름). 회원이 없으면 비어 있다. */
+    @Query("select m.status from MemberEntity m where m.id = :id")
+    Optional<com.example.timetoeat.domain.member.entity.MemberStatus> findStatusById(@Param("id") Long id);
 }

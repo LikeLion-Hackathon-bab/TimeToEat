@@ -64,4 +64,25 @@ class KakaoUserTest {
     @Test void missingKakaoIdIsAnAuthenticationErrorNotASharedAddress() {
         assertThrows(OAuth2AuthenticationException.class, () -> user(Map.of("kakao_account", Map.of())).getEmail());
     }
+
+    @Test void kakaoDefaultImageIsNotSaved() {
+        var u = user(Map.of("id", 10L, "kakao_account", Map.of("profile",
+                Map.of("profile_image_url", "https://k.kakaocdn.net/dn/default.jpg", "is_default_image", true))));
+        assertNull(u.getProfileUrl(), "카카오 기본 사진이면 우리 기본 사진을 쓴다");
+    }
+
+    @Test void httpImageBecomesHttps() {
+        var u = user(Map.of("id", 11L, "kakao_account", Map.of("profile",
+                Map.of("profile_image_url", "http://k.kakaocdn.net/dn/abc/img_640x640.jpg", "is_default_image", false))));
+        assertEquals("https://k.kakaocdn.net/dn/abc/img_640x640.jpg", u.getProfileUrl());
+    }
+
+    @Test void kakaoImageHostCheck() {
+        assertTrue(KakaoUser.isKakaoImage("https://k.kakaocdn.net/dn/abc/img.jpg"));
+        assertTrue(KakaoUser.isKakaoImage("http://img1.kakaocdn.net/x.jpg"));
+        assertFalse(KakaoUser.isKakaoImage("https://d1234.cloudfront.net/profile/1.jpg"));
+        assertFalse(KakaoUser.isKakaoImage("https://evilkakaocdn.net/x.jpg"));
+        assertFalse(KakaoUser.isKakaoImage(null));
+        assertFalse(KakaoUser.isKakaoImage("not a url ^"));
+    }
 }

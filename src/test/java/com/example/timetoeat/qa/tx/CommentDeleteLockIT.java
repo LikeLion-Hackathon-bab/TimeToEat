@@ -29,6 +29,7 @@ class CommentDeleteLockIT extends QaIntegrationSupport {
     void deleteParentWhileReplyIsAddedKeepsCount() throws Exception {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 댓글은 글쓴이의 친구만
         int drift = 0;
         for (int round = 0; round < 15; round++) {
             Article a = articles.save(Article.builder().author(owner).imageUrl("https://img.example/c.jpg")
