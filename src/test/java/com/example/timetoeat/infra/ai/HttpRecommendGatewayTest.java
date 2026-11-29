@@ -64,6 +64,7 @@ class HttpRecommendGatewayTest {
     void dropsNotFoodLabelsAndStillFillsTopK() throws Exception {
         JsonNode root = answer(String.join(",",
                 rec("00000000", "식별불가"), rec("00000002", "blank2"), rec("15011019", "test3"), rec("spoon", "숟가락"),
+                rec("01012006", "01012006"),
                 rec("03011010", "팥죽"), rec("04012009", "쑥된장국"), rec("08011008", "해물볶음")), "[]");
 
         MenuRecommendationResponse r = HttpRecommendGateway.parse(root, 3, List.of());

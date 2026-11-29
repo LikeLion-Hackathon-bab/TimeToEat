@@ -30,6 +30,9 @@ public class HttpRecommendGateway implements RecommendGateway {
     private static final Set<String> NOT_FOOD_LABELS = Set.of("식별불가", "숟가락");
     private static final Pattern NOT_FOOD_LABEL = Pattern.compile("^(blank|test)\\s*\\d*$", Pattern.CASE_INSENSITIVE);
 
+    /** 걸러질 수 있는 수(음식 아닌 분류 6 + 이름 없는 메뉴)보다 넉넉한 여유분. */
+    private static final int SPARE = 10;
+
     private final WebClient aiWebClient;
     private final AiProperties props;
 
@@ -51,8 +54,8 @@ public class HttpRecommendGateway implements RecommendGateway {
                 .bodyValue(Map.of(
                         "user_ids", List.of(String.valueOf(memberId)),
                         "exclude_days", excludeDays,
-                        // 음식 아닌 분류를 걸러도 topK 개가 남게 그만큼 더 받는다
-                        "top_k", topK + NOT_FOOD_CODES.size(),
+                        // 음식 아닌 분류와 이름 없는 메뉴를 걸러도 topK 개가 남게 넉넉히 더 받는다
+                        "top_k", topK + SPARE,
                         "exclude_menus", recent.stream().map(c -> Map.of("code", c)).toList()))
                 .retrieve()
                 .bodyToMono(JsonNode.class)
@@ -62,6 +65,7 @@ public class HttpRecommendGateway implements RecommendGateway {
 
     static MenuRecommendationResponse parse(JsonNode root, int topK, List<String> recentCodes) {
         List<MenuRecommendationResponse.Item> items = new ArrayList<>();
+        Set<String> recent = Set.copyOf(recentCodes);
         Set<String> excluded = new LinkedHashSet<>(recentCodes);
         if (root != null) {
             for (JsonNode r : root.path("recommendations")) {
@@ -69,7 +73,7 @@ public class HttpRecommendGateway implements RecommendGateway {
                 String code = r.path("code").asText(null);
                 String label = r.path("label").asText("").trim();
                 if (label.isBlank() || isNotFood(code, label)) continue;
-                if (code != null && recentCodes.contains(code)) continue; // 서버가 빼지 않고 돌려줘도 보여 주지 않는다
+                if (code != null && recent.contains(code)) continue; // 서버가 빼지 않고 돌려줘도 보여 주지 않는다
                 List<String> reasons = new ArrayList<>();
                 r.path("reasons").forEach(x -> reasons.add(x.asText()));
                 JsonNode score = r.has("group_score") ? r.get("group_score") : r.get("score");
@@ -85,6 +89,8 @@ public class HttpRecommendGateway implements RecommendGateway {
     }
 
     private static boolean isNotFood(String code, String label) {
-        return (code != null && NOT_FOOD_CODES.contains(code)) || NOT_FOOD_LABELS.contains(label) || NOT_FOOD_LABEL.matcher(label).matches();
+        // 이름이 코드 그대로인 것은 이름 없는 메뉴다(Socket 과 같은 규칙)
+        return (code != null && (NOT_FOOD_CODES.contains(code) || code.equals(label)))
+                || NOT_FOOD_LABELS.contains(label) || NOT_FOOD_LABEL.matcher(label).matches();
     }
 }
