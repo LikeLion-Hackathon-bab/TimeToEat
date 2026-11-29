@@ -6,6 +6,8 @@ public record InvitationListData(
     InvitationId invitationId,
     String inviterName,
     String inviterProfileImageUrl,
-    String message
+    String message,
+    java.time.LocalDateTime createdAt,
+    java.time.LocalDateTime expiresAt
 ) {
 }
