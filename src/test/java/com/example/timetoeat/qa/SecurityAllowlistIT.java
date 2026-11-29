@@ -29,6 +29,19 @@ class SecurityAllowlistIT extends QaIntegrationSupport {
     }
 
     @Test
+    void legacyPlansApiIsGoneEvenWhenLoggedIn() throws Exception {
+        // 안 쓰는 옛 /plans API(전체 약속 조회·아무 약속 생성)는 지웠다. 로그인해도 404.
+        var user = new com.example.timetoeat.global.auth.model.CustomOauth2User(
+                com.example.timetoeat.global.auth.dto.Oauth2UserInfo.fromJwt(member("plans").getId(), "qa", "qa@qa.test",
+                        com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER));
+        var auth = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+        mvc.perform(get("/api/v1/plans").with(auth)).andExpect(status().isNotFound());
+        mvc.perform(post("/api/v1/plans").with(auth).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void publicAndServerToServerPathsStayOpen() throws Exception {
         // 리프레시: 보안 필터를 통과해 컨트롤러가 답한다. 쿠키가 없으면 INVALID_REFRESH_TOKEN(401, REQUEST_011).
         // 보안 진입점의 401(본문이 JSON 코드 없음)과 코드로 구분한다.
