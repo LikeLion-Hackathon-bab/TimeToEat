@@ -26,6 +26,29 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
 
+    // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
+    @EntityGraph(attributePaths = "author")
+    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+
+    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음
+    @EntityGraph(attributePaths = "author")
+    @Query(value = """
+            select a from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """,
+            countQuery = """
+            select count(a) from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """)
+    Page<Article> findTaggedArticles(@Param("memberId") Long memberId, @Param("from") LocalDate from,
+                                     @Param("to") LocalDate to, Pageable pageable);
+
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
 

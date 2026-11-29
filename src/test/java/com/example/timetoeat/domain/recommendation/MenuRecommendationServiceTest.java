@@ -3,9 +3,11 @@ package com.example.timetoeat.domain.recommendation;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
 import com.example.timetoeat.domain.preference.entity.FoodCode;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
 import com.example.timetoeat.domain.preference.entity.MemberFoodPreference;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse.Item;
@@ -43,8 +45,9 @@ class MenuRecommendationServiceTest {
     private final MealLogRepository mealLogs = mock(MealLogRepository.class);
     private final MemberFoodPreferenceRepository prefs = mock(MemberFoodPreferenceRepository.class);
     private final MemberCustomAllergyRepository customs = mock(MemberCustomAllergyRepository.class);
+    private final MemberCustomFoodRepository customFoods = mock(MemberCustomFoodRepository.class);
     private final MenuRecommendationService service = new MenuRecommendationService(
-            gateway, mealLogs, prefs, customs, new MenuProfiles(new ObjectMapper()), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")));
+            gateway, mealLogs, prefs, customs, customFoods, new MenuProfiles(new ObjectMapper()), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")));
 
     @BeforeEach
     void noDataByDefault() {
@@ -52,6 +55,7 @@ class MenuRecommendationServiceTest {
         when(mealLogs.countEatersSince(anyLong(), any())).thenReturn(List.of());
         when(prefs.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(anyLong(), any())).thenReturn(List.of());
         when(customs.findByMember_IdOrderBySortOrderAscIdAsc(anyLong())).thenReturn(List.of());
+        when(customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(anyLong(), any())).thenReturn(List.of());
     }
 
     private void aiReturns(Item... items) {
@@ -114,6 +118,26 @@ class MenuRecommendationServiceTest {
     }
 
     @Test
+    void customFoodsMoveMenusByNameAndOneLetterIsIgnored() {
+        // 목은 when(...) 밖에서 먼저 만든다(안에서 만들면 UnfinishedStubbingException)
+        List<MemberCustomFood> likes = List.of(food("불고기"));
+        List<MemberCustomFood> dislikes = List.of(food("짬뽕"), food("냉"));
+        when(customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(7L, PreferenceType.LIKE))
+                .thenReturn(likes);
+        when(customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(7L, PreferenceType.DISLIKE))
+                .thenReturn(dislikes);
+        aiReturns(JJAMPPONG, BIBIM_NAENGMYEON, BULGOGI);
+
+        MenuRecommendationResponse res = service.recommendForMe(7L, 5);
+
+        // 불고기 +1 앞으로, 짬뽕 -2 뒤로. 한 글자 "냉"은 비빔냉면을 밀지 않는다
+        assertEquals(List.of("불고기", "비빔냉면", "짬뽕"), labels(res));
+        assertEquals("좋아하는 불고기 메뉴", res.items().get(0).reasons().get(0));
+        assertEquals("싫어하는 음식이 들었을 수 있어요", res.items().get(2).reasons().get(0));
+        assertTrue(res.tasteApplied());
+    }
+
+    @Test
     void popularMenusComeFirstAndSayHowManyAteOnlyFromThree() {
         when(mealLogs.countEatersSince(eq(7L), eq(Instant.parse("2026-11-15T09:00:00Z"))))
                 .thenReturn(List.of(new Object[]{"06012005", 4L}, new Object[]{"02011029", 2L}));
@@ -136,6 +160,27 @@ class MenuRecommendationServiceTest {
         assertEquals(List.of("최근 3일 동안 안 먹은 메뉴"), res.items().get(0).reasons());
         assertTrue(res.personalized());
         assertFalse(res.tasteApplied(), "취향은 등록하지 않았다");
+    }
+
+    @Test
+    void recentMenuKeptForPenalizeIsNotCalledNotEaten() {
+        // 추천 기록(PENALIZE)은 최근 먹은 메뉴를 빼지 않고 excludeDays 0 으로 부른다
+        aiReturns(BULGOGI, JJAMPPONG);
+
+        var res = service.recommend(7L, 5, List.of(), 0, List.of("06012005"));
+
+        verify(gateway).recommendForMember(7L, 0, 80, List.of());
+        assertEquals(List.of("불고기", "짬뽕"), labels(res));
+        assertEquals(List.of(), res.items().get(0).reasons(), "먹은 메뉴에 안 먹었다고 하지 않는다");
+        assertEquals(List.of("최근 3일 동안 안 먹은 메뉴"), res.items().get(1).reasons());
+        assertTrue(res.personalized());
+    }
+
+    @Test
+    void excludedCodesAreDroppedEvenIfServerReturnsThem() {
+        aiReturns(BULGOGI, JJAMPPONG);
+
+        assertEquals(List.of("짬뽕"), labels(service.recommend(7L, 5, List.of("06012005"), 3, List.of())));
     }
 
     @Test
@@ -195,5 +240,11 @@ class MenuRecommendationServiceTest {
         MemberCustomAllergy a = mock(MemberCustomAllergy.class);
         when(a.getLabel()).thenReturn(label);
         return a;
+    }
+
+    private static MemberCustomFood food(String label) {
+        MemberCustomFood f = mock(MemberCustomFood.class);
+        when(f.getLabel()).thenReturn(label);
+        return f;
     }
 }

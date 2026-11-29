@@ -19,6 +19,7 @@ import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -66,6 +67,29 @@ public class ArticleQueryService {
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
         Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+
+        return mapToSummaryPage(loginId, page);
+    }
+
+    /**
+     * 내 식사 목록(#357). tagged=false 면 내가 쓴 글, true 면 내가 태그된 남의 글.
+     * from/to 가 null 이면 기간 제한 없음(meal_date 기준, 양끝 포함). 응답 모양은 getUserFeed 와 같다.
+     */
+    public Page<ArticleSummaryResponse> getMyFeed(Long meId, boolean tagged, LocalDate from, LocalDate to, Pageable pageable) {
+
+        Long loginId = requireLogin(meId);
+
+        var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+
+        Page<Article> page;
+        if (tagged) {
+            page = articleRepository.findTaggedArticles(loginId, from, to, sorted);
+        } else if (from == null) {
+            page = articleRepository.findByAuthor_Id(loginId, sorted);
+        } else {
+            page = articleRepository.findByAuthor_IdAndMealDateBetween(loginId, from, to, sorted);
+        }
 
         return mapToSummaryPage(loginId, page);
     }

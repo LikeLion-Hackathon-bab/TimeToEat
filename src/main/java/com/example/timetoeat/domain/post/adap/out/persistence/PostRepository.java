@@ -10,7 +10,9 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
     @Query("select p from PostEntity p where p.id=:id")
     java.util.Optional<PostEntity> findForUpdate(@org.springframework.data.repository.query.Param("id") long id);
 
+    // 취소된 공고(CANCELED)는 대기실이 없다: 목록·입장(RoomEntryService)에서 뺀다
     @Query("select p from PostEntity p join fetch p.member where p.status <> com.example.timetoeat.domain.post.domain.Status.OPEN " +
+           "and p.status <> com.example.timetoeat.domain.post.domain.Status.CANCELED " +
            "and not exists (select m.postId from ConfirmedMeeting m where m.postId=p.id) " +
            "and (p.member.id=:viewer or exists (select a.id from ParticipationEntity a where a.post=p and a.member.id=:viewer)) " +
            "and exists (select a.id from ParticipationEntity a where a.post=p) order by p.id desc")
