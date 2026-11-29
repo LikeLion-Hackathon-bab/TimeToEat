@@ -14,7 +14,7 @@ public class MealStatusResponse {
     private LocalDateTime lastMealAt;
     private long fastingMinutes;  // FASTING(공복상태)일 때 공복 분
     private long fastingHours;  // FASTING일 때 공복 시간(내림)
-    private long secondsToAutoOff;  // FED(음식 섭취)일 때 자동 OFF까지 남은 초(<= 4h)
+    private long secondsToAutoOff;  // FED(음식 섭취)일 때 자동 OFF까지 남은 초(보통 <= 4h, #307 전 미래 식사 시각이 남은 행은 더 길 수 있음)
 
     @Builder
     private MealStatusResponse(Status status, LocalDateTime lastMealAt,

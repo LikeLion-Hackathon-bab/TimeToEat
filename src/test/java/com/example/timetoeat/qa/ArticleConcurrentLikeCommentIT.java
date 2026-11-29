@@ -32,9 +32,10 @@ class ArticleConcurrentLikeCommentIT extends QaIntegrationSupport {
                 .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
     }
 
-    private List<MemberEntity> users(String prefix) {
+    /** 글쓴이의 친구들. 좋아요와 댓글은 친구만 할 수 있다. */
+    private List<MemberEntity> users(String prefix, MemberEntity author) {
         List<MemberEntity> list = new ArrayList<>();
-        for (int i = 0; i < USERS; i++) list.add(member(prefix + i));
+        for (int i = 0; i < USERS; i++) { list.add(member(prefix + i)); befriend(author, list.get(i)); }
         return list;
     }
 
@@ -57,8 +58,9 @@ class ArticleConcurrentLikeCommentIT extends QaIntegrationSupport {
 
     @RepeatedTest(3)
     void concurrentLikesFromDifferentMembersAllSucceed() throws Exception {
-        var a = article(member("글쓴이"));
-        var who = users("좋아요");
+        var author = member("글쓴이");
+        var a = article(author);
+        var who = users("좋아요", author);
 
         var errors = together(who, m -> service.toggleLike(a.getId(), m.getId()));
 
@@ -75,8 +77,9 @@ class ArticleConcurrentLikeCommentIT extends QaIntegrationSupport {
 
     @RepeatedTest(3)
     void concurrentCommentsFromDifferentMembersAllSucceed() throws Exception {
-        var a = article(member("글쓴이"));
-        var who = users("댓글");
+        var author = member("글쓴이");
+        var a = article(author);
+        var who = users("댓글", author);
 
         var errors = together(who, m -> service.addComment(a.getId(), m.getId(),
                 CreateCommentRequest.builder().content("맛있겠다").build()));
