@@ -15,6 +15,7 @@ import java.util.Map;
  * 탈퇴 회원의 개인정보와 회원에게만 딸린 데이터를 지운다. 탈퇴 트랜잭션 안에서 돈다(전부 지우거나 전부 그대로).
  *
  * 지우는 것: 로그인 기기·소셜 계정 연결·푸시 토큰, 취향·알레르기(건강 정보), 식사 가능 상태, 받은 알림,
+ * 내가 일으켜 다른 회원에게 간 알림(본문에 내 이름이 있음),
  * 쿠폰, 챌린지 보상 기록, 공고 구독, 내 식사 인증 글(달린 댓글·좋아요·태그·식사 기록은 DB가 같이 지움),
  * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드.
  *
@@ -39,6 +40,26 @@ public class WithdrawalDataEraser {
             new String[]{"member_preference_profile", "DELETE FROM member_preference_profile WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
+            // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.
+            // 누가 일으켰는지는 중복 방지 키(dedup_key)나 주소로 찾는다(NotificationTriggerRecorder 의 키 모양과 같다).
+            // 내 글·댓글을 지우기 전에 돈다.
+            new String[]{"notification", "DELETE FROM notification WHERE type IN ('POST_LIKED', 'ANNOUNCEMENT_JOINED') "
+                    + "AND SUBSTRING_INDEX(dedup_key, ':', -1) = CAST(:id AS CHAR)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type IN ('COMMENT_CREATED', 'REPLY_CREATED') "
+                    + "AND dedup_key IN (SELECT CONCAT(t.type, ':', c.id) FROM article_comment c "
+                    + "CROSS JOIN (SELECT 'COMMENT_CREATED' AS type UNION ALL SELECT 'REPLY_CREATED') t WHERE c.author_id = :id)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'POST_TAGGED' "
+                    + "AND url IN (SELECT CONCAT('/post/', a.id) FROM article a WHERE a.author_id = :id)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'REFERRAL_ACTIVITY' "
+                    + "AND dedup_key IN (SELECT CONCAT('REFERRAL_ACTIVITY:', r.id) FROM referral_code r WHERE r.used_by_id = :id)"},
+            // 대기실 입장 알림은 키에 들어온 사람이 없다. 내가 있던 방의 알림 중 내 이름으로 시작하는 것을 지운다.
+            // 이름을 지우기 전(탈퇴 트랜잭션)에만 맞는다. 참여 행도 아직 남아 있다.
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'MEETING_COORDINATING' "
+                    + "AND LEFT(body, CHAR_LENGTH((SELECT m.username FROM member m WHERE m.id = :id)) + 3) "
+                    + "= CONCAT((SELECT m.username FROM member m WHERE m.id = :id), '님이 ') "
+                    + "AND (url IN (SELECT CONCAT('/announcement/waiting/', pa.post_id) FROM participation pa WHERE pa.member_id = :id) "
+                    + "OR url IN (SELECT CONCAT('/announcement/waiting/', p.id) FROM post p WHERE p.member_id = :id) "
+                    + "OR url IN (SELECT CONCAT('/invitation/waiting/', i.id) FROM invitation i WHERE i.inviter_id = :id OR i.invitee_id = :id))"},
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
