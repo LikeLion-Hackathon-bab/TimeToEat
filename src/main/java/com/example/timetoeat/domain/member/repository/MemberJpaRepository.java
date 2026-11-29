@@ -27,6 +27,10 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     @Query(value = "select id from member where id in (:low, :high) order by id for update", nativeQuery = true)
     List<Long> lockPairInIdOrder(@Param("low") Long low, @Param("high") Long high);
 
+    /** 회원 상태만 읽는다(토큰 필터가 요청마다 부름). 회원이 없으면 비어 있다. */
+    @Query("select m.status from MemberEntity m where m.id = :id")
+    Optional<com.example.timetoeat.domain.member.entity.MemberStatus> findStatusById(@Param("id") Long id);
+
     /**
      * 닉네임 검색(#352). pattern 은 '%'·'_'·'!' 앞에 '!'를 붙여 이스케이프한 뒤 앞뒤에 % 를 붙여 넘긴다.
      * 이스케이프 문자를 '\\'로 두면 MySQL 문자열 안에서 따옴표를 먹어 SQL이 깨진다.

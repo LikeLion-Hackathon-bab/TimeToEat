@@ -36,7 +36,9 @@ public class Notification extends BaseTimeEntity {
     @Column(name = "category", nullable = false, length = 16)
     private NotificationCategory category;
 
+    // ENUM 열은 종류를 더할 때마다 전체 목록 ALTER가 필요해 VARCHAR로 둔다(db/notification_type_varchar.sql).
     @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
     @Column(name = "type", nullable = false, length = 32)
     private NotificationType type;
 

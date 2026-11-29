@@ -2,37 +2,25 @@
 package com.example.timetoeat.domain.member.service;
 
 import com.example.timetoeat.domain.member.dto.response.MemberSummaryResponse;
+import com.example.timetoeat.domain.friend.service.FriendDirectory;
+import com.example.timetoeat.domain.plans.meeting.MeetingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.LocalDate;
-import java.util.Objects;
-import java.util.Random;
 
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class MemberSummaryQueryService {
 
-    private final Clock clock;
+    private final FriendDirectory friendDirectory;
+    private final MeetingService meetingService;
 
+    /** 내 친구 수·완료 밥약 수·예정 밥약 수. 친구 목록, 밥약 목록과 같은 출처에서 센다(이전에는 임의 숫자였다). */
     public MemberSummaryResponse getMySummary(Long memberId) {
-        LocalDate today = LocalDate.now(clock); // 하루 기준 고정
-
-        int seed = Objects.hash(
-                memberId,
-                today.getYear(),
-                today.getMonthValue(),
-                today.getDayOfMonth()
-        );
-        Random r = new Random(seed);
-
-        int friends = 33 + r.nextInt(100);      // 33 ~ 132
-        int meetingsDone = 12 + r.nextInt(20);  // 12 ~ 31
-        int meetingsPlanned = 1 + r.nextInt(5); // 1 ~ 5
-
-        return MemberSummaryResponse.of(friends, meetingsDone, meetingsPlanned);
+        int friends = friendDirectory.friendsOf(memberId).size();
+        MeetingService.Counts meetings = meetingService.counts(memberId);
+        return MemberSummaryResponse.of(friends, meetings.done(), meetings.planned());
     }
 }

@@ -32,7 +32,7 @@ class AiOutboundKeyTest {
     @Test void gatewaysRefuseBeforeAnyHttpCallWhenDisabled() {
         var off = new AiProperties("http://food.invalid", "http://reco.invalid", null, "", 1000);
         // WebClient가 null이어도 NPE가 아니라 AiDisabledException: HTTP 호출 전에 막힌다
-        assertThrows(AiProperties.AiDisabledException.class, () -> new HttpRecommendGateway(null, off).recommendForMember(1L, 3, 5));
+        assertThrows(AiProperties.AiDisabledException.class, () -> new HttpRecommendGateway(null, off).recommendForMember(1L, 3, 5, java.util.List.of()));
         assertThrows(AiProperties.AiDisabledException.class,
                 () -> new HttpAiGateway(null, off).inferFoodSync(1L, 1L, "/tmp/x.png", LocalDateTime.now()));
     }
