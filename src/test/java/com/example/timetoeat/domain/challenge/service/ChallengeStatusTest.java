@@ -66,7 +66,9 @@ class ChallengeStatusTest {
     void sixDayStreakIsNotEnoughSevenIs() {
         LocalDate today = LocalDate.of(2026, 11, 28);
         assertFalse(service(today, streak(today, 6)).getMyStatus(1L).isWeekRewardAvailable());
-        assertTrue(service(today, streak(today, 7)).getMyStatus(1L).isWeekRewardAvailable());
+        var seven = service(today, streak(today, 7)).getMyStatus(1L);
+        assertTrue(seven.isWeekRewardAvailable());
+        assertFalse(seven.isWeekRewardClaimed(), "아직 안 받음");
     }
 
     @Test
@@ -128,7 +130,9 @@ class ChallengeStatusTest {
         LocalDate today = LocalDate.of(2026, 11, 28);
         var rewards = mock(ChallengeRewardHistoryRepository.class);
         when(rewards.existsByMember_IdAndTypeAndAchievedAtBetween(1L, RewardType.WEEK, today.minusDays(6), today)).thenReturn(true);
-        assertFalse(service(today, streak(today, 10), rewards).getMyStatus(1L).isWeekRewardAvailable());
+        var r = service(today, streak(today, 10), rewards).getMyStatus(1L);
+        assertFalse(r.isWeekRewardAvailable());
+        assertTrue(r.isWeekRewardClaimed(), "이미 받았다고 알려 줘서 화면이 '쿠폰 보관함 보기'를 띄움");
         verify(rewards, times(1)).existsByMember_IdAndTypeAndAchievedAtBetween(1L, RewardType.WEEK, today.minusDays(6), today);
         verifyNoMoreInteractions(rewards);
     }
@@ -151,7 +155,9 @@ class ChallengeStatusTest {
     void noHistoryQueryWhenStreakIsShort() {
         LocalDate today = LocalDate.of(2026, 11, 28);
         var rewards = mock(ChallengeRewardHistoryRepository.class);
-        assertFalse(service(today, streak(today, 6), rewards).getMyStatus(1L).isWeekRewardAvailable());
+        var r = service(today, streak(today, 6), rewards).getMyStatus(1L);
+        assertFalse(r.isWeekRewardAvailable());
+        assertFalse(r.isWeekRewardClaimed());
         verifyNoInteractions(rewards);
     }
 }
