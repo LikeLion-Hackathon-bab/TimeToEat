@@ -2,6 +2,8 @@ package com.example.timetoeat.domain.article.controller;
 
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
+import com.example.timetoeat.domain.article.dto.request.UpdateArticleRequest;
+import com.example.timetoeat.domain.article.dto.response.ArticleEditResponse;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
 import com.example.timetoeat.domain.article.service.ArticleCommandService;
 import jakarta.validation.Valid;
@@ -27,6 +29,7 @@ public class ArticleCommandController {
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private final ArticleCommandService articleCommandService;
+    private final com.example.timetoeat.domain.article.service.ArticleEditService articleEditService;
 
     // 게시글 업로드
     @PostMapping
@@ -51,6 +54,21 @@ public class ArticleCommandController {
         }
 
         return ResponseEntity.created(uriComponentsBuilder.path("/api/v1/articles/{id}").buildAndExpand(id).toUri()).build();
+    }
+
+    // 게시글 고치기 (작성자만, #423). 고친 뒤 모습을 통째로 보낸다. version 이 다르면 409.
+    @PutMapping("/{articleId}")
+    public ArticleEditResponse editArticle(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody UpdateArticleRequest request,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        try {
+            return articleEditService.edit(articleId, meId, request);
+        } catch (org.springframework.dao.DataIntegrityViolationException firstRowRace) {
+            // 예전 글(후보 행 없음)의 사진을 바꾸다 인식 작업과 첫 행을 동시에 넣었다. 이제 행이 있으니 한 번 더 한다.
+            return articleEditService.edit(articleId, meId, request);
+        }
     }
 
     // 게시글 삭제 (작성자만)

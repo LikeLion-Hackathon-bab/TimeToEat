@@ -41,12 +41,19 @@ public class ArticleDetailResponse {
     // 사진을 올린 방법(CAMERA/ALBUM). 이 값이 저장되기 전 글은 null.
     private UploadMethod method;
 
+    // 글 고치기(PUT /api/v1/articles/{id})에 다시 보낼 값. 다른 기기에서 먼저 고쳤으면 409.
+    private Long version;
+
+    // 마지막으로 고친 시각. 고친 적 없으면 null. 화면이 "수정됨"을 보인다.
+    private LocalDateTime editedAt;
+
     @Builder
     private ArticleDetailResponse(Long articleId, Long authorId, String authorUsername, String imageUrl,
                                   LocalDate mealDate, LocalTime mealTime, RestaurantInfo restaurant,
                                   int likeCount, int commentCount, boolean likedByMe,
                                   LocalDateTime createdAt, LocalDateTime expiresAt,
-                                  List<Long> taggedMemberIds, UploadMethod method) {
+                                  List<Long> taggedMemberIds, UploadMethod method, Long version,
+                                  LocalDateTime editedAt) {
 
         this.articleId = articleId;
         this.authorId = authorId;
@@ -62,6 +69,8 @@ public class ArticleDetailResponse {
         this.expiresAt = expiresAt;
         this.taggedMemberIds = (taggedMemberIds != null) ? taggedMemberIds : List.of();
         this.method = method;
+        this.version = version;
+        this.editedAt = editedAt;
     }
 
     public static ArticleDetailResponse from(Article article, boolean likedByMe) {
@@ -84,6 +93,8 @@ public class ArticleDetailResponse {
                 .expiresAt(article.getExpiresAt())
                 .taggedMemberIds(taggedMemberIds)
                 .method(article.getMethod())
+                .version(article.getVersion())
+                .editedAt(article.getEditedAt())
                 .build();
     }
 

@@ -71,6 +71,12 @@ public class Article extends BaseTimeEntity {
     @Column(nullable = false)
     private int commentCount = 0;
 
+    // 글쓴이가 마지막으로 고친 시각(KST). 고친 적 없으면 NULL. 화면이 "수정됨"을 보일 때 쓴다(db/article_edit.sql).
+    @Column(name = "edited_at")
+    private LocalDateTime editedAt;
+
+    // 고치기 요청의 version 과 비교한다(다른 기기에서 먼저 고쳤으면 409).
+    // 좋아요·댓글 수는 원자 UPDATE 라 이 값을 올리지 않는다.
     @Version
     private Long version;
 
@@ -84,6 +90,26 @@ public class Article extends BaseTimeEntity {
         this.restaurant = restaurant; // 선택값
         this.method = method;         // 선택값(요청에서는 필수)
         this.idempotencyKey = idempotencyKey; // 선택값
+    }
+
+    /** 사진을 바꾼다. 올린 방법(CAMERA/ALBUM)도 새 사진 기준으로 바꾼다. */
+    public void replacePhoto(String imageUrl, UploadMethod method) {
+        this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
+        this.method = method;
+    }
+
+    /** 끼니(식사 시각)를 바꾼다. 날짜(mealDate)는 올린 날 그대로 둔다. */
+    public void changeMealTime(LocalTime mealTime) {
+        this.mealTime = Objects.requireNonNull(mealTime, "mealTime must not be null");
+    }
+
+    /** 식당을 바꾸거나 뺀다(null). */
+    public void changeRestaurant(RestaurantSnapshot restaurant) {
+        this.restaurant = restaurant;
+    }
+
+    public void markEdited(LocalDateTime now) {
+        this.editedAt = now;
     }
 
     // 권한 체크
