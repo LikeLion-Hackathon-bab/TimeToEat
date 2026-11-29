@@ -55,7 +55,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
-    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음
+    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 글쓴이가 나만 보기로 바꾼 글은 뺀다(#347)
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a

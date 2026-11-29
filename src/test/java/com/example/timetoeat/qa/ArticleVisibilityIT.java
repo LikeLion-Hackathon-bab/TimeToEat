@@ -151,6 +151,9 @@ class ArticleVisibilityIT extends QaIntegrationSupport {
         long id = create(author, ",\"taggedMemberIds\":[" + friend.getId() + "]");
         setVisibility(author, id, "PRIVATE", 204);
         mvc.perform(get("/api/v1/articles/" + id).with(as(friend))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/members/me/articles").param("type", "tagged").with(as(friend)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content.length()").value(0)); // 내가 태그된 글 목록에서도 빠짐
         assertEquals(1, jdbc.queryForObject("select count(*) from article_tag where article_id=?", Integer.class, id),
                 "태그 기록은 식사 기록 때문에 남김");
     }
