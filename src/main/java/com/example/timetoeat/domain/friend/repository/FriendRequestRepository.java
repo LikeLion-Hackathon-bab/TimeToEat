@@ -16,6 +16,13 @@ public interface FriendRequestRepository extends JpaRepository<FriendRequest, Lo
 
     Optional<FriendRequest> findByPendingKey(String pendingKey);
 
+    /**
+     * 받은 사람이 me 인 요청의 보낸 사람 id. 엔티티를 영속성 컨텍스트에 올리지 않으려고 값만 읽는다.
+     * 엔티티를 먼저 올려 두면 뒤의 잠금 조회가 같은 인스턴스를 돌려줘, 그사이 커밋된 취소·거절을 못 본다.
+     */
+    @Query("select r.requesterId from FriendRequest r where r.id = :id and r.receiverId = :me")
+    Optional<Long> findRequesterIdForReceiver(@Param("id") Long id, @Param("me") Long receiverId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from FriendRequest r where r.pendingKey = :key")
     Optional<FriendRequest> findByPendingKeyForUpdate(@Param("key") String pendingKey);
@@ -24,9 +31,11 @@ public interface FriendRequestRepository extends JpaRepository<FriendRequest, Lo
     @Query("select r from FriendRequest r where r.id = :id")
     Optional<FriendRequest> findByIdForUpdate(@Param("id") Long id);
 
-    List<FriendRequest> findByReceiverIdAndStatusOrderByIdDesc(Long receiverId, FriendRequestStatus status);
+    List<FriendRequest> findByReceiverIdAndStatusOrderByIdDesc(Long receiverId, FriendRequestStatus status,
+                                                               org.springframework.data.domain.Pageable page);
 
-    List<FriendRequest> findByRequesterIdAndStatusOrderByIdDesc(Long requesterId, FriendRequestStatus status);
+    List<FriendRequest> findByRequesterIdAndStatusOrderByIdDesc(Long requesterId, FriendRequestStatus status,
+                                                                org.springframework.data.domain.Pageable page);
 
     long countByReceiverIdAndStatus(Long receiverId, FriendRequestStatus status);
 

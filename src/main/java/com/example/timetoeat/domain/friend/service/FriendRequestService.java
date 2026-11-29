@@ -14,6 +14,7 @@ import com.example.timetoeat.domain.notification.event.NotificationEvents.Friend
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ public class FriendRequestService {
 
     static final Duration DECLINE_COOLDOWN = Duration.ofHours(24);
     static final int MAX_PENDING_SENT = 30;
+    static final int BOX_LIMIT = 50;
 
     private final FriendRequestRepository requests;
     private final FriendshipRepository friendships;
@@ -83,10 +85,8 @@ public class FriendRequestService {
     /** 받은 사람만 수락한다. 이미 수락한 요청을 다시 수락하면 같은 결과(200). 상대 id를 알아야 잠글 수 있어 먼저 한 번 읽는다. */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public FriendRelationResponse accept(Long me, Long requestId) {
-        FriendRequest peek = requests.findById(requestId)
-                .filter(r -> r.getReceiverId().equals(me))
+        Long other = requests.findRequesterIdForReceiver(requestId, me)
                 .orElseThrow(() -> new CustomException(FriendErrorCode.REQUEST_NOT_FOUND));
-        Long other = peek.getRequesterId();
         members.lockPairInIdOrder(Math.min(me, other), Math.max(me, other));
         FriendRequest r = requests.findByIdForUpdate(requestId).orElseThrow(() -> new CustomException(FriendErrorCode.REQUEST_NOT_FOUND));
 
@@ -150,13 +150,13 @@ public class FriendRequestService {
                 .orElse(new FriendRelationResponse(other, FriendRelation.NONE, null));
     }
 
-    /** 요청함. box = received(기본) | sent. 대기 요청만, 최근 순. */
+    /** 요청함. box = received(기본) | sent. 대기 요청만, 최근 순, 최대 {@value #BOX_LIMIT}건. */
     @Transactional(readOnly = true)
     public List<FriendRequestItemResponse> box(Long me, String box) {
         boolean sent = "sent".equalsIgnoreCase(box);
         List<FriendRequest> rows = sent
-                ? requests.findByRequesterIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING)
-                : requests.findByReceiverIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING);
+                ? requests.findByRequesterIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING, PageRequest.of(0, BOX_LIMIT))
+                : requests.findByReceiverIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING, PageRequest.of(0, BOX_LIMIT));
         if (rows.isEmpty()) return List.of();
         Set<Long> blocked = blockQuery.blockedEitherWay(me);
         Map<Long, MemberEntity> byId = members.findAllById(rows.stream().map(r -> r.otherThan(me)).toList()).stream()
@@ -167,6 +167,8 @@ public class FriendRequestService {
             Long other = r.otherThan(me);
             MemberEntity m = byId.get(other);
             if (m == null || blocked.contains(other)) continue;
+            // 요청이 대기 중인 사이 추천 코드로 친구가 됐으면 요청함에 보이지 않게 한다(관계 조회도 FRIEND)
+            if (mine.contains(other) || directory.areFriends(me, other)) continue;
             out.add(new FriendRequestItemResponse(r.getId(), other, m.getUsername(), m.getProfileImageUrl(),
                     r.getCreatedAt(), mutual(mine, other)));
         }
