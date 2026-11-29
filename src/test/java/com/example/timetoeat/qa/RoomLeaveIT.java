@@ -19,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -45,7 +44,6 @@ class RoomLeaveIT extends QaIntegrationSupport {
     @Autowired InvitationRepository invitations;
     @Autowired ParticipationUseCase apply;
     @Autowired RoomLeaveService rooms;
-    @Value("${ROOM_RESULT_KEY:}") String roomKey;
 
     @BeforeEach void resetSocket() { reset(socket); }
 
@@ -163,7 +161,7 @@ class RoomLeaveIT extends QaIntegrationSupport {
         Future<Integer> leave = pool.submit(() -> { gate.await();
             return mvc.perform(delete("/api/v1/participate/" + p.getId()).with(as(a.getId()))).andReturn().getResponse().getStatus(); });
         Future<Integer> result = pool.submit(() -> { gate.await();
-            return mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", roomKey)
+            return mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", ROOM_KEY)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"초밥집\"}")).andReturn().getResponse().getStatus(); });
         gate.countDown();
         int l = leave.get(30, TimeUnit.SECONDS), r = result.get(30, TimeUnit.SECONDS);
@@ -195,7 +193,7 @@ class RoomLeaveIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/invitations/" + id + "/enter").with(as(from.getId()))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/invitations/accepted").with(as(from.getId())))
                 .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.hasItem(Math.toIntExact(id)))));
-        mvc.perform(post("/api/v1/meetings/invitations/" + id + "/result").header("X-Room-Key", roomKey)
+        mvc.perform(post("/api/v1/meetings/invitations/" + id + "/result").header("X-Room-Key", ROOM_KEY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"meetingAt\":\"2026-12-01T13:00:00+09:00\",\"location\":\"강남역\",\"restaurant\":\"초밥집\"}"))
                 .andExpect(status().isConflict());
