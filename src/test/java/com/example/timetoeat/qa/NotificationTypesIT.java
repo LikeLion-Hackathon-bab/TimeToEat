@@ -171,6 +171,19 @@ class NotificationTypesIT extends QaIntegrationSupport {
         await(author.getId(), "COMMENT_CREATED", 2); // 같은 답글로 COMMENT_CREATED 는 안 늘어남
     }
 
+    // 4-1. 받는 사람이 글을 볼 수 없으면(나만 보기로 바꾼 글, #347) 답글 알림을 보내지 않는다. 알림에 답글 내용이 들어가기 때문.
+    @Test
+    void noReplyNoticeWhenParentAuthorCannotSeeArticle() throws Exception {
+        var author = member("서지후"); var c = member("남하린");
+        befriend(author, c);
+        long id = article(author, List.of());
+        long parent = comment(id, c, null, "친구 댓글");
+        await(author.getId(), "COMMENT_CREATED", 1);
+        jdbc.update("update article set visibility='PRIVATE' where id=?", id);
+        comment(id, author, parent, "나만 보는 답글");
+        none(c.getId(), "REPLY_CREATED");
+    }
+
     // 5. ANNOUNCEMENT_JOINED
     @Test
     void joiningAnnouncementNotifiesOwner() throws Exception {
