@@ -36,12 +36,17 @@ public class WithdrawalDataEraser {
             new String[]{"push_token", "DELETE FROM push_token WHERE member_id = :id"},
             new String[]{"member_food_preference", "DELETE FROM member_food_preference WHERE member_id = :id"},
             new String[]{"member_custom_allergy", "DELETE FROM member_custom_allergy WHERE member_id = :id"},
+            new String[]{"member_custom_food", "DELETE FROM member_custom_food WHERE member_id = :id"},
             new String[]{"member_preference_profile", "DELETE FROM member_preference_profile WHERE member_id = :id"},
+            new String[]{"menu_recommendation_feedback", "DELETE FROM menu_recommendation_feedback WHERE member_id = :id"},
+            new String[]{"menu_recommendation", "DELETE FROM menu_recommendation WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
+            new String[]{"inquiry", "DELETE FROM inquiry WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
+            new String[]{"data_export_request", "DELETE FROM data_export_request WHERE member_id = :id"},
             // 남의 글에 누른 좋아요: 수를 먼저 줄이고 행을 지운다
             new String[]{"article_like", "UPDATE article SET like_count = GREATEST(like_count - 1, 0) "
                     + "WHERE author_id <> :id AND id IN (SELECT article_id FROM article_like WHERE member_id = :id)"},

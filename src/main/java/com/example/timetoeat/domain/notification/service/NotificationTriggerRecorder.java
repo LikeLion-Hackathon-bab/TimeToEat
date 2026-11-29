@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -87,6 +88,32 @@ public class NotificationTriggerRecorder {
                         + e.currentCount() + "/" + e.targetCount() + "명)",
                 "/matching?tab=announcement",
                 "ANNOUNCEMENT_JOINED:" + e.postId() + ":" + e.expiredAt() + ":" + e.joinerId());
+    }
+
+    // 5-1. 참여한 공고의 시간·장소가 바뀜: 참여가 풀렸으니 다시 참여하라고 알린다(E2E-11)
+    public void onAnnouncementUpdated(AnnouncementUpdated e) {
+        String owner = nameOf(e.ownerId());
+        for (Long r : new LinkedHashSet<>(e.released())) {
+            if (Objects.equals(r, e.ownerId())) continue;
+            notifications.notify(r, NotificationType.ANNOUNCEMENT_UPDATED,
+                    "참여한 공고가 바뀌었어요",
+                    owner + "님이 " + place(e.location()) + "공고의 시간이나 장소를 바꿨어요. 바뀐 내용을 보고 다시 참여해 주세요.",
+                    "/matching?tab=announcement",
+                    "ANNOUNCEMENT_UPDATED:" + e.postId() + ":" + e.version() + ":" + r);
+        }
+    }
+
+    // 5-2. 참여한 공고가 취소됨(E2E-11)
+    public void onAnnouncementCanceled(AnnouncementCanceled e) {
+        String owner = nameOf(e.ownerId());
+        for (Long r : new LinkedHashSet<>(e.participants())) {
+            if (Objects.equals(r, e.ownerId())) continue;
+            notifications.notify(r, NotificationType.ANNOUNCEMENT_CANCELED,
+                    "참여한 공고가 취소됐어요",
+                    owner + "님이 " + place(e.location()) + "공고를 취소했어요.",
+                    "/matching?tab=announcement",
+                    "ANNOUNCEMENT_CANCELED:" + e.postId() + ":" + r);
+        }
     }
 
     // 9. 약속 조율 진행: 대기실에 누가 들어오면 같은 방의 다른 사람에게 회차당 한 번
@@ -202,8 +229,7 @@ public class NotificationTriggerRecorder {
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
     public void onChallengeProgress(Long memberId) {
         LocalDate today = LocalDate.now(clock);
-        int streak = 0;
-        for (LocalDate d = today; streak <= 400 && postedOn(memberId, d); d = d.minusDays(1)) streak++;
+        int streak = ChallengeQueryService.streak(ChallengeQueryService.postedDays(articles, memberId, today), today);
         if (streak >= 7 && streak % 7 == 0) {
             notifications.notify(memberId, NotificationType.CHALLENGE_ACHIEVED,
                     "주간 챌린지를 달성했어요",
@@ -268,11 +294,6 @@ public class NotificationTriggerRecorder {
         if (rows.isEmpty()) return List.of();
         var row = rows.get(0);
         return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
-    }
-
-    private boolean postedOn(Long memberId, LocalDate date) {
-        LocalDateTime start = date.atStartOfDay();
-        return articles.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(memberId, start, start.plusDays(1)) > 0;
     }
 
     private static LocalDateTime toLocal(Object v) {

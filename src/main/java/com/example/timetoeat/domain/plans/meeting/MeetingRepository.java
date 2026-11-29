@@ -13,4 +13,11 @@ interface MeetingRepository extends JpaRepository<ConfirmedMeeting, Long> {
            "(p.member.id = :viewer or exists (select a.id from ParticipationEntity a where a.post=p and a.member.id=:viewer)) " +
            "and (:id is null or m.postId=:id) order by p.meetingAt desc, m.postId desc")
     List<ConfirmedMeeting> visible(@Param("viewer") long viewer, @Param("id") Long id);
+
+    /** 내가 공고 주인이거나 참여자인 확정 약속 중 만날 시각이 [from, to) 인 것. */
+    @Query("select count(m) from ConfirmedMeeting m join m.post p where " +
+           "(p.member.id = :viewer or exists (select a.id from ParticipationEntity a where a.post=p and a.member.id=:viewer)) " +
+           "and p.meetingAt >= :from and p.meetingAt < :to")
+    long countVisibleBetween(@Param("viewer") long viewer, @Param("from") java.time.LocalDateTime from,
+                             @Param("to") java.time.LocalDateTime to);
 }

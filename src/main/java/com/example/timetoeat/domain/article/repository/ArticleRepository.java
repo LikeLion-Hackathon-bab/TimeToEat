@@ -9,8 +9,10 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
@@ -23,6 +25,35 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
+
+    // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
+    @EntityGraph(attributePaths = "author")
+    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+
+    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
+    @EntityGraph(attributePaths = "author")
+    @Query(value = """
+            select a from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and not exists (select mb.blockerId from MemberBlock mb
+                  where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
+                     or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """,
+            countQuery = """
+            select count(a) from Article a
+            where a.author.id <> :memberId
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and not exists (select mb.blockerId from MemberBlock mb
+                  where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
+                     or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
+              and (:from is null or a.mealDate >= :from)
+              and (:to is null or a.mealDate <= :to)
+            """)
+    Page<Article> findTaggedArticles(@Param("memberId") Long memberId, @Param("from") LocalDate from,
+                                     @Param("to") LocalDate to, Pageable pageable);
 
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
@@ -45,6 +76,16 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             LocalDateTime startInclusive,
             LocalDateTime endExclusive
     );
+
+    /**
+     * [from, to) 사이에 이 회원이 글을 올린 날짜(서울 날짜). 챌린지 7일·월·연속 일수를 한 번에 계산한다.
+     * 날짜마다 count 를 부르면 연속 일수만큼 쿼리가 늘었다(최대 400번 넘게). (author_id, created_at) 색인만 읽는다.
+     */
+    @Query("select distinct cast(a.createdAt as LocalDate) from Article a "
+            + "where a.author.id = :authorId and a.createdAt >= :from and a.createdAt < :to")
+    List<LocalDate> findPostedDates(@Param("authorId") Long authorId,
+                                    @Param("from") LocalDateTime fromInclusive,
+                                    @Param("to") LocalDateTime toExclusive);
 
     // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
     @Modifying(flushAutomatically = true)

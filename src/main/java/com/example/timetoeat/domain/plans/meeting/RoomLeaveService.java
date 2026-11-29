@@ -53,6 +53,8 @@ public class RoomLeaveService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "작성자는 참여를 취소할 수 없습니다.");
         if (post.getStatus() == Status.COMPLETED || meetings.existsById(postId))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 확정된 밥약입니다.");
+        if (post.getStatus() == Status.CANCELED) // 취소된 공고는 다시 열지 않는다
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 공고입니다.");
         if (participations.deleteByPostAndMember(postId, viewer) == 0)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "참여 중인 공고가 아닙니다.");
         if (post.getStatus() == Status.OPEN) return Outcome.LEFT; // 아직 방이 없다
