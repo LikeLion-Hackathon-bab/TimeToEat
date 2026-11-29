@@ -57,7 +57,16 @@ public class MealSuggestionService {
      * @return 후보나 식사 기록을 바꿨으면 true
      */
     public boolean saveInference(Long articleId, InferenceResultDto result) {
+        return saveInference(articleId, null, result);
+    }
+
+    /**
+     * imageUrl 은 인식한 사진 주소. 그사이 글쓴이가 사진을 바꿨으면(#423) 옛 사진 결과라 아무것도 바꾸지 않는다.
+     * null 이면 비교하지 않는다.
+     */
+    public boolean saveInference(Long articleId, String imageUrl, InferenceResultDto result) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
+        if (isStalePhoto(articleId, imageUrl)) return false;
         if (existing.isPresent() && existing.get().isSettledByAuthor()) {
             existing.get().moveAnalysis(MealAnalysisStatus.SUCCEEDED);
             return false;
@@ -87,7 +96,13 @@ public class MealSuggestionService {
      * 처음 행을 넣다 겹치면 유일 키 위반이 난다. 호출부가 한 번 더 부르면 된다.
      */
     public void markAnalysis(Long articleId, MealAnalysisStatus next) {
+        markAnalysis(articleId, null, next);
+    }
+
+    /** imageUrl 이 지금 글 사진과 다르면(옛 사진 작업) 상태를 바꾸지 않는다. null 이면 비교하지 않는다. */
+    public void markAnalysis(Long articleId, String imageUrl, MealAnalysisStatus next) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
+        if (isStalePhoto(articleId, imageUrl)) return;
         if (existing.isPresent()) {
             existing.get().moveAnalysis(next);
             return;
@@ -138,6 +153,18 @@ public class MealSuggestionService {
         mealLogService.confirmMealLog(article, code, label);
         suggestion.confirm(code);
         return responseOf(suggestion, new MealSuggestionResponse.Current(code, label));
+    }
+
+    /**
+     * 인식한 사진이 지금 글 사진과 다른가. 후보 행을 잠근 뒤에 부른다. 사진 바꾸기(ArticleEditService)도
+     * 후보 행을 먼저 잠그므로, 잠근 뒤 읽는 글 사진은 바꾸기 전이거나 바꾼 뒤 둘 중 하나로 확정돼 있다.
+     * 글이 지워졌으면 false(그 뒤 처리가 알아서 404·무시한다).
+     */
+    private boolean isStalePhoto(Long articleId, String imageUrl) {
+        if (imageUrl == null) return false;
+        return articleRepository.findImageUrlById(articleId)
+                .map(current -> !current.equals(imageUrl))
+                .orElse(false);
     }
 
     /** 예전 글처럼 후보 행이 없으면 만든다. 동시에 둘이 만들면 유일 키 위반이 나고, 컨트롤러가 한 번 더 부른다. */
