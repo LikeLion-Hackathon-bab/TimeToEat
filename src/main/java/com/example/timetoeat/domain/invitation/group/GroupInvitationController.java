@@ -29,7 +29,9 @@ public class GroupInvitationController {
 
     public record SendGroupRequest(@NotNull @Size(min = GroupInvitationService.MIN_INVITEES, max = GroupInvitationService.MAX_INVITEES)
                                    List<Long> inviteeIds,
-                                   @Size(max = 255) String message) {}
+                                   // 1:1 초대(InvitationRequest)와 같은 규칙
+                                   @jakarta.validation.constraints.NotBlank(message = "초대 메시지를 입력해야 합니다.")
+                                   @Size(max = 100, message = "초대 메시지는 100자 이내여야 합니다.") String message) {}
 
     public record SentGroup(long groupId) {}
 
