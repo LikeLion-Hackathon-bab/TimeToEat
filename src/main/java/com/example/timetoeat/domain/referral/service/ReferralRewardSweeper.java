@@ -50,11 +50,14 @@ public class ReferralRewardSweeper {
     @ConditionalOnProperty(name = "app.referral.sweep-enabled", havingValue = "true", matchIfMissing = true)
     static class Schedule {
         private final ReferralRewardSweeper sweeper;
+        private final ReferralIdentityGuard identities;
+        private final java.time.Clock clock;
 
         @Scheduled(initialDelayString = "${app.referral.sweep-initial-ms:60000}",
                 fixedDelayString = "${app.referral.sweep-ms:300000}")
         void run() {
             sweeper.sweep();
+            identities.purgeBefore(java.time.LocalDateTime.now(clock));
         }
     }
 }

@@ -195,4 +195,38 @@ class ReferralRewardIT extends QaIntegrationSupport {
         assertEquals(1, inviteCoupons(n[1]), "가입한 사람은 받음");
         assertEquals(0, inviteCoupons(n[0]), "탈퇴한 초대한 사람은 없음");
     }
+
+    // 같은 카카오 계정으로 탈퇴·재가입해도 초대 코드는 한 번만(#354). 회원 번호는 HMAC 값으로만 남는다
+    @Test
+    void sameKakaoAccountRedeemsOnlyOnceEvenAfterRejoining() {
+        String kakaoId = "K-ref-" + System.nanoTime();
+        var inviter = member("초대재가입");
+        var first = member("처음가입");
+        jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', ?, 0)", first.getId(), kakaoId);
+        referrals.redeem(first.getId(), referrals.create(inviter.getId()).getCode());
+        // 탈퇴하면 social_account 는 지워지고, 같은 카카오로 새 회원이 생긴다
+        jdbc.update("delete from social_account where member_id=?", first.getId());
+        var again = member("다시가입");
+        jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', ?, 0)", again.getId(), kakaoId);
+        String code = referrals.create(inviter.getId()).getCode();
+        var ex = assertThrows(com.example.timetoeat.global.error.exception.CustomException.class,
+                () -> referrals.redeem(again.getId(), code));
+        assertEquals("REFERRAL_REJOINED_ACCOUNT", ex.getBaseError().getCode());
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, again.getId()));
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_identity where identity_hash like ?", Integer.class, "%" + kakaoId + "%"));
+        // 다른 카카오 계정은 된다
+        var other = member("다른카카오");
+        jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', ?, 0)", other.getId(), kakaoId + "x");
+        referrals.redeem(other.getId(), code);
+        assertEquals("PENDING", status(other));
+    }
+
+    @Test
+    void cannotRedeemEachOthersCodes() {
+        var pair = joined("서로");
+        String back = referrals.create(pair[1].getId()).getCode();
+        var ex = assertThrows(com.example.timetoeat.global.error.exception.CustomException.class,
+                () -> referrals.redeem(pair[0].getId(), back));
+        assertEquals("REFERRAL_MUTUAL", ex.getBaseError().getCode());
+    }
 }
