@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.article.entity.ArticleComment;
 import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleCommentRepository;
+import com.example.timetoeat.domain.article.repository.ArticleFeedHideRepository;
 import com.example.timetoeat.domain.article.repository.ArticleLikeRepository;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
@@ -35,6 +36,7 @@ public class ArticleQueryService {
     private final ArticleCommentRepository articleCommentRepository;
     private final FriendDirectory friendDirectory;
     private final ArticleAccess articleAccess;
+    private final ArticleFeedHideRepository feedHideRepository;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -137,7 +139,9 @@ public class ArticleQueryService {
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
-        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
+        boolean hidden = feedHideRepository.existsByMember_IdAndArticle_Id(loginId, articleId);
+
+        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId), hidden);
     }
 
     public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {

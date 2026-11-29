@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 
@@ -42,6 +43,14 @@ public class ArticleComment extends BaseTimeEntity {
     @Column(nullable = false, length = 500)
     private String content;
 
+    /** 마지막으로 고친 시각. 고친 적 없으면 NULL. */
+    @Column(name = "edited_at")
+    private LocalDateTime editedAt;
+
+    /** 답글이 달린 댓글을 지운 시각. 자리만 남기고 내용은 비운다. NULL = 살아 있음. */
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
     @Builder
     private ArticleComment(MemberEntity author, Article article, ArticleComment parentComment, String content) {
         this.author = Objects.requireNonNull(author, "author must not be null");
@@ -53,5 +62,24 @@ public class ArticleComment extends BaseTimeEntity {
     // 본인 댓글인지
     public boolean isWrittenBy(Long memberId) {
         return author != null && author.getId().equals(memberId);
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    /** 내용을 고친다. 같은 내용이면 아무것도 바꾸지 않는다. 바꿨으면 true. */
+    public boolean edit(String newContent, LocalDateTime now) {
+        Objects.requireNonNull(newContent, "content must not be null");
+        if (newContent.equals(this.content)) return false;
+        this.content = newContent;
+        this.editedAt = now;
+        return true;
+    }
+
+    /** 답글이 있어 행을 지울 수 없을 때 자리만 남긴다. 지운 글 내용은 남기지 않는다. */
+    public void markDeleted(LocalDateTime now) {
+        this.content = "";
+        this.deletedAt = now;
     }
 }

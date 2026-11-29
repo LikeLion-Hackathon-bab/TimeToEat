@@ -2,6 +2,8 @@ package com.example.timetoeat.domain.article.service;
 
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
+import com.example.timetoeat.domain.article.dto.request.UpdateCommentRequest;
+import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
 import com.example.timetoeat.domain.article.entity.*;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
@@ -39,6 +41,7 @@ public class ArticleCommandService {
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
     private final ArticleAccess articleAccess;
+    private final ArticleFeedHideRepository feedHideRepository;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
@@ -180,6 +183,20 @@ public class ArticleCommandService {
         articleRepository.updateVisibility(articleId, requesterId, visibility);
     }
 
+    // 내 홈 피드에서 숨기기. 볼 수 있는 남의 글만. 여러 번 보내도 결과가 같고, 글쓴이에게 알리지 않는다.
+    public void hideFromMyFeed(Long articleId, Long memberId) {
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(memberId, article);
+        if (article.isAuthoredBy(memberId)) throw new CustomException(ArticleErrorCode.CANNOT_HIDE_OWN_ARTICLE);
+        feedHideRepository.insertIfAbsent(memberId, articleId, LocalDateTime.now(clock));
+    }
+
+    // 숨기기 취소. 숨긴 적 없거나 이제 볼 수 없는 글이어도 204(내 숨김 행만 지운다).
+    public void unhideFromMyFeed(Long articleId, Long memberId) {
+        feedHideRepository.deleteByMemberAndArticle(memberId, articleId);
+    }
+
     // 게시글 삭제 (작성자만)
     public void deleteArticle(Long articleId, Long requesterId) {
         int deleted = articleRepository.deleteByIdAndAuthorId(articleId, requesterId);
@@ -262,6 +279,10 @@ public class ArticleCommandService {
             if (!replied.getArticle().getId().equals(article.getId())) {
                 throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_IN_ARTICLE);
             }
+            // 지운 댓글 자리에는 답글을 달 수 없다. 같은 묶음의 다른 답글에는 달 수 있다.
+            if (replied.isDeleted()) {
+                throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
+            }
             // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
             parent = replied;
             for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
@@ -278,6 +299,23 @@ public class ArticleCommandService {
         return saved.getId();
     }
 
+    // 댓글 고치기 (댓글 쓴 사람만). 개수·알림은 바뀌지 않는다.
+    public CommentResponse updateComment(Long articleId, Long commentId, Long requesterId, UpdateCommentRequest req) {
+        // 글을 볼 수 없으면(친구를 끊었거나 나만 보기로 바뀐 글) 내 댓글이어도 고칠 수 없다. 글이 없을 때와 같은 404.
+        articleAccess.requireView(requesterId, articleId);
+        // 이 댓글 행만 잠근다. 삭제는 글 행 → 댓글 행 순서로 잠그므로 서로 기다리기만 하고 교착은 없다.
+        ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
+        if (!comment.getArticle().getId().equals(articleId) || comment.isDeleted()) {
+            throw new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND);
+        }
+        if (!comment.isWrittenBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+
+        comment.edit(req.getContent(), LocalDateTime.now(clock));
+        ArticleComment parent = comment.getParentComment();
+        return CommentResponse.from(comment, parent == null ? null : rootOf(parent).getId());
+    }
+
     // 답글 알림을 받을 사람. 그 사람이 이 글을 볼 수 없으면(나만 보기로 바뀐 글, 끊은 친구) 보내지 않는다.
     // 알림에 답글 내용이 들어가므로 볼 수 없는 글의 내용이 알림으로 새지 않게 한다.
     private Long replyNoticeTarget(ArticleComment replied, Article article) {
@@ -289,20 +327,42 @@ public class ArticleCommandService {
     // 댓글 삭제 (글 소유자: 모든 댓글 / 댓글 작성자: 본인 댓글만)
     public void deleteComment(Long commentId, Long requesterId) {
         // 글 id만 먼저 알아내고, 댓글 작성과 같은 순서로 글 행을 잠근 뒤에 댓글·답글을 다시 본다.
-        // 잠금 전에 답글 수를 세면 잠금을 기다리는 사이 달린 답글을 빼먹어 comment_count가 남는다.
+        // 잠금 전에 답글 수를 세면 잠금을 기다리는 사이 달린 답글을 빼먹는다.
         Long articleId = commentRepository.findArticleIdById(commentId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
         articleRepository.findByIdForUpdate(articleId);
-        // 잠금 읽기라 최신 커밋을 본다. 다른 사람이 먼저 지웠으면 404(전에는 delete 0행으로 500).
+        // 잠금 읽기라 최신 커밋을 본다. 다른 사람이 먼저 지웠으면 404.
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
+                .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
 
         boolean isArticleOwner = comment.getArticle().isAuthoredBy(requesterId);
         boolean isCommentAuthor = comment.isWrittenBy(requesterId);
         if (!isArticleOwner && !isCommentAuthor) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
 
-        // 아래에 달린 글은 DB에서 같이 지워진다. 몇 단계로 달렸든 맞도록 지운 뒤 남은 행을 다시 센다.
-        commentRepository.delete(comment);
+        if (commentRepository.countChildrenForUpdate(commentId) > 0) {
+            // 아래에 다른 사람 답글이 있으면 행을 지우지 않고 자리만 남긴다(DB 규칙상 행을 지우면 답글도 같이 지워짐).
+            comment.markDeleted(LocalDateTime.now(clock));
+            commentRepository.flush();
+        } else {
+            ArticleComment parent = comment.getParentComment();
+            commentRepository.delete(comment);
+            commentRepository.flush();
+            // 자리만 남은 위 댓글에 답글이 더 없으면 그 자리도 지운다.
+            for (int hop = 0; parent != null && hop < 100; hop++) {
+                ArticleComment p = commentRepository.findByIdForUpdate(parent.getId()).orElse(null);
+                if (p == null || !p.isDeleted() || commentRepository.countChildrenForUpdate(p.getId()) > 0) break;
+                parent = p.getParentComment();
+                commentRepository.delete(p);
+                commentRepository.flush();
+            }
+        }
         articleRepository.syncCommentCount(articleId);
+    }
+
+    private static ArticleComment rootOf(ArticleComment c) {
+        ArticleComment root = c;
+        for (int hop = 0; root.getParentComment() != null && hop < 100; hop++) root = root.getParentComment();
+        return root;
     }
 }
