@@ -62,8 +62,15 @@ public class ArticleCommandService {
             }
         }
         // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
-        if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
+        java.net.URI imageUri = imageUrlPolicy.parseAllowed(req.getImageUrl());
+        if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
+        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        Long uploaderId = uploaderIdOf(imageUri);
+        if (uploaderId != null && !uploaderId.equals(authorId)) {
+            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
@@ -97,7 +104,12 @@ public class ArticleCommandService {
 
         Long id = article.getId();
 
+        // 식사 시각은 지금을 넘지 않는다. 저녁 6시에 "야식"(20:00)을 골라 올리면 마지막 식사 시각이 미래가 되어
+        // 식사 상태가 4시간보다 오래 유지됐다(#300). 글에 저장하는 끼니 시간(mealTime)은 고른 그대로 둔다.
         LocalDateTime mealAtKst = LocalDateTime.of(resolvedDate, resolvedTime);
+        if (mealAtKst.isAfter(nowKst)) {
+            mealAtKst = nowKst;
+        }
 
         // 커밋 이후 처리할 이벤트 발행
         applicationEventPublisher.publishEvent(
@@ -113,6 +125,17 @@ public class ArticleCommandService {
     @Transactional(readOnly = true)
     public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
         return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+    }
+
+    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("^/articles/(\\d{1,18})/");
+
+    /** 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. */
+    static Long uploaderIdOf(java.net.URI imageUri) {
+        // 경로를 정규화해 /articles/2/../1/a.jpg 같은 주소도 실제로 가리키는 경로로 본다
+        String path = imageUri.normalize().getPath();
+        if (path == null) return null;
+        var m = UPLOAD_PATH.matcher(path);
+        return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
     // 게시글 삭제 (작성자만)
