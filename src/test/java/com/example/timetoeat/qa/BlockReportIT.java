@@ -122,6 +122,11 @@ class BlockReportIT extends QaIntegrationSupport {
         mvc.perform(delete("/api/v1/blocks/" + b.getId()).with(as(a))).andExpect(status().isNoContent());
         assertEquals(0, jdbc.queryForObject("select count(*) from member_block where blocker_id=?", Integer.class, a.getId()));
         mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+        // 해제해도 친구는 저절로 돌아오지 않는다(TC-D015). c와의 친구 관계는 그대로
+        assertFalse(friends.friendIdsOf(a.getId()).contains(b.getId()));
+        assertFalse(friends.friendIdsOf(b.getId()).contains(a.getId()));
+        assertFalse(friends.areFriends(a.getId(), b.getId()));
+        assertTrue(friends.friendIdsOf(a.getId()).contains(c.getId()));
     }
 
     @Test
