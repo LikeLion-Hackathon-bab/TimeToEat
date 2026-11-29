@@ -84,6 +84,10 @@ public class InvitationCommandService implements InvitationUseCase {
     @Override
     public String acceptInvitation(MemberId memberId, InvitationId invitationId) {
         Invitation invitation = pendingForRecipient(memberId, invitationId);
+        // 초대를 받은 뒤 친구를 끊었으면 수락할 수 없다(거절은 된다). 초대는 친구에게만 보내므로 지금 친구인지 다시 본다.
+        if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())) {
+            throw new CustomException(InvitationErrorCode.NO_LONGER_FRIEND);
+        }
 
         Invitation acceptedInvitation = invitation.accept();
         Invitation savedInvitation = saveInvitation.save(acceptedInvitation);

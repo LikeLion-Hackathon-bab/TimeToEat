@@ -45,4 +45,15 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
               and n.read = false
             """)
     int markAllAlarmsRead(@Param("receiverId") Long receiverId, @Param("now") LocalDateTime now);
+
+    /** 화면이 받은 목록의 가장 큰 id 까지만 읽음. 화면을 연 뒤 생긴 알림은 안 읽음으로 남긴다. */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            update Notification n set n.read = true, n.readAt = :now
+            where n.receiverId = :receiverId
+              and n.category = com.example.timetoeat.domain.notification.entity.NotificationCategory.ALARM
+              and n.read = false
+              and n.id <= :upToId
+            """)
+    int markAlarmsReadUpTo(@Param("receiverId") Long receiverId, @Param("upToId") Long upToId, @Param("now") LocalDateTime now);
 }

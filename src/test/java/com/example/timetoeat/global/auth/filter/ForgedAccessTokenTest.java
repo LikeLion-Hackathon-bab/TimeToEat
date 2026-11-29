@@ -32,7 +32,35 @@ class ForgedAccessTokenTest {
             "another-secret-another-secret-another-secret-0123456789".getBytes(StandardCharsets.UTF_8));
 
     private final JwtProvider jwtProvider = new JwtProvider(SECRET);
-    private final JwtVerificationFilter verificationFilter = new JwtVerificationFilter(null, jwtProvider);
+    // 회원 1 은 활성, 2 는 탈퇴, 3 은 정지
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository memberRepo = memberRepo();
+    private final JwtVerificationFilter verificationFilter = new JwtVerificationFilter(null, jwtProvider,
+            new com.example.timetoeat.domain.member.service.MemberStatusGuard(memberRepo, 0, System::currentTimeMillis));
+
+    private static com.example.timetoeat.domain.member.repository.MemberJpaRepository memberRepo() {
+        var repo = org.mockito.Mockito.mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class);
+        org.mockito.Mockito.when(repo.findStatusById(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.util.Optional.of(com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE));
+        org.mockito.Mockito.when(repo.findStatusById(2L))
+                .thenReturn(java.util.Optional.of(com.example.timetoeat.domain.member.entity.MemberStatus.WITHDRAWN));
+        org.mockito.Mockito.when(repo.findStatusById(3L))
+                .thenReturn(java.util.Optional.of(com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED));
+        return repo;
+    }
+
+    @Test
+    void 탈퇴한_회원의_살아_있는_토큰은_401_탈퇴_코드() throws Exception {
+        assertRejected(access(KEY, "2"), "MEMBER_WITHDRAWN");
+    }
+
+    @Test
+    void 정지된_회원의_토큰은_403_정지_코드() throws Exception {
+        AtomicBoolean reached = new AtomicBoolean(false);
+        MockHttpServletResponse response = call(access(KEY, "3"), reached);
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getContentAsString()).contains("MEMBER_SUSPENDED");
+        assertThat(reached).isFalse();
+    }
     private final JwtExceptionFilter exceptionFilter = new JwtExceptionFilter();
 
     @AfterEach

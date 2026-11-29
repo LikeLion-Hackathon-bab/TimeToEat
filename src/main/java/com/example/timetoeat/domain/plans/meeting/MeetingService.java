@@ -13,7 +13,7 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 
 @Service
 @RequiredArgsConstructor
-class MeetingService {
+public class MeetingService {
     private final MeetingRepository meetings;
     private final ParticipationRepository participants;
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository posts;
@@ -88,6 +88,18 @@ class MeetingService {
                 .thenComparing(e -> e.getValue().type())
                 .thenComparing(e -> e.getValue().id(), Comparator.reverseOrder()));
         return merged.stream().map(Map.Entry::getValue).toList();
+    }
+
+    /** 내 밥약 수: 완료·예정. 목록({@link #all})과 같은 기준으로 센다. */
+    public record Counts(int done, int planned) {}
+
+    @Transactional(readOnly=true)
+    public Counts counts(Long viewer) {
+        int done = 0, planned = 0;
+        for (View v : all(viewer)) {
+            if (v.isCompleted()) done++; else planned++;
+        }
+        return new Counts(done, planned);
     }
 
     @Transactional(readOnly=true)
