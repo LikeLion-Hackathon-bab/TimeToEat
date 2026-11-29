@@ -21,7 +21,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** 직접 입력한 좋아하는/싫어하는 음식(customLikedLabels, customDislikedLabels)이 저장되고 프로필 상세에서 돌아온다. */
+/** 직접 입력한 좋아하는/싫어하는 음식(customLikedFoods, customDislikedFoods)이 저장되고 프로필 상세에서 돌아온다. */
 @AutoConfigureMockMvc
 class CustomFoodOnboardingIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
@@ -35,8 +35,8 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
     private ResultActions onboard(long me, String likedJson, String dislikedJson) throws Exception {
         return mvc.perform(post("/api/v1/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"userName\":\"음식\",\"likedCodes\":[\"90010001\"]"
-                        + (likedJson == null ? "" : ",\"customLikedLabels\":" + likedJson)
-                        + (dislikedJson == null ? "" : ",\"customDislikedLabels\":" + dislikedJson) + "}"));
+                        + (likedJson == null ? "" : ",\"customLikedFoods\":" + likedJson)
+                        + (dislikedJson == null ? "" : ",\"customDislikedFoods\":" + dislikedJson) + "}"));
     }
 
     private ResultActions detail(long me) throws Exception {
@@ -47,29 +47,29 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
     void customFoodsRoundTripTrimmedAndDeduplicated() throws Exception {
         long me = member("직접음식").getId();
         detail(me).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.customLikedLabels", empty()))
-                .andExpect(jsonPath("$.data.customDislikedLabels", empty()));
+                .andExpect(jsonPath("$.data.customLikedFoods", empty()))
+                .andExpect(jsonPath("$.data.customDislikedFoods", empty()));
 
         onboard(me, "[\" 마라탕 \",\"떡볶이\",\"마라탕\",\"  \",\"쌀국수\"]", "[\"고수\"]").andExpect(status().isNoContent());
         detail(me).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.customLikedLabels", contains("마라탕", "떡볶이", "쌀국수")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")))
+                .andExpect(jsonPath("$.data.customLikedFoods", contains("마라탕", "떡볶이", "쌀국수")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")))
                 .andExpect(jsonPath("$.data.likes[0].code").value("90010001"));
 
         // 필드가 없으면(예전 앱) 저장된 값을 그대로 둔다
         onboard(me, null, null).andExpect(status().isNoContent());
-        detail(me).andExpect(jsonPath("$.data.customLikedLabels", contains("마라탕", "떡볶이", "쌀국수")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")));
+        detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("마라탕", "떡볶이", "쌀국수")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
 
         // 한 칸만 보내면 그 칸만 바뀐다. 빈 목록은 비운다.
         mvc.perform(post("/api/v1/preferences/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"customLikedLabels\":[\"피자\"]}"))
+                        .content("{\"customLikedFoods\":[\"피자\"]}"))
                 .andExpect(status().isNoContent());
-        detail(me).andExpect(jsonPath("$.data.customLikedLabels", contains("피자")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")));
+        detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
         onboard(me, null, "[]").andExpect(status().isNoContent());
-        detail(me).andExpect(jsonPath("$.data.customLikedLabels", contains("피자")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", empty()));
+        detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", empty()));
     }
 
     @Test
@@ -87,8 +87,8 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CUSTOM_FOOD_TOO_LONG"));
         // 실패한 요청은 저장된 값을 바꾸지 않는다
-        detail(me).andExpect(jsonPath("$.data.customLikedLabels", contains("가".repeat(20))))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10")));
+        detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("가".repeat(20))))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10")));
     }
 
     @Test
@@ -103,8 +103,8 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
         onboard(me, null, "[\"피자\"]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("DUPLICATED_BETWEEN_LIKE_AND_DISLIKE"));
-        detail(me).andExpect(jsonPath("$.data.customLikedLabels", contains("피자")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")));
+        detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
     }
 
     /** Hibernate가 만든 열과 db/member_custom_food.sql 이 같은 모양이다(운영은 ddl-auto=validate). */

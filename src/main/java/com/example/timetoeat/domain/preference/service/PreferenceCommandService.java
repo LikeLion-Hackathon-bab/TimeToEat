@@ -54,8 +54,8 @@ public class PreferenceCommandService {
             throw new CustomException(PreferenceErrorCode.CUSTOM_ALLERGY_TOO_LONG);
         }
         // 직접 입력 음식: null이면 그 칸은 저장된 값을 그대로 둔다(예전 앱 호환). 목록이 오면 교체한다.
-        List<String> customLikes = req.getCustomLikedLabels() == null ? null : dedup(req.getCustomLikedLabels());
-        List<String> customDislikes = req.getCustomDislikedLabels() == null ? null : dedup(req.getCustomDislikedLabels());
+        List<String> customLikes = req.getCustomLikedFoods() == null ? null : dedup(req.getCustomLikedFoods());
+        List<String> customDislikes = req.getCustomDislikedFoods() == null ? null : dedup(req.getCustomDislikedFoods());
         checkCustomFoods(customLikes);
         checkCustomFoods(customDislikes);
         if (customLikes != null && customDislikes != null) {

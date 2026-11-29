@@ -44,7 +44,7 @@ class AllergyPrivacyIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/onboarding").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userName\":\"" + name + "\",\"likedCodes\":[\"90010001\"],"
                                 + "\"allergyCodes\":[\"90020005\"],\"customAllergyLabels\":[\"땅콩\"],"
-                                + "\"customLikedLabels\":[\"마라탕\"],\"customDislikedLabels\":[\"고수\"]}"))
+                                + "\"customLikedFoods\":[\"마라탕\"],\"customDislikedFoods\":[\"고수\"]}"))
                 .andExpect(status().isNoContent());
         return m;
     }
@@ -58,8 +58,8 @@ class AllergyPrivacyIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.allergiesHidden").value(false))
                 .andExpect(jsonPath("$.data.allergies[0].code").value("90020005"))
                 .andExpect(jsonPath("$.data.customAllergyLabels", contains("땅콩")))
-                .andExpect(jsonPath("$.data.customLikedLabels", contains("마라탕")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")));
+                .andExpect(jsonPath("$.data.customLikedFoods", contains("마라탕")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
     }
 
     private void expectHidden(long viewer, long target) throws Exception {
@@ -68,8 +68,8 @@ class AllergyPrivacyIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.allergies", empty()))
                 .andExpect(jsonPath("$.data.customAllergyLabels", empty()))
                 .andExpect(jsonPath("$.data.likes[0].code").value("90010001"))
-                .andExpect(jsonPath("$.data.customLikedLabels", contains("마라탕")))
-                .andExpect(jsonPath("$.data.customDislikedLabels", contains("고수")));
+                .andExpect(jsonPath("$.data.customLikedFoods", contains("마라탕")))
+                .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
     }
 
     private void invitation(MemberEntity from, MemberEntity to, String status) {

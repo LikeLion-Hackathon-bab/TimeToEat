@@ -28,7 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
-/** 직접 입력 음식(customLikedLabels·customDislikedLabels) 저장 규칙. */
+/** 직접 입력 음식(customLikedFoods·customDislikedFoods) 저장 규칙. */
 class PreferenceCommandServiceCustomFoodTest {
     private static final long ME = 7L;
 
@@ -55,8 +55,8 @@ class PreferenceCommandServiceCustomFoodTest {
 
     private OnboardingPreferenceRequest req(List<String> customLikes, List<String> customDislikes) {
         return OnboardingPreferenceRequest.builder()
-                .customLikedLabels(customLikes)
-                .customDislikedLabels(customDislikes)
+                .customLikedFoods(customLikes)
+                .customDislikedFoods(customDislikes)
                 .build();
     }
 

@@ -51,8 +51,8 @@ public class OnboardingFacadeService {
                         List.copyOf(allergy),
                         request.getCustomAllergyLabels(),
                         // 직접 입력 음식은 null을 그대로 넘긴다(필드가 없으면 저장된 값 유지)
-                        request.getCustomLikedLabels(),
-                        request.getCustomDislikedLabels()
+                        request.getCustomLikedFoods(),
+                        request.getCustomDislikedFoods()
                 )
         );
     }

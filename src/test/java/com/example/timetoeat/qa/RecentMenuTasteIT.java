@@ -28,8 +28,8 @@ class RecentMenuTasteIT extends QaIntegrationSupport {
                 .dislikedCodes(List.of("90010003"))
                 .allergyCodes(List.of("90020005"))
                 .customAllergyLabels(List.of("새우"))
-                .customLikedLabels(List.of("마라탕", "떡볶이"))
-                .customDislikedLabels(List.of("고수"))
+                .customLikedFoods(List.of("마라탕", "떡볶이"))
+                .customDislikedFoods(List.of("고수"))
                 .build();
         preferences.saveOnboarding(me.getId(), req);
 
