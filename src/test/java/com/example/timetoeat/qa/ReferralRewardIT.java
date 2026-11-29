@@ -196,9 +196,9 @@ class ReferralRewardIT extends QaIntegrationSupport {
         assertEquals(0, inviteCoupons(n[0]), "탈퇴한 초대한 사람은 없음");
     }
 
-    // 같은 카카오 계정으로 탈퇴·재가입해도 초대 코드는 한 번만(#354). 회원 번호는 HMAC 값으로만 남는다
+    // 같은 카카오 계정으로 탈퇴·재가입하면 친구는 맺어도 보상은 한 번만(#354). 회원 번호는 HMAC 값으로만 남는다
     @Test
-    void sameKakaoAccountRedeemsOnlyOnceEvenAfterRejoining() {
+    void sameKakaoAccountIsRewardedOnlyOnceEvenAfterRejoining() {
         String kakaoId = "K-ref-" + System.nanoTime();
         var inviter = member("초대재가입");
         var first = member("처음가입");
@@ -208,12 +208,17 @@ class ReferralRewardIT extends QaIntegrationSupport {
         jdbc.update("delete from social_account where member_id=?", first.getId());
         var again = member("다시가입");
         jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', ?, 0)", again.getId(), kakaoId);
-        String code = referrals.create(inviter.getId()).getCode();
-        var ex = assertThrows(com.example.timetoeat.global.error.exception.CustomException.class,
-                () -> referrals.redeem(again.getId(), code));
-        assertEquals("REFERRAL_REJOINED_ACCOUNT", ex.getBaseError().getCode());
-        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, again.getId()));
-        assertEquals(0, jdbc.queryForObject("select count(*) from referral_identity where identity_hash like ?", Integer.class, "%" + kakaoId + "%"));
+        var code = referrals.create(inviter.getId()).getCode();
+        // 친구는 맺지만 보상 대상이 아니다. 첫 인증을 해도 쿠폰이 없다
+        referrals.redeem(again.getId(), code);
+        assertEquals("INELIGIBLE", status(again));
+        post(again);
+        assertEquals("INELIGIBLE", status(again));
+        assertEquals(0, inviteCoupons(again));
+        assertTrue(jdbc.queryForObject("select count(*) from referral_identity", Integer.class) > 0);
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_identity where identity_hash like ?", Integer.class, "%" + kakaoId + "%"),
+                "카카오 번호를 그대로 남기지 않는다");
+        code = referrals.create(inviter.getId()).getCode();
         // 다른 카카오 계정은 된다
         var other = member("다른카카오");
         jdbc.update("insert into social_account (member_id, registration_id, provider_id, role) values (?, 'kakao', ?, 0)", other.getId(), kakaoId + "x");
@@ -222,11 +227,10 @@ class ReferralRewardIT extends QaIntegrationSupport {
     }
 
     @Test
-    void cannotRedeemEachOthersCodes() {
+    void redeemingEachOthersCodesIsNotRewardedTheSecondTime() {
         var pair = joined("서로");
-        String back = referrals.create(pair[1].getId()).getCode();
-        var ex = assertThrows(com.example.timetoeat.global.error.exception.CustomException.class,
-                () -> referrals.redeem(pair[0].getId(), back));
-        assertEquals("REFERRAL_MUTUAL", ex.getBaseError().getCode());
+        referrals.redeem(pair[0].getId(), referrals.create(pair[1].getId()).getCode());
+        assertEquals("PENDING", status(pair[1]));
+        assertEquals("INELIGIBLE", status(pair[0]));
     }
 }

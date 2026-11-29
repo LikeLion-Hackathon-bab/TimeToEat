@@ -31,7 +31,11 @@ public final class NotificationEvents {
     public record MeetingConfirmed(RoomKind kind, Long roomId) {}
 
     /** 추천 코드 수령. */
-    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}
+    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId, boolean rewardEligible) {
+        public ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {
+            this(referralCodeId, inviterId, redeemerId, true);
+        }
+    }
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}

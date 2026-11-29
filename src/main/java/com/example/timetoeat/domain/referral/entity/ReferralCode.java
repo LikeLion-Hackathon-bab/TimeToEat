@@ -96,4 +96,9 @@ public class ReferralCode extends BaseTimeEntity {
     public void markExpired() {
         this.rewardStatus = ReferralRewardStatus.EXPIRED;
     }
+
+    /** 친구 맺기는 되지만 보상 대상은 아니다(오래된 회원·서로 등록·재가입) */
+    public void markIneligible() {
+        this.rewardStatus = ReferralRewardStatus.INELIGIBLE;
+    }
 }

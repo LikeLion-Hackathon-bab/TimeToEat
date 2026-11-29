@@ -66,9 +66,10 @@ public class ArticleQueryController {
     // 단건 조회에서 댓글+대댓글 일괄 조회
     @GetMapping("/{articleId}/comments")
     public List<CommentResponse> getComments(
+            @AuthenticationPrincipal(expression = "memberId") Long meId,
             @PathVariable @Positive Long articleId
     ) {
 
-        return articleQueryService.getCommentsFlat(articleId);
+        return articleQueryService.getCommentsFlat(articleId, meId);
     }
 }
