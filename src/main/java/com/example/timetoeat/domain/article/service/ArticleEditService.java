@@ -81,6 +81,11 @@ public class ArticleEditService {
 
         LocalDateTime now = LocalDateTime.now(clock);
         boolean photoChanged = !Objects.equals(article.getImageUrl(), req.getImageUrl());
+        if (photoChanged != photoWanted) {
+            // 잠그기 전과 뒤의 사진이 다르다(그사이 다른 곳에서 사진을 고쳤다). 후보 행을 잠그지 않은 채 바꾸면
+            // 잠금 순서(후보 행 다음 글 행)가 깨지므로 고치기 충돌로 돌려보낸다.
+            throw new CustomException(ArticleErrorCode.ARTICLE_EDIT_CONFLICT);
+        }
         boolean mealTimeChanged = !Objects.equals(article.getMealTime(), req.getMealTime());
         if ((photoChanged || mealTimeChanged) && article.isExpiredForHome(now)) {
             throw new CustomException(ArticleErrorCode.ARTICLE_EDIT_WINDOW_CLOSED);

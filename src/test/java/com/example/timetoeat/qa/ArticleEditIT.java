@@ -229,6 +229,35 @@ class ArticleEditIT extends QaIntegrationSupport {
         assertTrue(detail(id, a.getId()).get("restaurant").isNull());
     }
 
+    /**
+     * 화면은 상세의 editTagMemberIds 로 태그를 다시 보낸다. 대기 중인 태그도 들어 있어 식당만 고쳐도 대기 태그가
+     * 빠지지 않는다(재리뷰 지적). taggedMemberIds 는 여전히 수락한 사람만, 다른 사람에게는 editTagMemberIds 가 없다.
+     */
+    @Test
+    void pendingTagSurvivesRestaurantOnlyEdit() throws Exception {
+        MemberEntity a = member("대기글쓴이"), b = member("대기친구"), c = member("수락한친구");
+        befriend(a, b); befriend(a, c);
+        long id = create(a.getId(), url(a.getId(), "pending"), "12:00:00", b.getId(), c.getId());
+        tagService.accept(tagId(id, c.getId()), c.getId());
+
+        JsonNode mine = detail(id, a.getId());
+        assertEquals(List.of(c.getId()), om.convertValue(mine.get("taggedMemberIds"), om.getTypeFactory()
+                .constructCollectionType(List.class, Long.class)));
+        List<Long> editTags = om.convertValue(mine.get("editTagMemberIds"),
+                om.getTypeFactory().constructCollectionType(List.class, Long.class));
+        assertEquals(java.util.Set.of(b.getId(), c.getId()), new java.util.HashSet<>(editTags));
+        assertTrue(detail(id, c.getId()).get("editTagMemberIds").isNull(), "글쓴이가 아니면 주지 않는다");
+
+        long[] send = editTags.stream().mapToLong(Long::longValue).toArray();
+        edit(id, a.getId(), mine.get("version").asLong(), url(a.getId(), "pending"), null, "12:00:00",
+                KIMBAP_HEAVEN, send)
+                .andExpect(status().isOk());
+        assertEquals("PENDING", tagStatus(id, b.getId()));
+        assertEquals("ACCEPTED", tagStatus(id, c.getId()));
+        mvc.perform(post("/api/v1/article-tags/" + tagId(id, b.getId()) + "/accept").with(as(b.getId())).with(csrf()))
+                .andExpect(status().isOk());
+    }
+
     /** 거절하거나 스스로 푼 친구는 다시 태그하지 못한다. 글쓴이가 뺀 친구는 다시 넣을 수 있다. 친구 아닌 회원은 400. */
     @Test
     void retagRules() throws Exception {
@@ -354,6 +383,33 @@ class ArticleEditIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.code").value("ARTICLE_EDIT_WINDOW_CLOSED"));
         edit(id, a.getId(), v + 2, photo, null, "12:00:00", KIMBAP_HEAVEN)
                 .andExpect(status().isOk());
+    }
+
+    /** 인식이 도는 사이 끼니만 고쳐도, 늦게 끝난 인식은 고친 끼니 시각으로 기록한다(작업이 들고 있던 옛 시각이 아니다). */
+    @Test
+    void inferenceFinishingAfterMealTimeEditUsesNewMealTime() throws Exception {
+        MemberEntity a = member("늦은인식글쓴이");
+        String photo = url(a.getId(), "slow");
+        CountDownLatch hold = new CountDownLatch(1);
+        holds.put(photo, hold);
+        long id = create(a.getId(), photo, "12:00:00", new long[0]);
+        java.time.ZoneId kst = java.time.ZoneId.of("Asia/Seoul");
+        LocalDateTime posted = LocalDateTime.now(kst).minusHours(2).withNano(0);
+        LocalDateTime target = posted.minusMinutes(30);
+        jdbc.update("update article set created_at=?, meal_date=? where id=?",
+                Timestamp.valueOf(posted), target.toLocalDate(), id);
+        long v = detail(id, a.getId()).get("version").asLong();
+
+        edit(id, a.getId(), v, photo, null,
+                target.toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")), "null")
+                .andExpect(status().isOk());
+        assertEquals(0, mealLogs(id, a.getId()), "인식이 아직 안 끝났다");
+        hold.countDown();
+        awaitMealCode(id, a.getId(), "04017001");
+        // ts_utc 칸은 UTC 벽시계 값이다. JDBC 가 JVM 시간대로 읽지 않게 글자로 비교한다.
+        String stored = jdbc.queryForObject("select date_format(ts_utc, '%Y-%m-%dT%H:%i:%s') from meal_log "
+                + "where article_id=? and member_id=?", String.class, id, a.getId());
+        assertEquals(target.atZone(kst).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime().toString(), stored);
     }
 
     private java.time.Instant tsOf(long articleId, long memberId) {

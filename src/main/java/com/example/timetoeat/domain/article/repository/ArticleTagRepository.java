@@ -27,6 +27,11 @@ public interface ArticleTagRepository extends JpaRepository<ArticleTag, Long> {
     @Query("select t.taggedMember.id from ArticleTag t where t.article.id = :articleId and t.status = " + ACCEPTED)
     List<Long> findTaggedMemberIdsByArticleId(@Param("articleId") Long articleId);
 
+    // 특정 게시글의 열린 태그(대기 PENDING + 수락 ACCEPTED) 멤버 ID. 글쓴이의 글 고치기 화면이 쓴다.
+    @Query("select t.taggedMember.id from ArticleTag t where t.article.id = :articleId and t.status in ("
+            + "com.example.timetoeat.domain.article.entity.TagStatus.PENDING, " + ACCEPTED + ") order by t.id")
+    List<Long> findOpenTaggedMemberIdsByArticleId(@Param("articleId") Long articleId);
+
     // 특정 게시글에 태그된 모든 멤버 ID(상태 무관). 글을 올릴 때 태그 요청 알림을 보낼 때 쓴다.
     @Query("select t.taggedMember.id from ArticleTag t where t.article.id = :articleId")
     List<Long> findAllTaggedMemberIdsByArticleId(@Param("articleId") Long articleId);

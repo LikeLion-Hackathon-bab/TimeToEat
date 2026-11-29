@@ -65,8 +65,10 @@ public class ArticleCommandController {
     ) {
         try {
             return articleEditService.edit(articleId, meId, request);
-        } catch (org.springframework.dao.DataIntegrityViolationException firstRowRace) {
-            // 예전 글(후보 행 없음)의 사진을 바꾸다 인식 작업과 첫 행을 동시에 넣었다. 이제 행이 있으니 한 번 더 한다.
+        } catch (org.springframework.dao.DataIntegrityViolationException
+                 | org.springframework.dao.PessimisticLockingFailureException firstRowRace) {
+            // 예전 글(후보 행 없음)의 사진을 바꾸다 인식 작업과 첫 행을 동시에 넣었다. MySQL 에서는 유일 키 위반보다
+            // 교착(CannotAcquireLockException)이 더 흔하다. 이제 행이 있으니 한 번 더 한다.
             return articleEditService.edit(articleId, meId, request);
         }
     }

@@ -133,7 +133,9 @@ public class ArticleQueryService {
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
-        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
+        List<Long> editTags = a.getAuthor().getId().equals(loginId)
+                ? tagRepository.findOpenTaggedMemberIdsByArticleId(articleId) : null;
+        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId), editTags);
     }
 
     public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {

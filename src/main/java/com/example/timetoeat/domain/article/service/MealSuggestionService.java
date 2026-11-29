@@ -59,6 +59,7 @@ public class MealSuggestionService {
      */
     // 읽기 확정(READ COMMITTED): 후보 행이 없을 때 아래 글 조회가 잠금 전 평범한 조회라, 반복 읽기면 그 시점 스냅숏으로
     // 태그 상태를 봐서 그사이 수락된 사람 기록을 빠뜨린다(#350). 호출부(FoodInferenceRunner)는 바깥 트랜잭션이 없다.
+    // 자기 호출은 설정이 넘어가지 않으므로 두 메서드 모두에 둔다.
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveInference(Long articleId, InferenceResultDto result) {
         return saveInference(articleId, null, result);
@@ -67,7 +68,9 @@ public class MealSuggestionService {
     /**
      * imageUrl 은 인식한 사진 주소. 그사이 글쓴이가 사진을 바꿨으면(#423) 옛 사진 결과라 아무것도 바꾸지 않는다.
      * null 이면 비교하지 않는다.
+     * 읽기 확정은 이 메서드에 둔다. 인식 작업(FoodInferenceRunner)이 이것을 바로 부른다.
      */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveInference(Long articleId, String imageUrl, InferenceResultDto result) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
         if (isStalePhoto(articleId, imageUrl)) return false;
@@ -88,7 +91,7 @@ public class MealSuggestionService {
         }
         boolean saved = !candidates.isEmpty();
         if (result.isFood()) {
-            mealLogService.upsertMealLog(articleId, AiInferenceUpsertRequest.from(result));
+            mealLogService.upsertInferredMealLog(articleId, AiInferenceUpsertRequest.from(result));
             saved = true;
         }
         return saved;
@@ -99,11 +102,13 @@ public class MealSuggestionService {
      * 글이 그 사이 지워졌으면 아무것도 하지 않는다. 이미 SUCCEEDED 면 되돌리지 않는다.
      * 처음 행을 넣다 겹치면 유일 키 위반이 난다. 호출부가 한 번 더 부르면 된다.
      */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void markAnalysis(Long articleId, MealAnalysisStatus next) {
         markAnalysis(articleId, null, next);
     }
 
     /** imageUrl 이 지금 글 사진과 다르면(옛 사진 작업) 상태를 바꾸지 않는다. null 이면 비교하지 않는다. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void markAnalysis(Long articleId, String imageUrl, MealAnalysisStatus next) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
         if (isStalePhoto(articleId, imageUrl)) return;
