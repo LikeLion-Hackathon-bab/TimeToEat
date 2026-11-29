@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.referral.service;
 
 import com.example.timetoeat.domain.coupon.service.CouponCommandService;
+import com.example.timetoeat.domain.friend.service.FriendUnlinkService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -27,6 +28,7 @@ public class ReferralCommandService {
     private final ReferralCodeRepository referralRepo;
     private final MemberJpaRepository memberRepo;
     private final CouponCommandService couponCommandService;
+    private final FriendUnlinkService friendUnlinkService;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -121,6 +123,8 @@ public class ReferralCommandService {
         } catch (DataIntegrityViolationException dup) {
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
         }
+        // 전에 서로 친구를 끊었던 쌍이면 이 등록으로 다시 친구가 된다
+        friendUnlinkService.relink(entity.getInviter().getId(), me.getId());
         couponCommandService.issueRewardCoupon(me.getId(), "INVITE");
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
                 entity.getId(), entity.getInviter().getId(), me.getId()));
