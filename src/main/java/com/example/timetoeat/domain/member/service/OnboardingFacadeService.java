@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.member.service;
 import com.example.timetoeat.domain.member.dto.request.ProfileOnboardingRequest;
 import com.example.timetoeat.domain.preference.dto.request.OnboardingPreferenceRequest;
 import com.example.timetoeat.domain.preference.service.PreferenceCommandService;
+import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,9 +17,13 @@ public class OnboardingFacadeService {
 
     private final MemberProfileCommandService memberProfileCommandService;
     private final PreferenceCommandService preferenceCommandService;
+    private final AgreementQueryService agreementQueryService;
 
     // 온보딩: 프로필 + 선호/비선호/알러지 저장(원자적 처리)
     public void onboard(Long meId, ProfileOnboardingRequest request) {
+
+        // 0) 필수 약관(만 14세 이상·이용약관·개인정보 수집·이용)에 동의하지 않았으면 400, 아무것도 저장하지 않는다.
+        agreementQueryService.requireRequiredAgreed(meId);
 
         // 1) 프로필 먼저 업데이트
         memberProfileCommandService.updateProfile(

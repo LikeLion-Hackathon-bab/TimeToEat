@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.post.adap.out.persistence.PostEntity;
 import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
 import com.example.timetoeat.domain.post.application.service.MatchingPostService;
 import com.example.timetoeat.domain.post.domain.Status;
+import com.example.timetoeat.domain.terms.entity.TermsType;
 import com.example.timetoeat.global.auth.model.Role;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,7 +45,19 @@ public abstract class QaIntegrationSupport {
     @Autowired protected JdbcTemplate jdbc;
     @MockitoBean protected MatchingPostService socket;
 
+    /** 약관(필수·선택 모두)에 지금 버전으로 동의한 회원. 가입 저장·알레르기 저장이 동의를 확인하므로 기본은 동의한 회원이다. */
     protected MemberEntity member(String name) {
+        MemberEntity m = memberWithoutAgreements(name);
+        for (TermsType t : TermsType.values()) {
+            if (!t.isConsent()) continue;
+            jdbc.update("insert into member_agreement (member_id, terms_type, terms_version, agreed, created_at) "
+                    + "values (?, ?, ?, ?, ?)", m.getId(), t.name(), t.getVersion(), true, LocalDateTime.now());
+        }
+        return m;
+    }
+
+    /** 약관 동의 기록이 하나도 없는 회원(가입 직후, 또는 약관 기능 전에 가입한 회원) */
+    protected MemberEntity memberWithoutAgreements(String name) {
         return members.save(MemberEntity.builder()
                 .username(name)
                 .email(name + "-" + UUID.randomUUID() + "@qa.test")

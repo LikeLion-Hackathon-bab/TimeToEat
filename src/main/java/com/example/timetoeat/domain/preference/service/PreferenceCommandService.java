@@ -12,6 +12,7 @@ import com.example.timetoeat.domain.preference.repository.FoodCodeRepository;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
+import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -32,6 +33,7 @@ public class PreferenceCommandService {
     private final MemberPreferenceProfileRepository profileRepo;
     private final MemberCustomAllergyRepository customAllergyRepo;
     private final EntityManager em;
+    private final AgreementQueryService agreementQueryService;
 
     @Transactional
     public void saveOnboarding(Long memberId, OnboardingPreferenceRequest req) {
@@ -48,6 +50,11 @@ public class PreferenceCommandService {
             throw new CustomException(PreferenceErrorCode.CUSTOM_ALLERGY_TOO_LONG);
         }
 
+
+        // 알레르기는 건강 정보라 따로 동의한 회원만 저장한다(개인정보 보호법 제23조).
+        if (!allergies.isEmpty() || !customAllergies.isEmpty()) {
+            agreementQueryService.requireAllergyConsent(memberId);
+        }
 
         // 같은 코드(음식)를 선호/비선호로 동시 선택 금지
         Set<String> overlap = new HashSet<>(likes);
