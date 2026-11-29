@@ -149,9 +149,13 @@ class FriendUnlinkIT extends QaIntegrationSupport {
         String oldCode = newCode(b); // 끊기 전에 b가 만들어 둔(예: 단톡방에 올린) 코드
         mvc.perform(delete("/api/v1/friends/" + a.getId()).with(as(b.getId()))).andExpect(status().isNoContent());
 
-        // 끊긴 a가 그 옛 코드를 등록해도 다시 친구가 되지 않는다
-        mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals/redeem").param("code", oldCode).with(as(a.getId()))).andExpect(status().isNoContent());
+        // 끊긴 a가 그 옛 코드를 등록하면 409. 코드·a의 등록 기회·쿠폰은 쓰이지 않는다
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals/redeem").param("code", oldCode).with(as(a.getId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFERRAL_UNLINKED_PAIR"));
         assertEquals(1, unlinkRows(a, b));
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where code=? and used_by_id is not null", Integer.class, oldCode));
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, a.getId()));
         mvc.perform(get("/api/v1/friends/me/meals").with(as(a.getId())))
                 .andExpect(jsonPath("$.data[*].memberId", not(hasItem(b.getId().intValue()))));
         mvc.perform(get("/api/v1/friends/me/meals").with(as(b.getId())))

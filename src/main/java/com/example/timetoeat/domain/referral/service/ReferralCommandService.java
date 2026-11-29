@@ -115,6 +115,10 @@ public class ReferralCommandService {
         if (referralRepo.existsByUsedBy_Id(me.getId()))
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
 
+        // 친구를 끊은 쌍: 끊긴 쪽이 끊기 전 코드로 혼자 되돌리는 등록은 코드·등록 기회·쿠폰을 쓰기 전에 거절한다
+        if (!friendUnlinkService.mayRelinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt()))
+            throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
+
         entity.markUsed(me, now);
         try {
             // 서로 다른 코드로 동시에 들어온 두 요청은 위 검사를 함께 통과할 수 있다 → uk_referral_code_used_by 가 막는다.
@@ -123,8 +127,8 @@ public class ReferralCommandService {
         } catch (DataIntegrityViolationException dup) {
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
         }
-        // 전에 서로 친구를 끊었던 쌍이면, 끊은 사람이 등록했거나 끊은 뒤 만든 코드일 때만 다시 친구가 된다
-        friendUnlinkService.relinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt());
+        // 전에 서로 친구를 끊었던 쌍이면 다시 친구가 된다(등록 전에 허용되는지 확인함)
+        friendUnlinkService.relink(entity.getInviter().getId(), me.getId());
         couponCommandService.issueRewardCoupon(me.getId(), "INVITE");
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
                 entity.getId(), entity.getInviter().getId(), me.getId()));
