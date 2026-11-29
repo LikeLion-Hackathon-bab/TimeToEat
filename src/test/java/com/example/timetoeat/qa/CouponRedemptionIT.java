@@ -246,4 +246,34 @@ class CouponRedemptionIT extends QaIntegrationSupport {
         assertEquals(0, jdbc.queryForObject("select count(*) from merchant_staff where member_id=?", Integer.class, staff1.getId()));
         assertEquals(CouponErrorCode.NOT_MERCHANT_STAFF, err(() -> merchant.me(staff1.getId())));
     }
+
+    @Test
+    void staffCannotApproveOwnCoupon() {
+        long id = coupons.issueRewardCoupon(staff1.getId(), "WEEK").getCouponId();
+        var r = redemption.start(staff1.getId(), id);
+        assertEquals(CouponErrorCode.OWN_COUPON, err(() -> merchant.verify(staff1.getId(), r.getCode())));
+        assertEquals(CouponErrorCode.OWN_COUPON, err(() -> merchant.approve(staff1.getId(), r.getRedemptionId(), r.getCode(), false)));
+        assertFalse(used(id));
+        merchant.approve(staff1b.getId(), r.getRedemptionId(), r.getCode(), false);
+        assertTrue(used(id), "다른 직원은 승인할 수 있다");
+    }
+
+    @Test
+    void tenWrongCodesInAMinuteLockStaffOutEvenForTheRightCode() {
+        var r = redemption.start(owner.getId(), coupon());
+        // 다른 시험이 남긴 쓰는 중 코드와 우연히 겹치지 않게
+        jdbc.update("update coupon_redemption set status='CANCELLED' where status='PENDING' and id<>?", r.getRedemptionId());
+        int wrong = 0;
+        for (int n = 0; wrong < 10; n++) {
+            String guess = String.format("%06d", n);
+            if (guess.equals(r.getCode())) continue;
+            assertEquals(CouponErrorCode.CODE_NOT_FOUND, err(() -> merchant.verify(staff2.getId(), guess)));
+            wrong++;
+        }
+        assertEquals(CouponErrorCode.TOO_MANY_CODE_ATTEMPTS, err(() -> merchant.verify(staff2.getId(), r.getCode())));
+        assertEquals(CouponErrorCode.TOO_MANY_CODE_ATTEMPTS,
+                err(() -> merchant.approve(staff2.getId(), r.getRedemptionId(), r.getCode(), false)));
+        // 다른 직원은 막히지 않는다
+        assertEquals(r.getRedemptionId(), merchant.verify(staff1.getId(), r.getCode()).getRedemptionId());
+    }
 }

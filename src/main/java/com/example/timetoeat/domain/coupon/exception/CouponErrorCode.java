@@ -20,7 +20,9 @@ public enum CouponErrorCode implements BaseError {
     CODE_EXPIRED(HttpStatus.CONFLICT, "COUPON_CODE_EXPIRED", "코드 시간이 지났어요. 손님에게 새 코드를 받아 주세요."),
     CODE_CANCELLED(HttpStatus.CONFLICT, "COUPON_CODE_CANCELLED", "손님이 취소했거나 다시 받은 코드예요. 새 코드를 받아 주세요."),
     CODE_ALREADY_APPROVED(HttpStatus.CONFLICT, "COUPON_CODE_ALREADY_APPROVED", "이미 승인한 코드예요."),
-    MIN_ORDER_NOT_CONFIRMED(HttpStatus.BAD_REQUEST, "MIN_ORDER_NOT_CONFIRMED", "최소 주문 금액을 확인하고 체크해 주세요.");
+    MIN_ORDER_NOT_CONFIRMED(HttpStatus.BAD_REQUEST, "MIN_ORDER_NOT_CONFIRMED", "최소 주문 금액을 확인하고 체크해 주세요."),
+    OWN_COUPON(HttpStatus.FORBIDDEN, "COUPON_OWN_COUPON", "내 쿠폰은 직접 승인할 수 없어요. 다른 직원에게 부탁해 주세요."),
+    TOO_MANY_CODE_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "COUPON_TOO_MANY_CODE_ATTEMPTS", "없는 코드를 여러 번 넣었어요. 1분 뒤에 다시 해 주세요.");
 
     private final HttpStatus httpStatus;
     private final String code;

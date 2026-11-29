@@ -41,6 +41,7 @@ public class MerchantRedemptionService {
     private final CouponRedemptionRepository redemptions;
     private final MemberCouponRepository coupons;
     private final MemberJpaRepository members;
+    private final StaffCodeAttemptLimiter attempts;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -53,14 +54,17 @@ public class MerchantRedemptionService {
     @Transactional(readOnly = true)
     public VerifyResponse verify(Long memberId, String rawCode) {
         MerchantStaff s = staff(memberId);
+        attempts.check(memberId);
         String code = normalize(rawCode);
         CouponRedemption r = redemptions.findPendingByCode(code)
-                .orElseThrow(() -> new CustomException(CouponErrorCode.CODE_NOT_FOUND));
+                .orElseThrow(() -> notFound(memberId));
         LocalDateTime now = LocalDateTime.now(clock);
         if (r.statusAt(now) == RedemptionStatus.EXPIRED) throw new CustomException(CouponErrorCode.CODE_EXPIRED);
         MemberCoupon c = coupons.findById(r.getCouponId())
-                .orElseThrow(() -> new CustomException(CouponErrorCode.CODE_NOT_FOUND));
-        if (!acceptedHere(c, s)) throw new CustomException(CouponErrorCode.CODE_NOT_FOUND);
+                .orElseThrow(() -> notFound(memberId));
+        if (!acceptedHere(c, s)) throw notFound(memberId);
+        // 직원이 자기 쿠폰을 스스로 승인하지 못하게
+        if (c.getMember().getId().equals(memberId)) throw new CustomException(CouponErrorCode.OWN_COUPON);
         CouponErrorCode reason = CouponRules.unusableReason(c, now);
         return new VerifyResponse(r.getId(), r.getCode(), c.getTitle(), c.getShopName(), c.getConditionText(),
                 c.getExpiresAt(), r.getExpiresAt(), Math.max(0, Duration.between(now, r.getExpiresAt()).toSeconds()),
@@ -71,13 +75,16 @@ public class MerchantRedemptionService {
     /** 승인 = 쿠폰 사용 처리. 정확히 한 번만 성공한다 */
     public ApproveResponse approve(Long memberId, Long redemptionId, String rawCode, boolean minOrderConfirmed) {
         MerchantStaff s = staff(memberId);
+        attempts.check(memberId);
         String code = normalize(rawCode);
         CouponRedemption r = redemptions.findById(redemptionId)
                 .filter(x -> x.getCode().equals(code))   // 번호만 바꿔 남의 코드를 승인하지 못하게 코드도 맞아야 한다
-                .orElseThrow(() -> new CustomException(CouponErrorCode.CODE_NOT_FOUND));
+                .orElseThrow(() -> notFound(memberId));
         MemberCoupon c = coupons.findByIdForUpdate(r.getCouponId())
-                .orElseThrow(() -> new CustomException(CouponErrorCode.CODE_NOT_FOUND));
-        if (!acceptedHere(c, s)) throw new CustomException(CouponErrorCode.CODE_NOT_FOUND);
+                .orElseThrow(() -> notFound(memberId));
+        if (!acceptedHere(c, s)) throw notFound(memberId);
+        // 직원이 자기 쿠폰을 스스로 승인하지 못하게
+        if (c.getMember().getId().equals(memberId)) throw new CustomException(CouponErrorCode.OWN_COUPON);
         Long ownerId = c.getMember().getId();
         String title = c.getTitle();
         String ownerName = CouponRules.maskName(c.getMember().getUsername());
@@ -112,6 +119,12 @@ public class MerchantRedemptionService {
                     staffNames.getOrDefault(r.getApprovedById(), "직원"), r.getApprovedAt());
         }).toList();
         return new HistoryResponse(s.getMerchant().getName(), day, items.size(), items);
+    }
+
+    /** 없는 코드(다른 가맹점 코드 포함)는 실패로 센다. 6자리 코드를 차례로 넣어 맞히지 못하게 */
+    private CustomException notFound(Long memberId) {
+        attempts.fail(memberId);
+        return new CustomException(CouponErrorCode.CODE_NOT_FOUND);
     }
 
     private MerchantStaff staff(Long memberId) {
