@@ -28,7 +28,9 @@ public class JwtExceptionFilter extends OncePerRequestFilter {
         } catch (CustomException e) {
             // JwtProvider.validate 는 만료·서명 불일치·형식 오류를 CustomException(401 코드)으로 바꿔 던진다.
             // 여기서 잡지 않으면 필터 밖으로 나가 500 이 되고, Client 는 401 일 때만 토큰을 갱신하므로 화면이 멈춘다.
-            if (e.getBaseError().getHttpStatus().value() != HttpServletResponse.SC_UNAUTHORIZED) throw e;
+            // 정지 회원(MEMBER_SUSPENDED)은 403 으로 답한다. 401 이면 Client 가 갱신을 시도하지만 갱신도 막혀 있다.
+            int status = e.getBaseError().getHttpStatus().value();
+            if (status != HttpServletResponse.SC_UNAUTHORIZED && status != HttpServletResponse.SC_FORBIDDEN) throw e;
             setErrorResponse(response, e.getBaseError());
         }
     }
@@ -36,7 +38,7 @@ public class JwtExceptionFilter extends OncePerRequestFilter {
     private void setErrorResponse(HttpServletResponse response, BaseError error) throws IOException {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED); // 401 Unauthorized
+        response.setStatus(error.getHttpStatus().value()); // 401, 정지 회원만 403
 
         // ApiResponse 형식을 사용하여 에러 메시지를 JSON으로 생성
         ApiResponse<Object> errorResponse = ApiResponse.fail(error);

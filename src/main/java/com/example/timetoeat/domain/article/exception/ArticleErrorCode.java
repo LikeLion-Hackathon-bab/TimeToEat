@@ -16,7 +16,9 @@ public enum ArticleErrorCode implements BaseError {
     PARENT_COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "부모 댓글을 찾을 수 없습니다."),
     PARENT_COMMENT_NOT_IN_ARTICLE(HttpStatus.FORBIDDEN, "부모 댓글이 해당 게시글에 속하지 않습니다."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
-    NO_PERMISSION(HttpStatus.FORBIDDEN, "권한이 없습니다.");
+    NO_PERMISSION(HttpStatus.FORBIDDEN, "권한이 없습니다."),
+    INVALID_MEAL_CANDIDATE(HttpStatus.BAD_REQUEST, "고를 수 없는 메뉴입니다."),
+    MEAL_SUGGESTION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 먼저 메뉴를 바꿨습니다.");
 
     private final HttpStatus status;
     private final String message;

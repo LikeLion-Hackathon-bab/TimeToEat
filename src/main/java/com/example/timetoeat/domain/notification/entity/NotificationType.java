@@ -23,6 +23,8 @@ public enum NotificationType {
     MEETING_COORDINATING,
     MEETING_CONFIRMED,
     MEETING_REMINDER,
+    MEETING_CANCELLED,  // 확정된 밥약 취소(#331)
+    MEETING_LEFT,       // 참가자가 확정된 밥약에서 빠짐(#331)
     REFERRAL_ACTIVITY,
     CHALLENGE_ACHIEVED,
     COUPON_ISSUED,

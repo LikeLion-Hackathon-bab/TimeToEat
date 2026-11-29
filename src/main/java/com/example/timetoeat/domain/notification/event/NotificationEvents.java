@@ -39,6 +39,16 @@ public final class NotificationEvents {
     /** Socket 이 확정 결과를 저장함(같은 값 재전송이어도 발행, 중복은 dedup_key 로 막음). */
     public record MeetingConfirmed(RoomKind kind, Long roomId) {}
 
+    /**
+     * 확정된 밥약이 취소됨(#331). receivers 는 취소 시점의 참가자 중 취소한 사람을 뺀 회원(트랜잭션 안에서 정한다).
+     * tooFewMembers: 참여자가 모두 빠져 자동 취소됨(이때 cancelledBy 는 마지막으로 빠진 사람).
+     */
+    public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
+                                   java.util.List<Long> receivers) {}
+
+    /** 공고 밥약 참여자가 약속에서 빠짐(#331). receivers 는 남은 참가자, remaining 은 남은 인원. */
+    public record MeetingLeft(Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+
     /** 추천 코드 수령. */
     public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}
 

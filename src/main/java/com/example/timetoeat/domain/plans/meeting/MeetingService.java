@@ -13,25 +13,63 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 
 @Service
 @RequiredArgsConstructor
-class MeetingService {
+public class MeetingService {
     private final MeetingRepository meetings;
     private final ParticipationRepository participants;
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository posts;
     private final com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRepository invitations;
     private final ConfirmedInvitationRepository invitationResults;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final java.time.Clock clock; // KST. 취소 가능 여부(canCancel)를 MeetingCancelService 와 같은 시계로 본다
+    private final MeetingAttendanceService attendance;
     record Room(long id, String location) {}
     @Transactional(readOnly=true)
     public List<Room> rooms(Long viewer) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         return posts.findWaitingRooms(viewer).stream().map(p -> new Room(p.getId(), p.getLocation())).toList();
     }
-    /** profileImageUrl: 내 밥약 목록·상세의 참여자 사진. 사진이 없는 회원은 null. 회원은 조회 쿼리에서 fetch join으로 이미 읽혀 있다. */
-    record Person(long userId, String name, String profileImageUrl) {
-        Person(MemberEntity member) { this(member.getId(), member.getUsername(), member.getProfileImageUrl()); }
+    /**
+     * profileImageUrl: 내 밥약 목록·상세의 참여자 사진. 사진이 없는 회원은 null. 회원은 조회 쿼리에서 fetch join으로 이미 읽혀 있다.
+     * attended: 참석을 확인했으면 true(#345). 약속 시각 전에는 null. 못 갔다고 남긴 것과 확인 안 한 것은 둘 다 false로,
+     *           다른 사람에게는 구분해 보이지 않는다(노쇼 표시를 하지 않는다).
+     */
+    record Person(long userId, String name, String profileImageUrl, Boolean attended) {
+        Person(MemberEntity member) { this(member.getId(), member.getUsername(), member.getProfileImageUrl(), null); }
+        Person withAttended(Boolean value) { return new Person(userId, name, profileImageUrl, value); }
     }
+    /**
+     * isCompleted: 만남 시각이 지났거나 취소됨(옛 화면도 취소된 약속을 '지난 밥약'으로 옮긴다).
+     * status: CONFIRMED | CANCELLED. canCancel·canLeave: 보는 사람이 지금 할 수 있는지(#331). 화면은 이 값으로 버튼을 보인다.
+     * 참석 확인(#345): completion UPCOMING | COMPLETION_PENDING | COMPLETED | NOT_COMPLETED | CANCELLED,
+     * myAttendance ATTENDED | ABSENT | null(안 남김), canConfirmAttendance 지금 남길 수 있는지,
+     * attendanceDeadline 확인 마감(오프셋 포함 ISO 8601), attendedCount 참석을 확인한 사람 수.
+     */
     record View(long id, List<Person> participants, String location, String time, String restaurant,
-                boolean isCompleted, String restaurantType, String type, String detailPath) {}
+                boolean isCompleted, String restaurantType, String type, String detailPath,
+                String status, boolean canCancel, boolean canLeave,
+                String completion, String myAttendance, boolean canConfirmAttendance,
+                String attendanceDeadline, int attendedCount) {}
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
+
+    /** 참석 기록을 붙인 참여자 목록과 완료 상태. */
+    private record Attendance(List<Person> people, String completion, String mine, boolean canConfirm,
+                              String deadline, int count) {
+        static Attendance of(List<Person> people, Map<Long, Boolean> records, long viewer,
+                             boolean cancelled, LocalDateTime meetingAt, LocalDateTime now) {
+            boolean started = !now.isBefore(meetingAt);
+            var ids = people.stream().map(Person::userId).toList();
+            int count = AttendancePolicy.attendedCount(records, ids);
+            var shown = started
+                    ? people.stream().map(p -> p.withAttended(Boolean.TRUE.equals(records.get(p.userId())))).toList()
+                    : people;
+            Boolean mine = records.get(viewer);
+            return new Attendance(shown,
+                    AttendancePolicy.completion(cancelled, meetingAt, now, count).name(),
+                    mine == null ? null : (mine ? "ATTENDED" : "ABSENT"),
+                    AttendancePolicy.windowOpen(cancelled, meetingAt, now),
+                    AttendancePolicy.deadline(meetingAt).atZone(SEOUL).format(ISO), count);
+        }
+    }
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     record InvitationResult(LocalDateTime meetingAt, String location, String restaurant) {}
@@ -56,7 +94,10 @@ class MeetingService {
                 || post.getStatus() == com.example.timetoeat.domain.post.domain.Status.CANCELED)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "대기실이 없는 공고입니다.");
         meetings.record(id, restaurant);
-        var stored = meetings.findById(id).orElseThrow().getRestaurant();
+        var row = meetings.findById(id).orElseThrow();
+        if (row.isCancelled()) // 취소된 약속은 늦게 온 결과로 다시 살아나지 않는다(#331)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
+        var stored = row.getRestaurant();
         if (!stored.equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 식당으로 확정된 공고입니다.", new StoredRestaurant(stored));
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id)); // F25: 커밋 뒤 확정 알림
@@ -72,6 +113,8 @@ class MeetingService {
         var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         invitationResults.record(id, local, location, restaurant);
         var stored = invitationResults.findById(id).orElseThrow();
+        if (stored.isCancelled()) // 취소된 약속은 늦게 온 결과로 다시 살아나지 않는다(#331)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
         if (!stored.getMeetingAt().equals(local) || !stored.getLocation().equals(location)
                 || !stored.getRestaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
@@ -92,6 +135,18 @@ class MeetingService {
         return merged.stream().map(Map.Entry::getValue).toList();
     }
 
+    /** 내 밥약 수: 완료·예정. 목록({@link #all})과 같은 기준으로 센다. */
+    public record Counts(int done, int planned) {}
+
+    @Transactional(readOnly=true)
+    public Counts counts(Long viewer) {
+        int done = 0, planned = 0;
+        for (View v : all(viewer)) {
+            if (v.isCompleted()) done++; else planned++;
+        }
+        return new Counts(done, planned);
+    }
+
     @Transactional(readOnly=true)
     public Optional<View> invitationDetail(Long viewer, long id) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -99,13 +154,23 @@ class MeetingService {
     }
 
     private List<Map.Entry<LocalDateTime, View>> invitationRows(long viewer, Long id) {
-        return invitationResults.visible(viewer, id).stream().map(row -> {
+        var rows = invitationResults.visible(viewer, id);
+        var records = attendance.records(MeetingAttendanceService.INVITATION,
+                rows.stream().map(ConfirmedInvitationMeeting::getInvitationId).toList());
+        var now = LocalDateTime.now(clock);
+        return rows.stream().map(row -> {
             var i = row.getInvitation();
             var people = List.of(new Person(i.getInviter()), new Person(i.getInvitee()));
-            return Map.entry(row.getMeetingAt(), new View(row.getInvitationId(), people, row.getLocation(),
+            boolean past = row.getMeetingAt().isBefore(now);
+            boolean open = !row.isCancelled() && row.getMeetingAt().isAfter(now);
+            var a = Attendance.of(people, records.getOrDefault(row.getInvitationId(), Map.of()), viewer,
+                    row.isCancelled(), row.getMeetingAt(), now);
+            return Map.entry(row.getMeetingAt(), new View(row.getInvitationId(), a.people(), row.getLocation(),
                     row.getMeetingAt().format(TIME), row.getRestaurant(),
-                    row.getMeetingAt().isBefore(LocalDateTime.now(SEOUL)), "",
-                    "INVITATION", "/meetings/invitations/" + row.getInvitationId()));
+                    past || row.isCancelled(), "",
+                    "INVITATION", "/meetings/invitations/" + row.getInvitationId(),
+                    row.getStatus().name(), open, false,
+                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count()));
         }).toList();
     }
 
@@ -125,14 +190,24 @@ class MeetingService {
             group.add(new Person(row.getPost().getMember()));
             people.put(row.getPostId(), group);
         }
-        for (var a : participants.findMembersByPost(rows.stream().map(ConfirmedMeeting::getPostId).toList()))
+        var ids = rows.stream().map(ConfirmedMeeting::getPostId).toList();
+        for (var a : participants.findMembersByPost(ids))
             people.get(a.getPost().getId()).add(new Person(a.getMember()));
+        var records = attendance.records(MeetingAttendanceService.ANNOUNCEMENT, ids);
+        var now = LocalDateTime.now(clock);
         return rows.stream().map(row -> {
             var post = row.getPost();
-            return Map.entry(post.getMeetingAt(), new View(row.getPostId(), List.copyOf(people.get(row.getPostId())),
+            boolean past = post.getMeetingAt().isBefore(now);
+            boolean open = !row.isCancelled() && post.getMeetingAt().isAfter(now);
+            boolean owner = post.getMember().getId().equals(viewer);
+            var a = Attendance.of(List.copyOf(people.get(row.getPostId())), records.getOrDefault(row.getPostId(), Map.of()),
+                    viewer, row.isCancelled(), post.getMeetingAt(), now);
+            return Map.entry(post.getMeetingAt(), new View(row.getPostId(), a.people(),
                 post.getLocation(), post.getMeetingAt().format(TIME), row.getRestaurant(),
-                post.getMeetingAt().isBefore(LocalDateTime.now(SEOUL)), "",
-                "ANNOUNCEMENT", "/meetings/" + row.getPostId()));
+                past || row.isCancelled(), "",
+                "ANNOUNCEMENT", "/meetings/" + row.getPostId(),
+                row.getStatus().name(), open && owner, open && !owner,
+                a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count()));
         }).toList();
     }
 }
