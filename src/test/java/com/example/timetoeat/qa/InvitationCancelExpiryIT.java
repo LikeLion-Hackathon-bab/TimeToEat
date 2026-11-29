@@ -305,4 +305,19 @@ class InvitationCancelExpiryIT extends QaIntegrationSupport {
         // 숫자 아닌 경로와 기존 경로는 그대로
         mvc.perform(get("/api/v1/invitations/accepted").with(as(a.getId()))).andExpect(status().isOk());
     }
+
+    @Test
+    void cancelAndResendIsCappedAtFivePerDay() {
+        var a = member("가"); var b = member("나");
+        befriend(a, b);
+        for (int n = 0; n < 5; n++) {
+            long id = send(a, b);
+            cancel(a, id).run();
+        }
+        assertEquals("INVITATION_TOO_MANY", errorCode(() -> send(a, b)));
+        // 하루가 지난 초대는 세지 않는다
+        jdbc.update("update invitation set created_at = created_at - interval 25 hour where inviter_id=? and invitee_id=?",
+                a.getId(), b.getId());
+        assertEquals("PENDING", stateOf(send(a, b)));
+    }
 }

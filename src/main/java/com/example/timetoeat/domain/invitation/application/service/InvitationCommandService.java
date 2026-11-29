@@ -32,6 +32,8 @@ public class InvitationCommandService implements InvitationUseCase {
     private final java.time.Clock clock;
     /** 받은 사람이 답할 수 있는 시간(#344). 기본 24시간. */
     private final java.time.Duration responseTime;
+    /** 같은 친구에게 24시간 안에 보낼 수 있는 초대 수. 취소·만료된 것도 센다(보안 재검토, 알림 반복 막기). */
+    static final int DAILY_LIMIT_PER_FRIEND = 5;
 
     @org.springframework.beans.factory.annotation.Autowired
     public InvitationCommandService(SaveInvitation saveInvitation, LoadInvitation loadInvitation,
@@ -62,6 +64,10 @@ public class InvitationCommandService implements InvitationUseCase {
         loadInvitation.expireDuePair(inviterId, command.inviteeId(), now);
         if (loadInvitation.existsPending(inviterId, command.inviteeId())) {
             throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
+        }
+        // 취소하고 다시 보내기를 되풀이하면 받는 사람에게 알림이 계속 간다. 같은 친구에게는 24시간에 5번까지.
+        if (loadInvitation.countSentSince(inviterId, command.inviteeId(), now.minusHours(24)) >= DAILY_LIMIT_PER_FRIEND) {
+            throw new CustomException(InvitationErrorCode.TOO_MANY);
         }
         // 친구(FriendDirectory: 추천 코드 수령 관계, 시연 회원끼리)에게만. 자기 자신은 아래 Invitation 생성에서 거절.
         // 없는 회원 id도 친구가 아니므로 400(회원 존재 여부를 드러내지 않음).

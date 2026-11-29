@@ -14,7 +14,9 @@ public enum InvitationErrorCode implements BaseError {
     // 대기 중 초대는 보낸 사람만 취소한다. 받은 사람은 거절을 쓴다(#344)
     NOT_INVITER(HttpStatus.FORBIDDEN, "INVITATION_NOT_INVITER", "보낸 사람만 초대를 취소할 수 있어요."),
     // 초대를 받은 뒤 친구 관계가 끊긴 경우
-    NO_LONGER_FRIEND(HttpStatus.FORBIDDEN, "INVITATION_NO_LONGER_FRIEND", "친구가 아니어서 이 초대를 수락할 수 없습니다.");
+    NO_LONGER_FRIEND(HttpStatus.FORBIDDEN, "INVITATION_NO_LONGER_FRIEND", "친구가 아니어서 이 초대를 수락할 수 없습니다."),
+    // 취소하고 다시 보내기를 반복해 받는 사람에게 알림이 계속 가는 것을 막는다(#344 보안 재검토)
+    TOO_MANY(HttpStatus.TOO_MANY_REQUESTS, "INVITATION_TOO_MANY", "같은 친구에게는 하루에 5번까지 초대할 수 있어요.");
 
     private final HttpStatus httpStatus;
     private final String code;

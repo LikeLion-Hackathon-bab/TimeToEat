@@ -99,6 +99,14 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
             """)
     boolean existsPending(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId);
 
+    /** 같은 보낸이→받는이로 since 뒤에 만든 초대 수(취소·만료 포함). 재전송 횟수 제한에 쓴다. */
+    @Query("""
+            select count(i) from InvitationEntity i
+            where i.inviter.id = :inviterId and i.invitee.id = :inviteeId and i.createdAt >= :since
+            """)
+    long countSentSince(@Param("inviterId") Long inviterId, @Param("inviteeId") Long inviteeId,
+                        @Param("since") java.time.LocalDateTime since);
+
     /** 두 회원 사이에 대기·수락 상태 초대가 있는지(방향 무관). 알레르기 공개 범위(같은 방 상대) 판단에 쓴다. */
     @Query("""
             select count(i) > 0 from InvitationEntity i

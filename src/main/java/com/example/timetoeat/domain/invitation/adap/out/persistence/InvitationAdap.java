@@ -83,6 +83,11 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
     }
 
     @Override
+    public long countSentSince(MemberId inviterId, MemberId inviteeId, java.time.LocalDateTime since) {
+        return invitationRepository.countSentSince(inviterId.getId(), inviteeId.getId(), since);
+    }
+
+    @Override
     public boolean existsPending(MemberId inviterId, MemberId inviteeId) {
         return invitationRepository.existsPending(inviterId.getId(), inviteeId.getId());
     }

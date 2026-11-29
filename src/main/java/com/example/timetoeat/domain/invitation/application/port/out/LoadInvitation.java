@@ -25,4 +25,7 @@ public interface LoadInvitation {
 
     /** 같은 보낸이→받는이의 마감 지난 대기 초대를 EXPIRED 로 바꾼다(#344). 다시 초대하기 전에 부른다. */
     int expireDuePair(MemberId inviterId, MemberId inviteeId, java.time.LocalDateTime now);
+
+    /** 같은 보낸이→받는이로 since 뒤에 만든 초대 수. */
+    long countSentSince(MemberId inviterId, MemberId inviteeId, java.time.LocalDateTime since);
 }
