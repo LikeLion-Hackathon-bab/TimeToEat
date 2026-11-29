@@ -3,9 +3,14 @@ package com.example.timetoeat.domain.article.repository;
 import com.example.timetoeat.domain.article.entity.ArticleComment;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface ArticleCommentRepository extends JpaRepository<ArticleComment, Long> {
 
@@ -25,4 +30,16 @@ public interface ArticleCommentRepository extends JpaRepository<ArticleComment, 
 
     // 특정 댓글(parentComment)에 달린 대댓글 개수 반환
     long countByParentComment_Id(Long parentCommentId);
+
+    /** 잠금 없이 댓글의 글 id만 읽는다. 삭제는 이 글 행을 먼저 잠근다. */
+    @Query("select c.article.id from ArticleComment c where c.id = :id")
+    Optional<Long> findArticleIdById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from ArticleComment c where c.id = :id")
+    Optional<ArticleComment> findByIdForUpdate(@Param("id") Long id);
+
+    /** 잠금 읽기로 센다. 일반 count 는 트랜잭션 첫 조회 때의 스냅숏이라 방금 달린 답글을 못 본다. */
+    @Query(value = "select count(*) from article_comment where parent_id = :id for update", nativeQuery = true)
+    long countRepliesForUpdate(@Param("id") Long id);
 }
