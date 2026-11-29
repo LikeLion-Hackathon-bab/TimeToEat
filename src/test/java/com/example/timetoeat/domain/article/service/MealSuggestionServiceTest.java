@@ -237,7 +237,7 @@ class MealSuggestionServiceTest {
     void 신뢰도가_아주_낮은_후보는_버리고_남는_게_없으면_행을_만들지_않음() {
         noSuggestion();
         var junk = List.of(new FoodCandidate("04017001", "된장찌개", 0.01),
-                new FoodCandidate("01014004", "김밥", 0.0), new FoodCandidate("01011001", "쌀밥", 0.049));
+                new FoodCandidate("01014004", "김밥", 0.0), new FoodCandidate("01011001", "쌀밥", 0.019));
         assertFalse(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, junk)));
         verify(suggestions, never()).saveAndFlush(any());
 

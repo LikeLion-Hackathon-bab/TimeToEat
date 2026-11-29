@@ -28,7 +28,7 @@ public class MealSuggestionService {
      * 이보다 신뢰도가 낮은 후보는 저장하지 않는다. 음식이 아닌 사진에도 인식 서버가 0.0 근처 후보 3개를 줄 때가 있다.
      * 걸러서 남는 게 없으면 후보 행을 만들지 않는다(GET 204).
      */
-    static final double MIN_CANDIDATE_CONFIDENCE = 0.05;
+    static final double MIN_CANDIDATE_CONFIDENCE = 0.02; // 인식 서버(food-clip)의 하한과 같게 둔다
 
     private final ArticleRepository articleRepository;
     private final MealSuggestionRepository suggestionRepository;

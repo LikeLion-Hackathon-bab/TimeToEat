@@ -5,6 +5,7 @@ import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
@@ -133,8 +134,9 @@ public class FoodInferenceRunner {
             boolean saved;
             try {
                 saved = mealSuggestionService.saveInference(articleId, result);
-            } catch (DataIntegrityViolationException firstInsertRace) {
-                // 같은 글의 추론 두 개가 처음 후보 행을 동시에 넣으려 했다. 이제 행이 있으니 잠그고 다시 한다.
+            } catch (DataIntegrityViolationException | CannotAcquireLockException firstInsertRace) {
+                // 같은 글의 추론 두 개가 처음 후보 행을 동시에 넣으려 했다. MySQL 은 행이 없을 때 FOR UPDATE 가 간격 잠금을 잡아
+                // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 잠그고 다시 한다.
                 log.info("meal_suggestion insert raced, retry under lock. articleId={}", articleId);
                 saved = mealSuggestionService.saveInference(articleId, result);
             }
