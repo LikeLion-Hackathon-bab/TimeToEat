@@ -24,7 +24,9 @@ import java.util.Map;
  * 약속 시각부터 24시간 안에서 참석/못 갔어요를 남기고 바꿀 수 있다(잘못 누른 것을 스스로 고치는 길).
  * 취소된 약속, 아직 시각이 안 된 약속, 기간이 지난 약속은 409.
  *
- * 잠금은 쓰지 않는다. 사람마다 다른 줄이고 같은 사람의 재전송은 유일 키로 한 줄이 된다.
+ * 공고 행(posts)·초대 행(invitation)을 먼저 잠그고 취소 여부를 읽는다. 취소(MeetingCancelService)도 같은 행을 잠그므로
+ * 약속 시각 바로 그 순간에 취소와 참석 확인이 엇갈려도, 취소된 약속에 참석 기록이 남지 않는다.
+ * 참석 기록 줄 자체는 사람마다 다르고, 같은 사람의 재전송은 유일 키로 한 줄이 된다.
  * 같은 사람의 첫 기록이 동시에 여러 번 오면 MySQL이 insert … on duplicate key 끼리 교착을 낼 수 있어,
  * 교착·잠금 시간 초과는 새 트랜잭션으로 두 번까지 다시 한다(TransactionTemplate).
  * 응답의 attendedCount 는 이 트랜잭션이 본 값이라 거의 같은 순간 다른 사람의 확인이 빠질 수 있다. 화면은 저장 뒤 상세를 다시 읽는다.
@@ -65,8 +67,8 @@ public class MeetingAttendanceService {
     }
 
     private Result announcement(long viewer, long postId, boolean attended) {
+        var post = posts.findForUpdate(postId).orElseThrow(MeetingAttendanceService::notFound); // 취소와 직렬화
         var meeting = meetings.findById(postId).orElseThrow(MeetingAttendanceService::notFound);
-        var post = posts.findById(postId).orElseThrow(MeetingAttendanceService::notFound);
         var members = new LinkedHashSet<Long>();
         members.add(post.getMember().getId());
         for (var p : participations.findAllByPostId(postId)) members.add(p.getMember().getId());
@@ -80,7 +82,7 @@ public class MeetingAttendanceService {
     }
 
     private Result invitation(long viewer, long invitationId, boolean attended) {
-        var inv = invitations.findById(invitationId)
+        var inv = invitations.findForUpdate(invitationId) // 취소와 직렬화
                 .filter(i -> i.getInviter().getId().equals(viewer) || i.getInvitee().getId().equals(viewer))
                 .orElseThrow(MeetingAttendanceService::notFound);
         var meeting = invitationResults.findById(invitationId).orElseThrow(MeetingAttendanceService::notFound);
