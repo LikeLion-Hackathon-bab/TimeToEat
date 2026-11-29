@@ -163,6 +163,27 @@ class MenuRecommendationServiceTest {
     }
 
     @Test
+    void recentMenuKeptForPenalizeIsNotCalledNotEaten() {
+        // 추천 기록(PENALIZE)은 최근 먹은 메뉴를 빼지 않고 excludeDays 0 으로 부른다
+        aiReturns(BULGOGI, JJAMPPONG);
+
+        var res = service.recommend(7L, 5, List.of(), 0, List.of("06012005"));
+
+        verify(gateway).recommendForMember(7L, 0, 80, List.of());
+        assertEquals(List.of("불고기", "짬뽕"), labels(res));
+        assertEquals(List.of(), res.items().get(0).reasons(), "먹은 메뉴에 안 먹었다고 하지 않는다");
+        assertEquals(List.of("최근 3일 동안 안 먹은 메뉴"), res.items().get(1).reasons());
+        assertTrue(res.personalized());
+    }
+
+    @Test
+    void excludedCodesAreDroppedEvenIfServerReturnsThem() {
+        aiReturns(BULGOGI, JJAMPPONG);
+
+        assertEquals(List.of("짬뽕"), labels(service.recommend(7L, 5, List.of("06012005"), 3, List.of())));
+    }
+
+    @Test
     void sameLabelIsShownOnce() {
         aiReturns(BULGOGI, item("99999999", "불고기"), JJAMPPONG);
 
