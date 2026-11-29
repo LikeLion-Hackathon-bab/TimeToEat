@@ -30,3 +30,12 @@ CREATE TABLE IF NOT EXISTS reward_stock (
     PRIMARY KEY (reward_key),
     CONSTRAINT chk_reward_stock_count CHECK (issued_count >= 0 AND total_quantity >= 0)
 );
+
+-- 4) 초대 코드를 등록한 카카오 계정의 HMAC 값(회원과 잇지 않음). 탈퇴 뒤 같은 카카오로 다시 가입해 또 등록하는 것을 막는다.
+--    1년 지난 행은 서버 정리 작업이 지운다. 이 표가 생기기 전에 등록한 회원은 기록이 없다(새 등록부터 적용).
+CREATE TABLE IF NOT EXISTS referral_identity (
+    identity_hash VARCHAR(64) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (identity_hash),
+    KEY idx_referral_identity_created (created_at)
+);

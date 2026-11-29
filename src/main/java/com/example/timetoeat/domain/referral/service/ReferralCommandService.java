@@ -26,6 +26,7 @@ public class ReferralCommandService {
     private final ReferralCodeRepository referralRepo;
     private final MemberJpaRepository memberRepo;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final ReferralIdentityGuard identities;
     private final Clock clock;
 
     // 추천 링크 주소. 만료된 babmuckdang.site 기본값을 없앴다(재등록되면 공유 링크가 남의 사이트로 간다).
@@ -54,6 +55,10 @@ public class ReferralCommandService {
 
     @Value("${app.referral.ttl-days:7}")
     private int ttlDays;
+
+    // 초대 코드는 가입하고 이 기간 안에만 등록한다(기존 회원끼리 보상만 노린 등록 막기)
+    @Value("${app.referral.redeem-window-days:7}")
+    private int redeemWindowDays = 7;
 
     private static final char[] ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
     private static final SecureRandom RND = new SecureRandom();
@@ -110,6 +115,15 @@ public class ReferralCommandService {
         // 회원당 1회: 다른 추천인의 코드를 또 등록해 추천 보상을 반복 수령하지 못하게
         if (referralRepo.existsByUsedBy_Id(me.getId()))
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
+        // 새로 가입한 회원만. 오래된 회원끼리 코드를 주고받아 보상만 받지 못하게
+        if (me.getCreatedAt() != null && me.getCreatedAt().plusDays(redeemWindowDays).isBefore(now))
+            throw new CustomException(ReferralErrorCode.NOT_NEW_MEMBER);
+        // 서로 등록 금지: 상대가 이미 내 코드로 가입했다면 거꾸로는 안 된다
+        if (referralRepo.existsByInviter_IdAndUsedBy_Id(me.getId(), entity.getInviter().getId()))
+            throw new CustomException(ReferralErrorCode.MUTUAL_REFERRAL);
+        // 같은 카카오 계정은 탈퇴 뒤 다시 가입해도 한 번만
+        if (!identities.claim(me.getId(), now))
+            throw new CustomException(ReferralErrorCode.REJOINED_ACCOUNT);
 
         entity.markUsed(me, now);
         try {

@@ -19,6 +19,9 @@ public interface ReferralCodeRepository extends JpaRepository<ReferralCode, Long
     /** 이 회원이 이미 추천 코드를 등록했는지(회원당 1회) */
     boolean existsByUsedBy_Id(Long memberId);
 
+    // 상대가 이미 내 코드로 가입했는지(서로 등록 막기)
+    boolean existsByInviter_IdAndUsedBy_Id(Long inviterId, Long usedById);
+
     List<ReferralCode> findAllByInviter_IdOrderByCreatedAtDesc(Long inviterId);
 
     /**
