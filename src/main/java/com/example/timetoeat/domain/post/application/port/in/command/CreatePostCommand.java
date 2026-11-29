@@ -20,6 +20,7 @@ public class CreatePostCommand extends SelfValidating<CreatePostCommand> {
     private final LocalDateTime meetingAt;
 
     @NotBlank(message = "만날 장소를 입력해야 합니다.")
+    @Size(max = 255, message = "장소는 255자 이내여야 합니다.")
     private final String location;
 
     @NotBlank(message = "메시지를 입력해야 합니다.")
