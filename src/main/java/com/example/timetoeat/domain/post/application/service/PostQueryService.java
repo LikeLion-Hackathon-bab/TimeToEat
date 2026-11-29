@@ -24,21 +24,32 @@ public class PostQueryService implements GetPostUseCase {
     private final LoadPost loadPost;
 
 
+    // 인터페이스 default 메서드로 두면 클래스의 @Transactional이 걸리지 않아 지연 로딩이 실패한다
     @Override
     public List<PostRes> getPosts() {
-        List<PostData> postDataList = loadPost.findAllPosts();
-
-        return postDataList.stream()
-                .map(this::toPostRes)
-                .collect(Collectors.toList());
+        return getPosts(null);
     }
 
     @Override
     public PostRes getPost(com.example.timetoeat.domain.post.domain.vo.post.PostId postId) {
-        return toPostRes(loadPost.findPostData(postId));
+        return getPost(postId, null);
     }
 
-    private PostRes toPostRes(PostData data) {
+    @Override
+    public List<PostRes> getPosts(Long viewerId) {
+        List<PostData> postDataList = loadPost.findAllPosts();
+
+        return postDataList.stream()
+                .map(data -> toPostRes(data, viewerId))
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public PostRes getPost(com.example.timetoeat.domain.post.domain.vo.post.PostId postId, Long viewerId) {
+        return toPostRes(loadPost.findPostData(postId), viewerId);
+    }
+
+    private PostRes toPostRes(PostData data, Long viewerId) {
         AuthorInfo authorInfo = new AuthorInfo(
                 data.authorId(),
                 data.authorName(),
@@ -60,7 +71,8 @@ public class PostQueryService implements GetPostUseCase {
                 data.targetCount(),
                 data.expiredAt(),
                 effectiveStatus(data).name(),
-                effectiveReason(data) == null ? null : effectiveReason(data).name()
+                effectiveReason(data) == null ? null : effectiveReason(data).name(),
+                viewerId != null && participantInfoList.stream().anyMatch(p -> viewerId.equals(p.authorId()))
         );
     }
 
