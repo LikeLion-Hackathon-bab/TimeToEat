@@ -131,6 +131,7 @@ public class ArticleCommandService {
         return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
     }
 
+    // 경로 어디에 있든 articles/{숫자}/ 를 찾는다(버킷 이름 같은 앞 경로가 붙어도 놓치지 않게)
     private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
     // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
     private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
