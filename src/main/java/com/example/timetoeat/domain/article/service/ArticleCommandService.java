@@ -174,7 +174,7 @@ public class ArticleCommandService {
         if (req.getParentCommentId() != null) {
             replied = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
-            rejectIfBlocked(parent.getAuthor().getId(), memberId);
+            rejectIfBlocked(replied.getAuthor().getId(), memberId);
             // 부모 댓글이 같은 글인지 확인
             if (!replied.getArticle().getId().equals(article.getId())) {
                 throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_IN_ARTICLE);
@@ -182,6 +182,7 @@ public class ArticleCommandService {
             // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
             parent = replied;
             for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
+            if (parent != replied) rejectIfBlocked(parent.getAuthor().getId(), memberId); // 차단한 회원의 원댓글 아래에도 못 단다
         }
 
         ArticleComment saved = commentRepository.save(

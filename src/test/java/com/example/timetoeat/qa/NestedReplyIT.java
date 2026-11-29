@@ -55,7 +55,7 @@ class NestedReplyIT extends QaIntegrationSupport {
 
         assertEquals(root, jdbc.queryForObject("select parent_id from article_comment where id=?", Long.class, deep),
                 "답글의 답글은 원댓글 바로 아래에 저장");
-        List<CommentResponse> list = query.getCommentsFlat(a.getId());
+        List<CommentResponse> list = query.getCommentsFlat(a.getId(), a.getAuthor().getId());
         assertEquals(List.of(root, reply, deep), list.stream().map(CommentResponse::getCommentId).toList(), "목록에 세 글 모두");
         assertEquals(root, list.get(2).getParentCommentId());
         assertEquals(3, count("select comment_count from article where id=?", a.getId()));
@@ -76,7 +76,7 @@ class NestedReplyIT extends QaIntegrationSupport {
         Long deep = comment(a, friend, root, "예전에 깊게 저장된 답글");
         jdbc.update("update article_comment set parent_id=? where id=?", reply, deep); // 수정 전 저장 모양
 
-        List<CommentResponse> list = query.getCommentsFlat(a.getId());
+        List<CommentResponse> list = query.getCommentsFlat(a.getId(), a.getAuthor().getId());
 
         assertEquals(List.of(root, reply, deep), list.stream().map(CommentResponse::getCommentId).toList());
         assertNull(list.get(0).getParentCommentId());
@@ -112,7 +112,7 @@ class NestedReplyIT extends QaIntegrationSupport {
 
         cmd.deleteComment(reply, owner.getId());
 
-        assertEquals(List.of(root, deep), query.getCommentsFlat(a.getId()).stream().map(CommentResponse::getCommentId).toList(),
+        assertEquals(List.of(root, deep), query.getCommentsFlat(a.getId(), a.getAuthor().getId()).stream().map(CommentResponse::getCommentId).toList(),
                 "가운데 답글만 지워지고 뒤에 단 답글은 남는다");
         assertEquals(2, count("select comment_count from article where id=?", a.getId()));
     }
