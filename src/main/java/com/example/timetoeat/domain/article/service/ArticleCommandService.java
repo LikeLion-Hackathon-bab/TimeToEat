@@ -58,6 +58,10 @@ public class ArticleCommandService {
                 || (!ids.isEmpty() && memberRepository.countByIdIn(ids) != ids.size())) {
             throw new CustomException(GlobalErrorCode.BAD_REQUEST, "태그할 회원이 올바르지 않습니다.");
         }
+        // 나만 보기 글은 태그된 친구도 볼 수 없다. 열 수 없는 글로 태그 알림을 보내지 않게 막는다(#347).
+        if (!ids.isEmpty() && req.resolvedVisibility() == ArticleVisibility.PRIVATE) {
+            throw new CustomException(ArticleErrorCode.TAG_NOT_ALLOWED_PRIVATE);
+        }
         // 태그 후보 화면과 같은 출처(FriendDirectory). 친구가 아닌 회원을 태그해 알림·피드 노출을 만들지 못하게 한다
         if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
             throw new CustomException(ArticleErrorCode.TAG_NOT_FRIEND);
@@ -93,6 +97,17 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글은 404, 보이지만 남의 글이면 403.
+    public void changeVisibility(Long articleId, Long requesterId, ArticleVisibility visibility) {
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(requesterId, article);
+        if (!article.isAuthoredBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+        if (article.getVisibility() == visibility) return;
+        // 이미 단 태그는 남긴다. 태그된 친구의 식사 기록이 이 태그에 기대기 때문이다. 나만 보기면 그 친구도 글을 못 본다.
+        articleRepository.updateVisibility(articleId, requesterId, visibility);
     }
 
     // 게시글 삭제 (작성자만)

@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.article.controller;
 
+import com.example.timetoeat.domain.article.dto.request.ChangeVisibilityRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
@@ -34,6 +35,17 @@ public class ArticleCommandController {
         Long id = articleCommandService.createArticle(createArticleRequest, meId);
 
         return ResponseEntity.created(uriComponentsBuilder.path("/api/v1/articles/{id}").buildAndExpand(id).toUri()).build();
+    }
+
+    // 공개 범위 바꾸기 (글쓴이만). FRIENDS = 친구 공개, PRIVATE = 나만 보기
+    @PatchMapping("/{articleId}/visibility")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeVisibility(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody ChangeVisibilityRequest changeVisibilityRequest,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.changeVisibility(articleId, meId, changeVisibilityRequest.getVisibility());
     }
 
     // 게시글 삭제 (작성자만)

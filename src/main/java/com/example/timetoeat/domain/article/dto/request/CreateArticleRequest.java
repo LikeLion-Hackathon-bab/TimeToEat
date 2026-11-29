@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.article.dto.request;
 
 import com.example.timetoeat.domain.article.entity.Article;
+import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import com.example.timetoeat.domain.article.entity.UploadMethod;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.fasterxml.jackson.annotation.JsonFormat;
@@ -49,9 +50,13 @@ public class CreateArticleRequest {
     @NotNull
     private UploadMethod method;
 
+    // 공개 범위. 보내지 않으면 친구 공개.
+    private ArticleVisibility visibility;
+
     @Builder
     private CreateArticleRequest(String imageUrl, LocalDate mealDate, LocalTime mealTime,
-                                 RestaurantRequest restaurant, List<Long> taggedMemberIds, UploadMethod method) {
+                                 RestaurantRequest restaurant, List<Long> taggedMemberIds, UploadMethod method,
+                                 ArticleVisibility visibility) {
 
         this.imageUrl = imageUrl;
         this.mealDate = mealDate;  // 요청값이 와도 서비스에서 무시됨
@@ -59,6 +64,11 @@ public class CreateArticleRequest {
         this.restaurant = restaurant;
         this.taggedMemberIds = (taggedMemberIds != null) ? taggedMemberIds : new ArrayList<>();
         this.method = method;
+        this.visibility = visibility;
+    }
+
+    public ArticleVisibility resolvedVisibility() {
+        return visibility != null ? visibility : ArticleVisibility.FRIENDS;
     }
 
     public Article toEntity(MemberEntity author, LocalDate resolvedDate, LocalTime resolvedTime) {
@@ -69,6 +79,7 @@ public class CreateArticleRequest {
                 .mealTime(resolvedTime)  // 프론트 전달 시간
                 .restaurant(restaurant != null ? restaurant.toSnapshot() : null)
                 .method(method)
+                .visibility(resolvedVisibility())
                 .build();
     }
 

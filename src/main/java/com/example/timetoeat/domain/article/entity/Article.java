@@ -58,6 +58,12 @@ public class Article extends BaseTimeEntity {
     @Column(name = "upload_method", length = 16)
     private UploadMethod method;
 
+    // 공개 범위. VARCHAR 로 둬 값이 늘어도 ALTER 가 필요 없다(article_visibility.sql).
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "visibility", nullable = false, length = 16)
+    private ArticleVisibility visibility = ArticleVisibility.FRIENDS;
+
     @Column(nullable = false)
     private int likeCount = 0;
 
@@ -69,13 +75,18 @@ public class Article extends BaseTimeEntity {
 
     @Builder
     private Article(MemberEntity author, String imageUrl, LocalDate mealDate, LocalTime mealTime, RestaurantSnapshot restaurant,
-                    UploadMethod method) {
+                    UploadMethod method, ArticleVisibility visibility) {
         this.author = Objects.requireNonNull(author, "author must not be null");
         this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
         this.mealDate = Objects.requireNonNull(mealDate, "mealDate must not be null");
         this.mealTime = Objects.requireNonNull(mealTime, "mealTime must not be null");
         this.restaurant = restaurant; // 선택값
         this.method = method;         // 선택값(요청에서는 필수)
+        this.visibility = (visibility != null) ? visibility : ArticleVisibility.FRIENDS;
+    }
+
+    public boolean isPrivate() {
+        return visibility == ArticleVisibility.PRIVATE;
     }
 
     // 권한 체크

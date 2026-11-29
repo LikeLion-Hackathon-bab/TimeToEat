@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.article.dto.response.ArticleSummaryResponse;
 import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.ArticleComment;
+import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleCommentRepository;
 import com.example.timetoeat.domain.article.repository.ArticleLikeRepository;
@@ -52,7 +53,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqual(authors, threshold, sorted);
+        Page<Article> page = articleRepository.findHomeFeed(loginId, authors, threshold, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -65,7 +66,10 @@ public class ArticleQueryService {
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
-        Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+        // 내 밥그릇은 모든 글, 친구 밥그릇은 친구 공개 글만(#347)
+        Page<Article> page = loginId.equals(targetMemberId)
+                ? articleRepository.findByAuthor_Id(targetMemberId, sorted)
+                : articleRepository.findByAuthor_IdAndVisibility(targetMemberId, ArticleVisibility.FRIENDS, sorted);
 
         return mapToSummaryPage(loginId, page);
     }

@@ -66,6 +66,17 @@ class ArticleAccessTest {
     }
 
     @Test
+    void 나만_보기_글은_작성자만_본다() {
+        Article a = article();
+        when(a.isPrivate()).thenReturn(true);
+        assertDoesNotThrow(() -> access.requireView(AUTHOR, a));
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            CustomException e = assertThrows(CustomException.class, () -> access.requireView(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+    }
+
+    @Test
     void 친구가_아닌_회원의_글_목록은_권한_없음() {
         article();
         CustomException e = assertThrows(CustomException.class, () -> access.requireViewAuthor(STRANGER, AUTHOR));
