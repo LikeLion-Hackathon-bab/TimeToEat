@@ -133,14 +133,19 @@ public class MeetingService {
         return merged.stream().map(Map.Entry::getValue).toList();
     }
 
-    /** 내 밥약 수: 완료·예정. 목록({@link #all})과 같은 기준으로 센다. */
+    /**
+     * 내 밥약 수. 목록({@link #all})과 같은 값으로 센다(#428).
+     * done: 함께 먹은 밥약 = 완료(참석 확인 2명 이상)이고 내가 참석했다고 남긴 약속. 취소·미확인·완료 안 된 약속은 빠진다.
+     * planned: 아직 시각이 안 된, 취소되지 않은 약속.
+     */
     public record Counts(int done, int planned) {}
 
     @Transactional(readOnly=true)
     public Counts counts(Long viewer) {
         int done = 0, planned = 0;
         for (View v : all(viewer)) {
-            if (v.isCompleted()) done++; else planned++;
+            if (!v.isCompleted()) planned++;
+            else if (AttendancePolicy.Completion.COMPLETED.name().equals(v.completion()) && "ATTENDED".equals(v.myAttendance())) done++;
         }
         return new Counts(done, planned);
     }
