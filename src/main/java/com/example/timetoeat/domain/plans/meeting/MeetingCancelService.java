@@ -74,6 +74,7 @@ public class MeetingCancelService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "공고를 올린 사람은 빠질 수 없어요. 약속을 취소해 주세요.");
         if (meeting.isCancelled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 취소된 약속이에요.");
         requireUpcoming(post.getMeetingAt());
+        // 참여 행을 지운다: 빠진 사람에게는 이 약속이 목록·상세에서 사라지고(404), 리마인더도 가지 않는다.
         participations.deleteByPostAndMember(postId, viewer);
         var remaining = announcementMembers(postId, ownerId);
         if (remaining.size() < 2) {

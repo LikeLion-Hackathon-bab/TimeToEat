@@ -255,6 +255,23 @@ class MeetingCancelIT extends QaIntegrationSupport {
         assertEquals(0, rows(a.getId(), "MEETING_REMINDER").size());
     }
 
+    /** 확정 알림이 커밋 뒤 늦게 만들어지는 사이 취소되면 확정 알림은 가지 않는다. */
+    @Test
+    void lateConfirmedNotificationSkipsACancelledMeeting() throws Exception {
+        var owner = member("모집자"); var a = member("가람");
+        var p = confirmed(owner, seoulNow().plusDays(1), a);
+        long inv = confirmedInvitation(owner, a, seoulNow().plusDays(1));
+        call("/api/v1/meetings/" + p.getId() + "/cancel", owner).andExpect(status().isOk());
+        call("/api/v1/meetings/invitations/" + inv + "/cancel", a).andExpect(status().isOk());
+        recorder.onConfirmed(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(
+                com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, p.getId()));
+        recorder.onConfirmed(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(
+                com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION, inv));
+        for (var who : List.of(owner, a)) assertEquals(0, rows(who.getId(), "MEETING_CONFIRMED").size());
+        await(a.getId(), "MEETING_CANCELLED", 1);
+        await(owner.getId(), "MEETING_CANCELLED", 1);
+    }
+
     /** 두 사람이 동시에 빠져도 혼자 남음 판정은 한 번이다(공고 행 잠금). */
     @RepeatedTest(3)
     void concurrentLeavesCancelExactlyOnce() throws Exception {

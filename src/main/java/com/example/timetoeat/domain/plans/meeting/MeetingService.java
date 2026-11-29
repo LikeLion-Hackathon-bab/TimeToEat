@@ -20,6 +20,7 @@ class MeetingService {
     private final com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRepository invitations;
     private final ConfirmedInvitationRepository invitationResults;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final java.time.Clock clock; // KST. 취소 가능 여부(canCancel)를 MeetingCancelService 와 같은 시계로 본다
     record Room(long id, String location) {}
     @Transactional(readOnly=true)
     public List<Room> rooms(Long viewer) {
@@ -110,7 +111,7 @@ class MeetingService {
         return invitationResults.visible(viewer, id).stream().map(row -> {
             var i = row.getInvitation();
             var people = List.of(new Person(i.getInviter()), new Person(i.getInvitee()));
-            var now = LocalDateTime.now(SEOUL);
+            var now = LocalDateTime.now(clock);
             boolean past = row.getMeetingAt().isBefore(now);
             boolean open = !row.isCancelled() && row.getMeetingAt().isAfter(now);
             return Map.entry(row.getMeetingAt(), new View(row.getInvitationId(), people, row.getLocation(),
@@ -141,7 +142,7 @@ class MeetingService {
             people.get(a.getPost().getId()).add(new Person(a.getMember()));
         return rows.stream().map(row -> {
             var post = row.getPost();
-            var now = LocalDateTime.now(SEOUL);
+            var now = LocalDateTime.now(clock);
             boolean past = post.getMeetingAt().isBefore(now);
             boolean open = !row.isCancelled() && post.getMeetingAt().isAfter(now);
             boolean owner = post.getMember().getId().equals(viewer);
