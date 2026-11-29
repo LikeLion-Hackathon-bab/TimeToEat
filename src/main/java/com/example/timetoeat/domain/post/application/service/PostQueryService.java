@@ -22,6 +22,34 @@ import java.util.stream.Collectors;
 public class PostQueryService implements GetPostUseCase {
 
     private final LoadPost loadPost;
+    private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    /** 요청한 회원 기준 표시값(E2E-12). 목록은 한 번에 모아 읽는다(공고마다 쿼리하지 않게). */
+    private record ViewerState(java.util.Set<Long> subscribed, java.util.Map<Long, String> requests,
+                               java.util.Map<Long, Integer> pending) {
+        static final ViewerState NONE = new ViewerState(java.util.Set.of(), java.util.Map.of(), java.util.Map.of());
+    }
+
+    private ViewerState viewerState(List<PostData> data, Long viewerId) {
+        if (viewerId == null || data.isEmpty()) return ViewerState.NONE;
+        List<Long> ids = data.stream().map(PostData::postId).toList();
+        var subscribed = new java.util.HashSet<>(subscriptions.findSubscribedPostIds(viewerId, ids));
+        var requests = new java.util.HashMap<Long, String>();
+        for (Object[] row : joinRequests.findStatusesOf(viewerId, ids)) {
+            var status = (com.example.timetoeat.domain.participation.request.JoinRequestStatus) row[1];
+            // 승인된 신청은 participants 에 들어가므로 따로 보이지 않는다
+            if (status != com.example.timetoeat.domain.participation.request.JoinRequestStatus.APPROVED)
+                requests.put((Long) row[0], status.name());
+        }
+        List<Long> mine = data.stream().filter(d -> viewerId.equals(d.authorId()) && d.approvalRequired())
+                .map(PostData::postId).toList();
+        var pending = new java.util.HashMap<Long, Integer>();
+        if (!mine.isEmpty())
+            for (Object[] row : joinRequests.countPending(mine)) pending.put((Long) row[0], ((Number) row[1]).intValue());
+        return new ViewerState(subscribed, requests, pending);
+    }
 
 
     // 인터페이스 default 메서드로 두면 클래스의 @Transactional이 걸리지 않아 지연 로딩이 실패한다
@@ -38,24 +66,27 @@ public class PostQueryService implements GetPostUseCase {
     @Override
     public List<PostRes> getPosts(Long viewerId) {
         List<PostData> postDataList = loadPost.findAllPosts();
+        ViewerState state = viewerState(postDataList, viewerId);
 
         return postDataList.stream()
-                .map(data -> toPostRes(data, viewerId))
+                .map(data -> toPostRes(data, viewerId, state))
                 .collect(Collectors.toList());
     }
 
     @Override
     public PostRes getPost(com.example.timetoeat.domain.post.domain.vo.post.PostId postId, Long viewerId) {
-        return toPostRes(loadPost.findPostData(postId), viewerId);
+        PostData data = loadPost.findPostData(postId);
+        return toPostRes(data, viewerId, viewerState(List.of(data), viewerId));
     }
 
-    private PostRes toPostRes(PostData data, Long viewerId) {
+    private PostRes toPostRes(PostData data, Long viewerId, ViewerState state) {
         AuthorInfo authorInfo = new AuthorInfo(
                 data.authorId(),
                 data.authorName(),
                 data.authorProfileImageUrl()
         );
 
+        boolean subscribed = state.subscribed().contains(data.postId());
         List<ParticipationInfo> participantInfoList = data.participants().stream()
                 .map(p -> new ParticipationInfo(p.authorId(),p.name(), p.profileImageUrl()))
                 .collect(Collectors.toList());
@@ -73,8 +104,25 @@ public class PostQueryService implements GetPostUseCase {
                 effectiveStatus(data).name(),
                 effectiveReason(data) == null ? null : effectiveReason(data).name(),
                 viewerId != null && participantInfoList.stream().anyMatch(p -> viewerId.equals(p.authorId())),
-                data.version()
+                data.version(),
+                data.approvalRequired(),
+                state.requests().get(data.postId()),
+                state.pending().getOrDefault(data.postId(), 0),
+                subscribed,
+                subscribed && subscriptionEnded(data)
         );
+    }
+
+    /**
+     * 빈자리 알림이 더는 올 수 없는 공고(E2E-12): 확정·취소됐거나 만날 시간이 지났거나 확정 약속이 생김.
+     * 마감(CLOSED)만으로는 끝이 아니다. 마지막 참여자가 나가면 다시 모집(RoomLeaveService)될 수 있다.
+     */
+    private boolean subscriptionEnded(PostData data) {
+        if (data.status() == Status.COMPLETED || data.status() == Status.CANCELED) return true;
+        if (data.meetingAt() == null || !data.meetingAt().isAfter(LocalDateTime.now())) return true;
+        if (data.status() == Status.OPEN) return false;
+        Integer n = jdbc.queryForObject("select count(*) from confirmed_meeting where post_id=?", Integer.class, data.postId());
+        return n != null && n > 0;
     }
 
     /** 만료 시각이 지난 OPEN(스케줄러 반영 전 최대 1분)은 이미 신청할 수 없으므로 CLOSED·EXPIRED로 보여 준다. */
