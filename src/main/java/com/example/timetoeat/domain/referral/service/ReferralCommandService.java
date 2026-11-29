@@ -98,12 +98,17 @@ public class ReferralCommandService {
 
     // 추천 코드 수령(가입 완료 후 로그인 상태에서 호출)
     public void redeem(Long meId, String code) {
-        MemberEntity me = memberRepo.findById(meId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-
         String key = code == null ? null : code.trim().toUpperCase();
         var entity = referralRepo.findForUpdateByCode(key)
                 .orElseThrow(() -> new CustomException(ReferralErrorCode.CODE_NOT_FOUND));
+
+        // 차단·친구 끊기와 같은 순서(작은 id부터)로 두 회원 행을 잠근 뒤에 읽는다.
+        // 잠금 전에 일반 SELECT를 하면 그 시점 스냅숏으로 아래 차단·끊기 검사를 해서, 동시에 들어온 차단을 놓친다.
+        Long inviterId = entity.getInviter().getId();
+        if (meId != null && !inviterId.equals(meId))
+            memberRepo.lockPairInIdOrder(Math.min(inviterId, meId), Math.max(inviterId, meId));
+        MemberEntity me = memberRepo.findById(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         LocalDateTime now = LocalDateTime.now(clock);
 
