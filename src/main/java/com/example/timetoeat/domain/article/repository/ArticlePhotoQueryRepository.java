@@ -30,6 +30,7 @@ public interface ArticlePhotoQueryRepository extends JpaRepository<Article, Long
                from ArticleTag t
                  join t.article a
                where t.taggedMember.id = :memberId
+                 and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED
                  and (:since is null or a.createdAt >= :since)
                order by a.createdAt desc, a.id desc
             """)
@@ -48,6 +49,7 @@ public interface ArticlePhotoQueryRepository extends JpaRepository<Article, Long
             FROM article_tag t
             JOIN article a ON t.article_id = a.id
             WHERE t.tagged_member_id = :memberId
+              AND t.status = 'ACCEPTED'
               AND a.created_at >= :since
         ) AS combined_articles
         ORDER BY createdAt DESC, articleId DESC
