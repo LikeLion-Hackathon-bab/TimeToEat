@@ -27,7 +27,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** 계약 qa-cloud/contracts/invitation-result.md (D23/F62). TZ=UTC 로 실행한다. */
+/** 초대 결과 저장(D23/F62). TZ=UTC 로 실행한다. */
 @AutoConfigureMockMvc
 class InvitationResultIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;

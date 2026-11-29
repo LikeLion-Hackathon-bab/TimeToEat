@@ -19,7 +19,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
- * 대기실 "매칭 취소하기"(F46/D13). 계약: qa-cloud/contracts/participation-cancel.md
+ * 대기실 "매칭 취소하기"(F46/D13).
  *
  * 공고: 참여자 본인만 나간다. 마감 뒤 작성자만 남으면 방을 해산하고, 만남 시각 전이면 공고를 다시 모집(OPEN)한다.
  * 초대: 보낸 사람·받은 사람 누구든 취소하면 초대는 CANCELLED, 방은 해산한다.

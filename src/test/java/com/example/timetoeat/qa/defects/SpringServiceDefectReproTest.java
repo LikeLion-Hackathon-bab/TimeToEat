@@ -29,7 +29,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * spring-tests 작업(qa/spring-tests @ bba2549)에서 찾은 결함·정책 의심의 재현 시험. 처음에는 QA_DEFECTS=1 일 때만 돌았고,
- * 수정과 함께 상시 회귀 시험으로 옮겼다. 근거: qa-cloud/spring-tests/REPORT.md
+ * 수정과 함께 상시 회귀 시험으로 옮겼다.
  * T1(쿠폰 id 중복)은 쿠폰이 DB로 옮겨져 qa/CouponPersistenceIT 로 갔다.
  */
 class SpringServiceDefectReproTest {

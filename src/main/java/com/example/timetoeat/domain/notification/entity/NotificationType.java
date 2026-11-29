@@ -2,7 +2,7 @@ package com.example.timetoeat.domain.notification.entity;
 
 /**
  * 알림 유형. ALARM 은 기획 문서 §14.2 일반 알림 14행(15종), LOCAL_NEWS 는 §14.3 다섯 분류.
- * 문구·이동 경로·수신자: qa-cloud/contracts/notification-types.md.
+ * 문구·이동 경로·수신자는 기획 §14.2를 따른다.
  * 값을 추가하면 db/notification.sql 과 db/notification_types.sql 의 ENUM 도 같이 늘린다(ddl-auto=validate).
  */
 public enum NotificationType {

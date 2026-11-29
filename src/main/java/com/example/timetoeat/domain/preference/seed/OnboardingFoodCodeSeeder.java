@@ -14,7 +14,7 @@ import java.util.Map;
 /**
  * 온보딩·프로필 수정 화면의 선택지 코드(Client src/apis/foodCodes.ts)를 food_code에 둔다.
  * 없는 코드만 넣으므로 여러 번 실행해도 같다(이미 있는 코드는 라벨도 건드리지 않는다). 90xxxxxx 대역은 AI 음식 분류 코드와 겹치지 않는다.
- * 출처: client-profile 작업자 qa-cloud/client-profile/spring.patch S2. 끄려면 app.seed.food-codes=false.
+ * 끄려면 app.seed.food-codes=false.
  */
 @Component
 @RequiredArgsConstructor
