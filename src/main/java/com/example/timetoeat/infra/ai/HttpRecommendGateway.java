@@ -2,7 +2,6 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
 import com.fasterxml.jackson.databind.JsonNode;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
@@ -20,11 +19,16 @@ import java.util.Map;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class HttpRecommendGateway implements RecommendGateway {
 
-    private final @Qualifier("aiWebClient") WebClient aiWebClient;
+    private final WebClient aiWebClient;
     private final AiProperties props;
+
+    // HttpAiGateway 와 같은 이유로 @Qualifier 를 생성자에 둔다(필드에 두면 @Primary 클라이언트가 들어온다).
+    public HttpRecommendGateway(@Qualifier("aiWebClient") WebClient aiWebClient, AiProperties props) {
+        this.aiWebClient = aiWebClient;
+        this.props = props;
+    }
 
     @Override
     public MenuRecommendationResponse recommendForMember(Long memberId, int excludeDays, int topK) {

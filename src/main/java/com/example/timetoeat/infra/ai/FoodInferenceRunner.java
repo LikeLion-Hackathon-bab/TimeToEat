@@ -2,6 +2,7 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
 import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +13,7 @@ import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -29,8 +31,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Component
 public class FoodInferenceRunner {
 
-    /** 첫 시도 뒤 재시도 간격. 컨테이너 재시작·일시 과부하를 넘길 정도. */
-    static final List<Long> RETRY_DELAYS_MILLIS = List.of(5_000L, 30_000L);
     /** 대기 작업이 이보다 많으면 받지 않는다(메모리 보호). */
     static final int MAX_PENDING = 200;
 
@@ -39,6 +39,7 @@ public class FoodInferenceRunner {
     private final ArticleImageFetcher imageFetcher;
     private final Optional<AiRetryProducer> aiRetryProducer;
     private final ScheduledThreadPoolExecutor executor;
+    /** 첫 시도 뒤 재시도 간격(app.ai.food-retry-delays-millis, 기본 5초·30초). 컨테이너 재시작·일시 과부하를 넘길 정도. */
     private final List<Long> retryDelays;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -46,8 +47,9 @@ public class FoodInferenceRunner {
                                ArticleAiCommandService articleAiCommandService,
                                ArticleImageFetcher imageFetcher,
                                Optional<AiRetryProducer> aiRetryProducer,
-                               AiProperties props) {
-        this(aiGateway, articleAiCommandService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), RETRY_DELAYS_MILLIS);
+                               AiProperties props,
+                               @org.springframework.beans.factory.annotation.Value("${app.ai.food-retry-delays-millis:5000,30000}") List<Long> retryDelays) {
+        this(aiGateway, articleAiCommandService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), retryDelays);
     }
 
     FoodInferenceRunner(AiGateway aiGateway,
@@ -68,6 +70,8 @@ public class FoodInferenceRunner {
             return t;
         });
         this.executor.setRemoveOnCancelPolicy(true);
+        // 종료할 때 남은 재시도(5초·30초 뒤)를 돌리지 않는다. DB 연결이 이미 닫혔을 수 있다.
+        this.executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }
 
     /** 바로 돌아온다. 추론과 저장은 뒤에서 한다. */
@@ -81,7 +85,11 @@ public class FoodInferenceRunner {
             aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
             return;
         }
-        executor.execute(() -> attempt(articleId, authorId, imageUrl, mealAtKst, 0));
+        try {
+            executor.execute(() -> attempt(articleId, authorId, imageUrl, mealAtKst, 0));
+        } catch (RejectedExecutionException ex) { // 서버 종료 중
+            log.warn("food-ai runner is shutting down, skip. articleId={}", articleId);
+        }
     }
 
     private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
@@ -92,11 +100,18 @@ public class FoodInferenceRunner {
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
         } catch (AiProperties.AiDisabledException ex) {
             log.info("AI disabled, skip inference. articleId={}", articleId);
+        } catch (CustomException ex) {
+            // 글이 그 사이 지워진 경우 등 업무 오류. 다시 해도 같다.
+            log.info("AI inference result not saved. articleId={}, reason={}", articleId, ex.getMessage());
         } catch (Exception ex) {
             if (tried < retryDelays.size()) {
                 long delay = retryDelays.get(tried);
                 log.warn("AI inference failed (try {}), retry in {}ms. articleId={} msg={}", tried + 1, delay, articleId, ex.toString());
-                executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
+                try {
+                    executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
+                } catch (RejectedExecutionException shuttingDown) {
+                    log.warn("food-ai runner is shutting down, drop retry. articleId={}", articleId);
+                }
             } else {
                 log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
                 aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
@@ -128,6 +143,6 @@ public class FoodInferenceRunner {
 
     @PreDestroy
     void shutdown() {
-        executor.shutdown();
+        executor.shutdownNow();
     }
 }
