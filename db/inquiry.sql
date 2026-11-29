@@ -1,5 +1,5 @@
 -- 고객 문의(#358). 서버를 새 버전으로 띄우기 전에 한 번 적용한다(ddl-auto=validate).
--- 형식은 Hibernate 6(MySQL 8)이 Inquiry 엔티티에서 만드는 DDL과 같다. 회원 행이 지워지면 문의도 지운다.
+-- 형식은 Hibernate 6(MySQL 8)이 Inquiry 엔티티에서 만드는 DDL과 같다. 탈퇴 때는 WithdrawalDataEraser가 지운다(회원 행 삭제 시 CASCADE는 예비).
 CREATE TABLE IF NOT EXISTS inquiry (
     id BIGINT NOT NULL AUTO_INCREMENT,
     member_id BIGINT NOT NULL,
