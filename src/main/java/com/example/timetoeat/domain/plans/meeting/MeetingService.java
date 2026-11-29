@@ -51,7 +51,9 @@ class MeetingService {
         // 돌린 직후에 늦은 결과가 오면, 모집 중인 공고에 확정 결과가 붙는다. 그래서 OPEN이면 409(본문 data 없음)를 준다.
         var post = posts.findForUpdate(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
-        if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN)
+        // 취소(CANCELED)와 늦은 결과가 겹쳐도 취소된 공고에 약속을 붙이지 않는다
+        if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN
+                || post.getStatus() == com.example.timetoeat.domain.post.domain.Status.CANCELED)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "대기실이 없는 공고입니다.");
         meetings.record(id, restaurant);
         var stored = meetings.findById(id).orElseThrow().getRestaurant();
