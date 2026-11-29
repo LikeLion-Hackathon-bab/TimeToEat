@@ -16,7 +16,8 @@ import java.util.function.LongSupplier;
  * access 토큰은 1시간 동안 서버 확인 없이 쓰여서, refresh 행만 지우면 그 시간 동안 다른 기기에서 API 가 열린다.
  * 토큰의 세션 번호(sv)가 회원의 지금 번호보다 작으면 SESSION_REVOKED(401).
  *
- * 요청마다 기본키로 한 칸만 읽고 짧게(기본 5초) 기억한다. 번호를 올린 곳에서 {@link #evict} 를 부르면 바로 반영된다.
+ * 요청마다 기본키로 한 칸만 읽고 짧게(기본 5초) 기억한다. 번호를 올린 트랜잭션이 커밋된 뒤 {@link #evict} 를 부르면
+ * 다음 요청부터 반영된다. 읽는 도중 evict 가 끼면 그 값은 기억하지 않는다.
  * 서버가 여러 대가 되면 다른 서버에는 최대 캐시 시간만큼 늦게 반영된다.
  */
 @Component
@@ -27,6 +28,8 @@ public class SessionVersionGuard {
     private final long ttlMs;
     private final LongSupplier clock;
     private final ConcurrentHashMap<Long, Entry> cache = new ConcurrentHashMap<>();
+    /** evict 할 때마다 오른다. DB 를 읽는 사이 evict 가 있었으면 읽은 값(옛 번호일 수 있음)을 담지 않는다. */
+    private final java.util.concurrent.atomic.AtomicLong evictions = new java.util.concurrent.atomic.AtomicLong();
     private static final int MAX_ENTRIES = 10_000;
 
     @Autowired
@@ -55,7 +58,9 @@ public class SessionVersionGuard {
 
     /** 번호를 올린 트랜잭션이 커밋된 뒤 부른다. 다음 요청부터 새 번호를 본다. */
     public void evict(Long memberId) {
-        if (memberId != null) cache.remove(memberId);
+        if (memberId == null) return;
+        evictions.incrementAndGet();
+        cache.remove(memberId);
     }
 
     static int tokenVersion(Claims claims) {
@@ -71,8 +76,9 @@ public class SessionVersionGuard {
         long now = clock.getAsLong();
         Entry e = cache.get(memberId);
         if (e != null && now - e.at() < ttlMs) return e.version();
+        long seen = evictions.get();
         Integer version = memberRepo.findSessionVersionById(memberId).orElse(null);
-        if (version != null && ttlMs > 0) {
+        if (version != null && ttlMs > 0 && evictions.get() == seen) {
             if (cache.size() >= MAX_ENTRIES) cache.clear();
             cache.put(memberId, new Entry(version, now));
         }

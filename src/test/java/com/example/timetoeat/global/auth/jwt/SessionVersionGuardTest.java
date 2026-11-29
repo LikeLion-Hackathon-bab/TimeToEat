@@ -98,4 +98,16 @@ class SessionVersionGuardTest {
         Claims c = provider.validateAccess(provider.generateAccessToken(m, new java.util.Date()));
         assertEquals(4, SessionVersionGuard.tokenVersion(c));
     }
+
+    @Test
+    void 읽는_도중_evict가_끼면_읽은_옛_번호를_기억하지_않는다() {
+        // 요청이 옛 번호(0)를 읽는 사이 모든 기기 로그아웃이 커밋되고 evict 됐다
+        when(repo.findSessionVersionById(7L)).thenAnswer(i -> {
+            guard.evict(7L);
+            dbVersion.set(1);
+            return Optional.of(0);
+        }).thenAnswer(i -> Optional.of(dbVersion.get()));
+        guard.requireCurrent(7L, claims(0)); // 이 요청은 옛 값으로 통과(필터를 이미 지난 요청과 같음)
+        assertEquals(GlobalErrorCode.SESSION_REVOKED, codeOf(() -> guard.requireCurrent(7L, claims(0))));
+    }
 }

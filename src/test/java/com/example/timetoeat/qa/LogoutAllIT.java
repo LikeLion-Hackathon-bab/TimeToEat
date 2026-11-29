@@ -123,11 +123,13 @@ class LogoutAllIT extends QaIntegrationSupport {
             ExecutorService pool = Executors.newFixedThreadPool(6);
             CountDownLatch start = new CountDownLatch(1);
             List<Future<TokenDto>> issued = new ArrayList<>();
-            // 옛 기기의 갱신 3번
+            // 옛 기기의 갱신 3번과 새 로그인 2번
             for (int i = 0; i < 3; i++) issued.add(pool.submit(() -> {
                 start.await();
                 try { return jwtService.reissue(old.getRefreshToken()); } catch (RuntimeException e) { return null; }
             }));
+            List<Future<TokenDto>> logins = new ArrayList<>();
+            for (int i = 0; i < 2; i++) logins.add(pool.submit(() -> { start.await(); return jwtService.issueForMember(me.getId()); }));
             Future<?> all = pool.submit(() -> { start.await(); logoutAllService.logoutAll(me.getId()); return null; });
             start.countDown();
             all.get(20, TimeUnit.SECONDS);
@@ -138,8 +140,21 @@ class LogoutAllIT extends QaIntegrationSupport {
                 mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andExpect(status().isUnauthorized());
                 mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(t))).andExpect(status().isUnauthorized());
             }
+            // 겹친 로그인은 전체 로그아웃 전이면 지워지고(401), 뒤면 새 번호로 정상이다. 옛 번호로 살아남으면 안 된다
+            int current = jdbc.queryForObject("select session_version from member where id=?", Integer.class, me.getId());
+            int alive = 0;
+            for (Future<TokenDto> f : logins) {
+                TokenDto t = f.get(20, TimeUnit.SECONDS);
+                String payload = new String(java.util.Base64.getUrlDecoder().decode(t.getAccessToken().split("\\.")[1]),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                int sv = new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload).path("sv").asInt(-1);
+                int status = mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andReturn().getResponse().getStatus();
+                int refresh = mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(t))).andReturn().getResponse().getStatus();
+                if (sv == current) { assertEquals(200, status, "새 번호 로그인은 정상"); alive++; }
+                else { assertEquals(401, status, "옛 번호 로그인 access"); assertEquals(401, refresh, "옛 번호 로그인 refresh"); }
+            }
             pool.shutdown();
-            assertEquals(0, rows("refresh_token", me.getId()), "round " + round);
+            assertEquals(alive, rows("refresh_token", me.getId()), "round " + round + ": 남은 행은 전체 로그아웃 뒤 로그인뿐");
         }
     }
 }

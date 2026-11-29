@@ -51,13 +51,15 @@ public class JwtService {
      */
     @Transactional
     public TokenDto issueForMember(Long memberId) {
-        // 같은 회원 로그인은 여기서 차례로 처리된다. 뒤의 만료 삭제·저장·상한 정리가 겹치지 않는다.
-        // 회원을 읽기 전에 잠근다. 모든 기기 로그아웃과 겹치면 그쪽이 끝난 뒤의 세션 번호로 토큰을 만든다.
-        refreshTokenRepository.lockMember(memberId);
         MemberEntity memberEntity = memberService.getById(memberId);
+        // 같은 회원 로그인은 여기서 차례로 처리된다. 뒤의 만료 삭제·저장·상한 정리가 겹치지 않는다.
+        // 세션 번호는 잠금 읽기로 가져온다. 모든 기기 로그아웃과 겹치면 그쪽이 커밋한 뒤의 번호다.
+        // (회원 엔티티는 앞서 읽은 스냅숏일 수 있어 그 값을 쓰지 않는다)
+        Integer lockedVersion = refreshTokenRepository.lockSessionVersion(memberId);
+        int sessionVersion = lockedVersion != null ? lockedVersion : memberEntity.getSessionVersion();
 
         Date now = new Date();
-        TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now);
+        TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now, sessionVersion);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
         refreshTokenRepository.deleteExpiredByMemberId(memberId, now);
