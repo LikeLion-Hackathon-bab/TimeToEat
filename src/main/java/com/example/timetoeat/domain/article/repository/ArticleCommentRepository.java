@@ -38,4 +38,8 @@ public interface ArticleCommentRepository extends JpaRepository<ArticleComment, 
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
     @Query("update ArticleComment c set c.hiddenAt = :at where c.id = :id")
     int updateHiddenAt(@Param("id") Long id, @Param("at") java.time.LocalDateTime at);
+
+    /** 바로 아래 답글 수를 잠금 읽기로 센다. 일반 읽기는 트랜잭션 첫 조회 때의 스냅숏이라 방금 달린 답글을 못 본다. */
+    @Query(value = "select count(*) from article_comment where parent_id = :id for update", nativeQuery = true)
+    long countChildrenForUpdate(@Param("id") Long id);
 }

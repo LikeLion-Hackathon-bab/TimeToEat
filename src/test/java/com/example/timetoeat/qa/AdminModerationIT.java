@@ -227,6 +227,9 @@ class AdminModerationIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$", hasSize(0)));
         mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"또\",\"parentCommentId\":" + cmt + "}")).andExpect(status().isNotFound());
+        // 숨긴 댓글은 쓴 사람도 고칠 수 없다
+        mvc.perform(patch("/api/v1/articles/" + art + "/comments/" + cmt).with(as(b)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"고침\"}")).andExpect(status().isNotFound());
         mvc.perform(patch("/api/v1/admin/comments/" + cmt + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"hidden\":false,\"reason\":\"복구\"}")).andExpect(status().isOk());
         mvc.perform(get("/api/v1/articles/" + art + "/comments").with(as(a))).andExpect(jsonPath("$", hasSize(2)));

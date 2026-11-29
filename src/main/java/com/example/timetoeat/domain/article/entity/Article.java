@@ -65,6 +65,13 @@ public class Article extends BaseTimeEntity {
     @Column(name = "idempotency_key", length = 64)
     private String idempotencyKey;
 
+    // 공개 범위. VARCHAR 로 둬 값이 늘어도 ALTER 가 필요 없다(article_visibility.sql).
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @org.hibernate.annotations.ColumnDefault("'FRIENDS'") // SQL 과 같은 기본값. 공개 범위를 모르는 INSERT 도 친구 공개가 된다
+    @Column(name = "visibility", nullable = false, length = 16)
+    private ArticleVisibility visibility = ArticleVisibility.FRIENDS;
+
     @Column(nullable = false)
     private int likeCount = 0;
 
@@ -80,7 +87,7 @@ public class Article extends BaseTimeEntity {
 
     @Builder
     private Article(MemberEntity author, String imageUrl, LocalDate mealDate, LocalTime mealTime, RestaurantSnapshot restaurant,
-                    UploadMethod method, String idempotencyKey) {
+                    UploadMethod method, String idempotencyKey, ArticleVisibility visibility) {
         this.author = Objects.requireNonNull(author, "author must not be null");
         this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
         this.mealDate = Objects.requireNonNull(mealDate, "mealDate must not be null");
@@ -88,6 +95,11 @@ public class Article extends BaseTimeEntity {
         this.restaurant = restaurant; // 선택값
         this.method = method;         // 선택값(요청에서는 필수)
         this.idempotencyKey = idempotencyKey; // 선택값
+        this.visibility = (visibility != null) ? visibility : ArticleVisibility.FRIENDS;
+    }
+
+    public boolean isPrivate() {
+        return visibility == ArticleVisibility.PRIVATE;
     }
 
     // 권한 체크
