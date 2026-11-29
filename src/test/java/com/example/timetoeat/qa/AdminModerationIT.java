@@ -73,6 +73,7 @@ class AdminModerationIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/admin/reports/1/resolve").with(as(user)).contentType(MediaType.APPLICATION_JSON)
                 .content(resolveBody("DISMISS", null, null))).andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/admin/reports")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/admin/me").with(as(user))).andExpect(status().isForbidden());
         // 토큰에는 관리자 역할이 남아 있지만 DB에서 역할을 내렸다: 403
         mvc.perform(get("/api/v1/admin/reports").with(as(user, Role.ROLE_ADMIN)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ADMIN_ONLY"));
@@ -80,6 +81,7 @@ class AdminModerationIT extends QaIntegrationSupport {
         String token = jwtProvider.generateAccessToken(user, new Date());
         mvc.perform(get("/api/v1/admin/reports").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
         var adm = admin("관리자");
+        mvc.perform(get("/api/v1/admin/me").with(as(adm))).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(adm.getId()));
         mvc.perform(get("/api/v1/admin/reports").header("Authorization", "Bearer " + jwtProvider.generateAccessToken(adm, new Date())))
                 .andExpect(status().isOk());
     }

@@ -58,6 +58,11 @@ public class AdminModerationService {
     private final Clock clock;
 
     @Transactional(readOnly = true)
+    public void requireAdmin(Long adminId) {
+        adminGuard.requireAdmin(adminId);
+    }
+
+    @Transactional(readOnly = true)
     public Page<AdminReportItem> listReports(Long adminId, ReportStatus status, int page, int size) {
         adminGuard.requireAdmin(adminId);
         ReportStatus s = status == null ? ReportStatus.RECEIVED : status;

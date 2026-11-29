@@ -20,6 +20,13 @@ import org.springframework.web.bind.annotation.*;
 public class AdminModerationController {
     private final AdminModerationService service;
 
+    /** 관리자 확인용. 화면이 관리자 메뉴를 보일지 정할 때 부른다(관리자면 200, 아니면 403). */
+    @GetMapping("/me")
+    public ApiResponse<Long> me(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+        service.requireAdmin(meId);
+        return ApiResponse.success(meId);
+    }
+
     @GetMapping("/reports")
     public ApiResponse<Page<AdminReportItem>> reports(@AuthenticationPrincipal(expression = "memberId") Long meId,
                                                       @RequestParam(required = false) ReportStatus status,
