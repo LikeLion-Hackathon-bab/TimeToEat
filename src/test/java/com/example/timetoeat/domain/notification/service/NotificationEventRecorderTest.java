@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** §14.2 이벤트 → 알림 변환: 수신자·문구·이동 경로·dedupKey, 매칭 완료 전원 알림, 실패 격리. */
+/** §14.2 이벤트 → 알림 변환: 수신자·문구·이동 경로·dedupKey, 매칭 완료 전원 알림, 실패는 리스너로 올림. */
 class NotificationEventRecorderTest {
     private static final LocalDateTime EXPIRED = LocalDateTime.of(2026, 11, 28, 13, 0);
 
@@ -120,10 +120,11 @@ class NotificationEventRecorderTest {
     }
 
     @Test
-    void failureIsSwallowedSoTheMessageIsNotRequeuedForever() {
+    void failureGoesUpSoTheListenerRetriesIt() {
+        // 삼키면 메시지가 정상 처리로 끝나 알림이 사라진다(#236). 무한 재전달은 리스너 설정(재시도 5번 → dead-letter)이 막는다
         when(participation.getParticipationByPostId(any())).thenThrow(new IllegalStateException("db down"));
-        assertDoesNotThrow(() -> recorder.record(new PostClosedEvent(post("강남역"))));
+        assertThrows(IllegalStateException.class, () -> recorder.record(new PostClosedEvent(post("강남역"))));
         doThrow(new RuntimeException("x")).when(notifications).notify(any(), any(), any(), any(), any(), any());
-        assertDoesNotThrow(() -> recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING))));
+        assertThrows(RuntimeException.class, () -> recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING))));
     }
 }
