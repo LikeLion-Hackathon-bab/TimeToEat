@@ -61,6 +61,14 @@ public abstract class QaIntegrationSupport {
         return savePost(owner, target, Status.OPEN, LocalDateTime.now().plusHours(2), LocalDateTime.now().plusDays(1));
     }
 
+    /** 친구 맺기: a의 추천 코드를 b가 수령한 행(FriendDirectory의 친구 출처). 초대·태그는 친구에게만 된다. */
+    protected void befriend(MemberEntity a, MemberEntity b) {
+        jdbc.update("insert into referral_code (inviter_id, code, expires_at, used_by_id, used_at, created_at, updated_at) "
+                        + "values (?, ?, ?, ?, ?, ?, ?)",
+                a.getId(), UUID.randomUUID().toString().replace("-", "").substring(0, 16),
+                LocalDateTime.now().plusDays(7), b.getId(), LocalDateTime.now(), LocalDateTime.now(), LocalDateTime.now());
+    }
+
     protected int participationRows(long postId) {
         return jdbc.queryForObject("select count(*) from participation where post_id=?", Integer.class, postId);
     }

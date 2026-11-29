@@ -89,6 +89,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void taggedFriendGetsPostTagged() throws Exception {
         var author = member("김민준"); var friend = member("최서연");
+        befriend(author, friend); // 태그는 친구만
         long id = article(author, List.of(friend.getId(), author.getId()));
         var n = await(friend.getId(), "POST_TAGGED", 1).get(0);
         assertEquals("ALARM", n.get("category"));
