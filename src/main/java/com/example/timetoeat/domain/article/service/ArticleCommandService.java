@@ -38,9 +38,11 @@ public class ArticleCommandService {
     private final ArticleTagRepository tagRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
+    private final MealSuggestionRepository mealSuggestionRepository;
 
     private final Clock clock;
 
@@ -105,6 +107,10 @@ public class ArticleCommandService {
             MemberEntity taggedRef = entityManager.getReference(MemberEntity.class, taggedId);
             tagRepository.save(ArticleTag.of(taggedRef, article));
         }
+
+        // 사진 인식 작업 상태(대기) 행을 글과 같이 만든다. 나중의 상태 기록·고르기가 이미 있는 행만 잠가
+        // 새 글끼리 같은 간격 잠금을 잡지 않는다(MySQL REPEATABLE READ 교착 방지).
+        mealSuggestionRepository.save(MealSuggestion.analyzing(article, MealAnalysisStatus.PENDING));
 
         Long id = article.getId();
 
@@ -173,6 +179,7 @@ public class ArticleCommandService {
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
@@ -201,6 +208,7 @@ public class ArticleCommandService {
      * 토글과 같이 글 행을 먼저 잠가서 같은 글의 좋아요 요청끼리 차례로 처리한다(MySQL 교착 방지).
      */
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         Long authorId = article.getAuthor().getId();
@@ -225,6 +233,7 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
