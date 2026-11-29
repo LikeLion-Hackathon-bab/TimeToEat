@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.article.service;
 
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
+import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -18,18 +19,28 @@ public class ArticleAccess {
 
     private final FriendDirectory friendDirectory;
     private final ArticleTagRepository tagRepository;
+    private final ArticleRepository articleRepository;
 
-    /** 본인이거나 친구면 true. 친구 목록은 30명에서 잘리므로 양쪽 목록을 모두 본다. */
+    /** 본인이거나 친구면 true. */
     public boolean canViewAuthor(Long viewerId, Long authorId) {
         if (viewerId == null || authorId == null) return false;
         if (viewerId.equals(authorId)) return true;
-        return friendDirectory.friendIdsOf(viewerId).contains(authorId)
-                || friendDirectory.friendIdsOf(authorId).contains(viewerId);
+        return friendDirectory.areFriends(viewerId, authorId);
     }
 
     /** 글 목록(밥그릇)을 볼 수 없으면 403. */
     public void requireViewAuthor(Long viewerId, Long authorId) {
         if (!canViewAuthor(viewerId, authorId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+    }
+
+    /**
+     * 좋아요·댓글처럼 글 행을 잠그는 요청은 잠그기 전에 이것으로 먼저 확인한다.
+     * 볼 수 없는 회원이 잠금을 잡고 기다리게 하지 않는다. 글쓴이는 바뀌지 않으므로 잠금 없이 읽어도 된다.
+     */
+    public void requireView(Long viewerId, Long articleId) {
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        requireView(viewerId, article);
     }
 
     /** 글을 볼 수 없으면 글이 없을 때와 같은 404로 답한다(번호로 글이 있는지 알아낼 수 없게). */

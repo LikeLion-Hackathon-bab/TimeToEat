@@ -109,9 +109,9 @@ public class ArticleCommandService {
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        articleAccess.requireView(memberId, article);
 
         Long authorId = article.getAuthor().getId();
         // 개수는 원자 UPDATE, 좋아요 행은 insert ignore / 조건 delete 로 바꾼다(TX-2·TX-3).
@@ -138,9 +138,9 @@ public class ArticleCommandService {
      * 토글과 같이 글 행을 먼저 잠가서 같은 글의 좋아요 요청끼리 차례로 처리한다(MySQL 교착 방지).
      */
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        articleAccess.requireView(memberId, article);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
         if (like && !present) {
@@ -163,9 +163,9 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
+        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        articleAccess.requireView(memberId, article);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
         ArticleComment parent = null;

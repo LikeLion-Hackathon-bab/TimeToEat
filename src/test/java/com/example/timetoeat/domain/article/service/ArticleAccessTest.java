@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.article.service;
 
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
+import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
@@ -9,6 +10,7 @@ import com.example.timetoeat.global.error.exception.CustomException;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
@@ -20,16 +22,15 @@ class ArticleAccessTest {
 
     private final FriendDirectory friends = mock(FriendDirectory.class);
     private final ArticleTagRepository tags = mock(ArticleTagRepository.class);
-    private final ArticleAccess access = new ArticleAccess(friends, tags);
+    private final ArticleRepository articles = mock(ArticleRepository.class);
+    private final ArticleAccess access = new ArticleAccess(friends, tags, articles);
 
     private Article article() {
         Article a = mock(Article.class);
         when(a.getId()).thenReturn(10L);
         when(a.getAuthor()).thenReturn(MemberEntity.builder().id(AUTHOR).build());
-        when(friends.friendIdsOf(FRIEND)).thenReturn(List.of(AUTHOR));
-        when(friends.friendIdsOf(AUTHOR)).thenReturn(List.of(FRIEND));
-        when(friends.friendIdsOf(STRANGER)).thenReturn(List.of());
-        when(friends.friendIdsOf(TAGGED)).thenReturn(List.of());
+        when(friends.areFriends(FRIEND, AUTHOR)).thenReturn(true);
+        when(articles.findById(10L)).thenReturn(Optional.of(a));
         when(tags.findTaggedMemberIdsByArticleId(10L)).thenReturn(List.of(TAGGED));
         return a;
     }
@@ -45,10 +46,12 @@ class ArticleAccessTest {
     }
 
     @Test
-    void 내_친구_목록에는_없어도_작성자의_친구_목록에_있으면_본다() {
-        Article a = article();
-        when(friends.friendIdsOf(FRIEND)).thenReturn(List.of());
-        assertDoesNotThrow(() -> access.requireView(FRIEND, a));
+    void 글_번호로_확인해도_같은_기준이다() {
+        article();
+        assertDoesNotThrow(() -> access.requireView(FRIEND, 10L));
+        assertThrows(CustomException.class, () -> access.requireView(STRANGER, 10L));
+        CustomException e = assertThrows(CustomException.class, () -> access.requireView(FRIEND, 99L));
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
     }
 
     @Test

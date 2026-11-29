@@ -63,6 +63,16 @@ public class FriendDirectory {
         return friendsOf(memberId).stream().map(MemberEntity::getId).toList();
     }
 
+    /**
+     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천 관계 또는 시연 회원끼리)이지만 30명에서 자르지 않는다.
+     * 권한 확인처럼 정확해야 하는 곳에서 쓴다.
+     */
+    public boolean areFriends(Long a, Long b) {
+        if (a == null || b == null || a <= 0 || b <= 0 || a.equals(b)) return false;
+        if (referralRepo.findFriendIds(a).contains(b)) return true;
+        return isDemoMember(a) && isDemoMember(b);
+    }
+
     private boolean isDemoMember(Long memberId) {
         return memberId != null && memberRepo.findById(memberId)
                 .map(m -> DemoAccounts.isDemoEmail(m.getEmail())).orElse(false);
