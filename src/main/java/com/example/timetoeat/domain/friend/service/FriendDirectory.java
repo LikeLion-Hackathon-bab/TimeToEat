@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.friend.service;
 
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.repository.FriendUnlinkRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -21,7 +22,7 @@ import java.util.stream.IntStream;
  * 전에는 빈자리를 최근 가입 회원으로 채워서 모르는 사람의 글이 홈 피드에 보였다. 이제 채우지 않는다.
  * 시연 회원(시연 로그인 5명)끼리는 추천 관계 없이도 서로 친구로 본다. 시연에서 친구 기능을 보여 주기 위해서다.
  * 나 자신과 실제 회원이 아닌 id(0 이하), ACTIVE 가 아닌 회원(탈퇴·정지)은 들어가지 않는다.
- * 친구를 끊은 쌍(friend_unlink)은 추천 관계나 시연 회원이어도 뺀다. 30명 제한은 뺀 뒤에 센다.
+ * 친구를 끊은 쌍(friend_unlink)과 차단 관계(member_block, 어느 쪽이 했든)는 추천 관계나 시연 회원이어도 뺀다. 30명 제한은 뺀 뒤에 센다.
  */
 @Component
 @RequiredArgsConstructor
@@ -34,6 +35,7 @@ public class FriendDirectory {
     private final MemberJpaRepository memberRepo;
     private final ReferralCodeRepository referralRepo;
     private final FriendUnlinkRepository unlinkRepo;
+    private final BlockQueryService blockQuery;
 
     /** 친구 회원(추천 관계는 최근 친구부터, 그다음 시연 회원끼리). */
     public List<MemberEntity> friendsOf(Long memberId) {
@@ -56,6 +58,7 @@ public class FriendDirectory {
 
         // 빼는 규칙은 한 줄씩. 30명 제한은 다 뺀 뒤에 적용한다.
         candidates = excludeUnlinked(memberId, candidates);
+        candidates = excludeBlocked(memberId, candidates);
 
         Map<Long, MemberEntity> byId = new HashMap<>(demoById);
         List<Long> toLoad = candidates.stream().filter(id -> !byId.containsKey(id)).toList();
@@ -78,12 +81,13 @@ public class FriendDirectory {
     }
 
     /**
-     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천 관계 또는 시연 회원끼리, 끊은 쌍 제외)이지만 30명에서 자르지 않는다.
+     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천 관계 또는 시연 회원끼리, 끊은 쌍·차단 관계 제외)이지만 30명에서 자르지 않는다.
      * 권한 확인처럼 정확해야 하는 곳에서 쓴다.
      */
     public boolean areFriends(Long a, Long b) {
         if (a == null || b == null || a <= 0 || b <= 0 || a.equals(b)) return false;
         if (unlinkRepo.isUnlinked(a, b)) return false;
+        if (blockQuery.isBlockedEitherWay(a, b)) return false;
         if (!memberRepo.findById(b).map(MemberEntity::isActive).orElse(false)) return false;
         if (referralRepo.findFriendIds(a).contains(b)) return true;
         return isDemoMember(a) && isDemoMember(b);
@@ -100,6 +104,14 @@ public class FriendDirectory {
         Set<Long> unlinked = new HashSet<>(unlinkRepo.findUnlinkedIds(memberId));
         if (unlinked.isEmpty()) return ids;
         return ids.stream().filter(id -> !unlinked.contains(id)).toList();
+    }
+
+    /** 차단한 회원과 나를 차단한 회원을 뺀다(member_block, 양쪽 방향). */
+    private List<Long> excludeBlocked(Long memberId, List<Long> ids) {
+        if (ids.isEmpty()) return ids;
+        Set<Long> blocked = blockQuery.blockedEitherWay(memberId);
+        if (blocked.isEmpty()) return ids;
+        return ids.stream().filter(id -> !blocked.contains(id)).toList();
     }
 
     private boolean isDemoMember(Long memberId) {

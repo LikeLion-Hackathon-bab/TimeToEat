@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.referral.repository;
 
 import com.example.timetoeat.domain.referral.entity.ReferralCode;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -22,6 +23,8 @@ public interface ReferralCodeRepository extends JpaRepository<ReferralCode, Long
     // 상대가 이미 내 코드로 가입했는지(서로 등록 막기)
     boolean existsByInviter_IdAndUsedBy_Id(Long inviterId, Long usedById);
 
+    /** 내 추천 코드 목록. 받은 사람 이름을 같이 보여 주므로 usedBy 를 한 번에 읽는다(코드마다 회원 조회하던 N+1). */
+    @EntityGraph(attributePaths = "usedBy")
     List<ReferralCode> findAllByInviter_IdOrderByCreatedAtDesc(Long inviterId);
 
     /**
