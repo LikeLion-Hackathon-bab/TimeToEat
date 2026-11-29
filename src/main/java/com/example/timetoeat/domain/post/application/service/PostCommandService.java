@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 
 @RequiredArgsConstructor
@@ -27,15 +28,24 @@ public class PostCommandService implements PostUseCase {
     private final LoadPost loadPost;
     private final PublishPostEvent publishPostEvent;
     private final DeletePost deletePost;
+    private final Clock clock;
 
     @Override
     public void create(MemberId memberId, CreatePostCommand command) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime meetingAt = command.getMeetingAt();
+        // 화면은 지난 시각을 고를 수 없게 막지만 API 로는 들어올 수 있어 서버에서도 막는다(400).
+        if (!meetingAt.isAfter(now)) {
+            throw new IllegalArgumentException("만날 시간은 지금보다 뒤여야 합니다.");
+        }
+        // 모집은 2시간 동안 받되, 만날 시간이 그보다 가까우면 만날 시간에 끝낸다.
+        LocalDateTime recruitUntil = now.plusHours(2);
         Post post = Post.withoutId(
                 memberId,
                 command.getTargetCount(),
                 Status.OPEN,
-                LocalDateTime.now(),
-                LocalDateTime.now().plusHours(2),
+                now,
+                recruitUntil.isBefore(meetingAt) ? recruitUntil : meetingAt,
                 command.getMeetingAt(),
                 command.getLocation(),
                 command.getMessage()

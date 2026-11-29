@@ -32,7 +32,15 @@ class PostInputBoundsIT extends QaIntegrationSupport {
     }
 
     private static String meetingAt() {
-        return LocalDateTime.now().plusDays(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+        return at(LocalDateTime.now().plusDays(1));
+    }
+
+    private static String at(LocalDateTime time) {
+        return time.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+    }
+
+    private static String body(String meetingAt) {
+        return "{\"targetCount\":2,\"meetingAt\":\"" + meetingAt + "\",\"location\":\"강남역\",\"message\":\"점심\"}";
     }
 
     private ResultActions create(long me, String json) throws Exception {
@@ -67,5 +75,28 @@ class PostInputBoundsIT extends QaIntegrationSupport {
                 + "\",\"message\":\"" + "가".repeat(100) + "\"}")
                 .andExpect(status().isCreated());
         assertEquals(1, postsOf(me));
+    }
+
+    @Test
+    void pastMeetingAtIs400AndStoresNothing() throws Exception {
+        long me = member("지난시각").getId();
+        for (LocalDateTime past : new LocalDateTime[]{LocalDateTime.now().minusDays(1), LocalDateTime.now().minusMinutes(1)}) {
+            create(me, body(at(past))).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUEST_001"));
+        }
+        assertEquals(0, postsOf(me));
+    }
+
+    @Test
+    void recruitmentEndsAtMeetingTimeWhenItIsWithinTwoHours() throws Exception {
+        long soon = member("곧만남").getId();
+        create(soon, body(at(LocalDateTime.now().plusMinutes(30)))).andExpect(status().isCreated());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from post where member_id=? and expired_at = meeting_at", Integer.class, soon));
+
+        long later = member("내일만남").getId();
+        create(later, body(meetingAt())).andExpect(status().isCreated());
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from post where member_id=? and timestampdiff(minute, created_at, expired_at) = 120",
+                Integer.class, later));
     }
 }
