@@ -22,6 +22,10 @@ public class ProfileDetailResponse {
     private List<String> customAllergyLabels;
     /** true면 공개 범위(본인·친구·같은 초대/공고) 밖이라 알레르기 두 목록을 비워서 줬다는 뜻. "알레르기 없음"과 구분용. */
     private boolean allergiesHidden;
+    /** 내 정보 버전. 본인 조회에만 준다(다른 회원 조회는 null). 수정 저장 때 그대로 돌려보낸다. */
+    private Long version;
+    /** 음식 취향 버전(revision). 본인 조회에만 준다. 취향을 한 번도 저장하지 않았으면 0. */
+    private Long preferenceRevision;
 
     @Builder
     private ProfileDetailResponse(Long memberId, String userName, String profileImageUrl,
@@ -30,7 +34,9 @@ public class ProfileDetailResponse {
                                   List<PreferenceItem> dislikes,
                                   List<PreferenceItem> allergies,
                                   List<String> customAllergyLabels,
-                                  boolean allergiesHidden) {
+                                  boolean allergiesHidden,
+                                  Long version,
+                                  Long preferenceRevision) {
 
         this.memberId = memberId;
         this.userName = userName;
@@ -42,6 +48,8 @@ public class ProfileDetailResponse {
         this.allergies = allergies;
         this.customAllergyLabels = customAllergyLabels == null ? List.of() : customAllergyLabels;
         this.allergiesHidden = allergiesHidden;
+        this.version = version;
+        this.preferenceRevision = preferenceRevision;
     }
 
     public static ProfileDetailResponse of(MemberEntity m,
@@ -62,6 +70,19 @@ public class ProfileDetailResponse {
                 .customAllergyLabels(customAllergyLabels)
                 .allergiesHidden(allergiesHidden)
                 .build();
+    }
+
+    /** 본인 조회: 수정 화면이 저장 때 돌려보낼 두 버전(내 정보·취향)을 함께 준다. */
+    public static ProfileDetailResponse ofMine(MemberEntity m,
+                                               List<PreferenceItem> likes,
+                                               List<PreferenceItem> dislikes,
+                                               List<PreferenceItem> allergies,
+                                               List<String> customAllergyLabels,
+                                               long preferenceRevision) {
+        ProfileDetailResponse r = of(m, likes, dislikes, allergies, customAllergyLabels, false);
+        r.version = m.getProfileVersion();
+        r.preferenceRevision = preferenceRevision;
+        return r;
     }
 
     @Getter
