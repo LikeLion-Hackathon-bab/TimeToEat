@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.*;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -35,6 +36,7 @@ public class ArticleCommandService {
     private final ArticleCommentRepository commentRepository;
     private final ArticleTagRepository tagRepository;
     private final MemberJpaRepository memberRepository;
+    private final FriendDirectory friendDirectory;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
 
@@ -48,6 +50,10 @@ public class ArticleCommandService {
         if (ids.stream().anyMatch(id -> id == null || id <= 0)
                 || (!ids.isEmpty() && memberRepository.countByIdIn(ids) != ids.size())) {
             throw new CustomException(GlobalErrorCode.BAD_REQUEST, "태그할 회원이 올바르지 않습니다.");
+        }
+        // 태그 후보 화면과 같은 출처(FriendDirectory). 친구가 아닌 회원을 태그해 알림·피드 노출을 만들지 못하게 한다
+        if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
+            throw new CustomException(ArticleErrorCode.TAG_NOT_FRIEND);
         }
 
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, authorId);

@@ -53,6 +53,7 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     void articleCreationWritesMealLogAndMealStatusForAuthorAndTagged() throws Exception {
         var author = member("작성자");
         var friend = member("태그친구");
+        befriend(author, friend); // 태그는 친구만
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
                 .thenReturn(InferenceResultDto.of("01011001", "초밥", 0.93, OffsetDateTime.now(ZoneOffset.ofHours(9))));
 
