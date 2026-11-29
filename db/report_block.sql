@@ -34,5 +34,6 @@ CREATE TABLE IF NOT EXISTS report (
     UNIQUE KEY uk_report_reporter_target (reporter_id, target_type, target_id),
     KEY idx_report_status_created (status, created_at),
     KEY idx_report_target_member (target_member_id),
+    KEY idx_report_target (target_type, target_id, status),
     CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES member (id)
 );
