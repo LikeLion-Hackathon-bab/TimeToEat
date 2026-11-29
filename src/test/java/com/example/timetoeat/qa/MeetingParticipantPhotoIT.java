@@ -70,7 +70,9 @@ class MeetingParticipantPhotoIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.participants[0].userId").value(owner.getId()))
                 .andExpect(jsonPath("$.data.participants[0].profileImageUrl").value("https://cdn.example.invalid/owner.png"))
                 .andExpect(jsonPath("$.data.participants[1].userId").value(friend.getId()))
-                .andExpect(jsonPath("$.data.participants[1].profileImageUrl").doesNotExist());
+                // 사진이 없으면 키는 있고 값이 null
+                .andExpect(jsonPath("$.data.participants[1].profileImageUrl").exists())
+                .andExpect(jsonPath("$.data.participants[1].profileImageUrl").value(org.hamcrest.Matchers.nullValue()));
         mvc.perform(get("/api/v1/meetings").with(as(owner.getId())))
                 .andExpect(jsonPath("$.data[0].participants[0].profileImageUrl").value("https://cdn.example.invalid/owner.png"));
     }
