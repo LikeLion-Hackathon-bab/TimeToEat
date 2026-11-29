@@ -15,7 +15,6 @@ import com.example.timetoeat.domain.post.domain.event.PostExpiredEvent;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.global.util.DomainEvent;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashSet;
@@ -25,7 +24,6 @@ import java.util.Set;
  * notification-queue 로 들어온 도메인 이벤트를 알림(§14.2)으로 바꾼다.
  * 현재 이벤트가 있는 4종만 다룬다: 초대 발송 / 초대 수락 / 초대 거절 / 밥약 매칭 완료(마감·인원 충족·만료).
  */
-@Slf4j
 @Component
 @RequiredArgsConstructor
 public class NotificationEventRecorder {
@@ -34,18 +32,19 @@ public class NotificationEventRecorder {
     private final MemberJpaRepository members;
     private final LoadParticipation loadParticipation;
 
+    /**
+     * 실패하면 예외를 그대로 올린다. 리스너 재시도(application-prod.yml, 5번)가 다시 부르고,
+     * 끝내 실패하면 dead-letter 큐에 남는다(RabbitDeadLetterConfig). 무한 재전달은 default-requeue-rejected=false 가 막는다.
+     * 다시 불려도 이미 만든 알림은 dedupKey 로 건너뛰므로 한 사람에게 두 번 가지 않는다.
+     * (예전에는 여기서 예외를 삼켜 DB가 잠깐 끊기면 메시지가 정상 처리로 끝나고 알림이 사라졌다.)
+     */
     public void record(DomainEvent event) {
-        try {
-            if (event instanceof InvitationSentEvent e) onInvitationSent(e.invitation());
-            else if (event instanceof InvitationAcceptedEvent e) onInvitationAccepted(e.invitationMatchingResult().invitation());
-            else if (event instanceof InvitationRejectedEvent e) onInvitationRejected(e.invitation());
-            else if (event instanceof PostClosedEvent e) onMatched(e.post());
-            else if (event instanceof PostCompletedEvent e) onMatched(e.post());
-            else if (event instanceof PostExpiredEvent e) onMatched(e.post());
-        } catch (RuntimeException ex) {
-            // 알림 실패가 메시지 재전달 루프를 만들지 않도록 기록만 한다.
-            log.warn("notification record failed event={} msg={}", event.getClass().getSimpleName(), ex.getMessage());
-        }
+        if (event instanceof InvitationSentEvent e) onInvitationSent(e.invitation());
+        else if (event instanceof InvitationAcceptedEvent e) onInvitationAccepted(e.invitationMatchingResult().invitation());
+        else if (event instanceof InvitationRejectedEvent e) onInvitationRejected(e.invitation());
+        else if (event instanceof PostClosedEvent e) onMatched(e.post());
+        else if (event instanceof PostCompletedEvent e) onMatched(e.post());
+        else if (event instanceof PostExpiredEvent e) onMatched(e.post());
     }
 
     private void onInvitationSent(Invitation inv) {

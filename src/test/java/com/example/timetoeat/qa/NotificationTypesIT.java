@@ -203,7 +203,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
         var p = savePost(owner, 1, Status.CLOSED, LocalDateTime.now().plusHours(1), meetingAt);
         participations.save(new ParticipationEntity(p, friend));
         for (int i = 0; i < 2; i++)
-            mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", "qa-room-key")
+            mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", ROOM_KEY)
                     .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"초밥집\"}")).andExpect(status().isNoContent());
         for (var who : List.of(owner, friend)) {
             var n = await(who.getId(), "MEETING_CONFIRMED", 1).get(0);
@@ -212,13 +212,13 @@ class NotificationTypesIT extends QaIntegrationSupport {
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + p.getId(), n.get("url"));
         }
         // 다른 식당으로 409 → 알림 늘지 않음
-        mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", "qa-room-key")
+        mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", ROOM_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"국밥집\"}")).andExpect(status().isConflict());
         await(owner.getId(), "MEETING_CONFIRMED", 1);
 
         var inviter = member("송하린"); var invitee = member("노지호");
         long inv = invitations.save(new InvitationEntity(null, inviter, invitee, "밥", InvitationStatus.APPROVED, LocalDateTime.now())).getId();
-        mvc.perform(post("/api/v1/meetings/invitations/" + inv + "/result").header("X-Room-Key", "qa-room-key")
+        mvc.perform(post("/api/v1/meetings/invitations/" + inv + "/result").header("X-Room-Key", ROOM_KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"meetingAt\":\"2026-12-04T13:00:00+09:00\",\"location\":\"신촌\",\"restaurant\":\"국수집\"}"))
                 .andExpect(status().isNoContent());
