@@ -81,6 +81,18 @@ public class PreferenceCommandService {
         profileRepo.save(profile);
     }
 
+    /** 알레르기 동의를 철회하면 저장된 알레르기(고른 성분·직접 입력)를 지운다. 좋아요·싫어요는 그대로. */
+    @Transactional
+    public void clearAllergies(Long memberId) {
+        prefRepo.deleteByMember_IdAndType(memberId, PreferenceType.ALLERGY);
+        customAllergyRepo.deleteAllOfMember(memberId);
+        em.flush();
+        profileRepo.findById(memberId).ifPresent(profile -> {
+            profile.bumpRevision();
+            profileRepo.save(profile);
+        });
+    }
+
     private void replace(MemberEntity member, PreferenceType type, List<String> codes, Map<String, FoodCode> map) {
         prefRepo.deleteByMember_IdAndType(member.getId(), type);
         // 파생 delete는 엔티티를 지우기만 하고 flush 때 insert가 먼저 실행된다.
