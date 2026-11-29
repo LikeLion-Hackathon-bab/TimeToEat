@@ -20,7 +20,6 @@ import org.springframework.http.HttpStatus;
 public class InvitationCommandController {
     private final InvitationUseCase invitationUseCase;
     private final com.example.timetoeat.domain.invitation.application.service.InvitationRoomService rooms;
-    private final com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving;
 
     @PostMapping("/{id}/enter")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -66,10 +65,13 @@ public class InvitationCommandController {
         return ApiResponse.success("success");
     }
 
-    /** 수락된 초대의 대기실에서 나가기(F46). 보낸 사람·받은 사람 모두 가능. */
+    /**
+     * 초대 취소. 대기 중이면 보낸 사람만 취소한다(#344). 수락된 초대면 대기실에서 나간다(F46, 보낸 사람·받은 사람 모두).
+     * 204(이미 취소된 초대도 204), 403 받은 사람이 대기 중 초대 취소, 404, 409 마감 지남·이미 처리됨·확정됨.
+     */
     @PostMapping("/{invitationId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@AuthenticationPrincipal(expression = "memberId") Long memberId, @PathVariable long invitationId) {
-        leaving.cancelInvitation(memberId, invitationId);
+        invitationUseCase.cancelInvitation(memberId == null ? null : new MemberId(memberId), new InvitationId(invitationId));
     }
 }

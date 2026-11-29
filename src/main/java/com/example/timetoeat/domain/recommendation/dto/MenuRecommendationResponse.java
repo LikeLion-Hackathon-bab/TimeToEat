@@ -21,7 +21,13 @@ public record MenuRecommendationResponse(
         this(items, excludedCodes, false, false, false);
     }
 
-    /** score 는 추천 서버 점수다. 지금 서버는 취향을 무작위로 만들어 의미가 없다(화면은 쓰지 않는다). */
-    public record Item(String code, String label, Double score, List<String> reasons) {
+    /**
+     * score 는 추천 서버 점수다. 지금 서버는 취향을 무작위로 만들어 의미가 없다(화면은 쓰지 않는다).
+     * recent = 최근 3일 안에 먹은 메뉴(recentMode=PENALIZE 일 때만 true 가 될 수 있다).
+     */
+    public record Item(String code, String label, Double score, List<String> reasons, boolean recent) {
+        public Item(String code, String label, Double score, List<String> reasons) {
+            this(code, label, score, reasons, false);
+        }
     }
 }
