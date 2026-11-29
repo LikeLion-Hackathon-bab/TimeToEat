@@ -3,6 +3,7 @@ package com.example.timetoeat.global.auth.jwt;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.global.auth.model.Role;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
@@ -97,6 +98,26 @@ public class JwtProvider {
             // java.lang 쪽이라 jjwt 서명 예외를 잡지 못해 500 이 났다.
             throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
         }
+    }
+
+    /**
+     * Authorization 헤더로 온 access 토큰을 검증하고 내용을 돌려준다.
+     * 서명·만료 검사(validate)에 더해, refresh 토큰을 access 자리에 넣었거나
+     * 회원 번호·역할 값이 없는 토큰도 INVALID_TOKEN(401)으로 막는다. 그냥 두면 NPE 로 500 이 난다.
+     */
+    public Claims validateAccess(String token) {
+        validate(token);
+        Claims claims = getPayload(token);
+        if ("refresh".equals(claims.get("typ", String.class))) {
+            throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+        }
+        try {
+            Long.valueOf(claims.getSubject());
+            Role.valueOf(claims.get("role", String.class));
+        } catch (RuntimeException e) {
+            throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+        }
+        return claims;
     }
 
     public Claims getPayload(String token) {
