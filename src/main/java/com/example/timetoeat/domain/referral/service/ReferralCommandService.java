@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.referral.service;
 
+import com.example.timetoeat.domain.friend.service.FriendUnlinkService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -25,6 +26,7 @@ public class ReferralCommandService {
 
     private final ReferralCodeRepository referralRepo;
     private final MemberJpaRepository memberRepo;
+    private final FriendUnlinkService friendUnlinkService;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final ReferralIdentityGuard identities;
     private final Clock clock;
@@ -56,7 +58,7 @@ public class ReferralCommandService {
     @Value("${app.referral.ttl-days:7}")
     private int ttlDays;
 
-    // 초대 코드는 가입하고 이 기간 안에만 등록한다(기존 회원끼리 보상만 노린 등록 막기)
+    // 가입하고 이 기간 안에 등록한 초대만 보상한다(기존 회원끼리 보상만 노린 등록 막기)
     @Value("${app.referral.redeem-window-days:7}")
     private int redeemWindowDays = 7;
 
@@ -115,17 +117,20 @@ public class ReferralCommandService {
         // 회원당 1회: 다른 추천인의 코드를 또 등록해 추천 보상을 반복 수령하지 못하게
         if (referralRepo.existsByUsedBy_Id(me.getId()))
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
-        // 새로 가입한 회원만. 오래된 회원끼리 코드를 주고받아 보상만 받지 못하게
-        if (me.getCreatedAt() != null && me.getCreatedAt().plusDays(redeemWindowDays).isBefore(now))
-            throw new CustomException(ReferralErrorCode.NOT_NEW_MEMBER);
-        // 서로 등록 금지: 상대가 이미 내 코드로 가입했다면 거꾸로는 안 된다
-        if (referralRepo.existsByInviter_IdAndUsedBy_Id(me.getId(), entity.getInviter().getId()))
-            throw new CustomException(ReferralErrorCode.MUTUAL_REFERRAL);
-        // 같은 카카오 계정은 탈퇴 뒤 다시 가입해도 한 번만
-        if (!identities.claim(me.getId(), now))
-            throw new CustomException(ReferralErrorCode.REJOINED_ACCOUNT);
+
+        // 친구를 끊은 쌍: 끊긴 쪽이 끊기 전 코드로 혼자 되돌리는 등록은 코드·등록 기회·쿠폰을 쓰기 전에 거절한다
+        if (!friendUnlinkService.mayRelinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt()))
+            throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
 
         entity.markUsed(me, now);
+        // 친구 맺기(코드 등록)는 그대로 두고, 보상만 노린 경우는 보상 대상에서 뺀다(#354)
+        //  - 가입하고 7일이 지난 회원: 오래된 회원끼리 코드를 주고받아 쿠폰만 받지 못하게
+        //  - 상대가 이미 내 코드로 가입한 경우(서로 등록)
+        //  - 같은 카카오 계정으로 이미 초대 코드를 등록한 적이 있는 경우(탈퇴 뒤 재가입)
+        boolean eligible = isNewMember(me, now)
+                && !referralRepo.existsByInviter_IdAndUsedBy_Id(me.getId(), entity.getInviter().getId())
+                && identities.claim(me.getId(), now);
+        if (!eligible) entity.markIneligible();
         try {
             // 서로 다른 코드로 동시에 들어온 두 요청은 위 검사를 함께 통과할 수 있다 → uk_referral_code_used_by 가 막는다.
             // 쿠폰 발급 전에 flush 해 충돌을 여기서 받는다.
@@ -133,8 +138,14 @@ public class ReferralCommandService {
         } catch (DataIntegrityViolationException dup) {
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
         }
+        // 전에 서로 친구를 끊었던 쌍이면 다시 친구가 된다(등록 전에 허용되는지 확인함)
+        friendUnlinkService.relink(entity.getInviter().getId(), me.getId());
         // 쿠폰은 여기서 주지 않는다. 가입한 사람이 첫 식사 인증을 하면 ReferralRewardService 가 두 사람에게 준다(#354)
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
-                entity.getId(), entity.getInviter().getId(), me.getId()));
+                entity.getId(), entity.getInviter().getId(), me.getId(), eligible));
+    }
+
+    private boolean isNewMember(MemberEntity me, LocalDateTime now) {
+        return me.getCreatedAt() == null || !me.getCreatedAt().plusDays(redeemWindowDays).isBefore(now);
     }
 }

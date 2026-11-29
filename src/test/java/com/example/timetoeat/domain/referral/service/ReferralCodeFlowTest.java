@@ -38,7 +38,7 @@ class ReferralCodeFlowTest {
         codes = mock(ReferralCodeRepository.class);
         members = mock(MemberJpaRepository.class);
         identities = anyIdentity();
-        command = new ReferralCommandService(codes, members, e -> {}, identities, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        command = new ReferralCommandService(codes, members, org.mockito.Mockito.mock(com.example.timetoeat.domain.friend.service.FriendUnlinkService.class, inv -> inv.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null), e -> {}, identities, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
         ReflectionTestUtils.setField(command, "ttlDays", 7);
         ReflectionTestUtils.setField(command, "configuredBaseUrl", "");
         ReflectionTestUtils.setField(command, "clientBaseUrl", "https://babmuckdang.vercel.app/");
@@ -164,36 +164,44 @@ class ReferralCodeFlowTest {
         assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, error(() -> query.getMyReferrals(99L)));
     }
 
-    // 보상만 노린 등록 막기(#354)
+    // 보상만 노린 등록은 친구는 맺되 보상 대상에서 뺀다(#354)
     @Test
-    void memberWhoJoinedMoreThanSevenDaysAgoCannotRedeem() {
+    void memberWhoJoinedMoreThanSevenDaysAgoBecomesFriendWithoutReward() {
         ReflectionTestUtils.setField(invitee, "createdAt", NOW.minusDays(7).minusSeconds(1));
         var c = code("OLDMEMBER0", inviter, NOW.plusDays(1));
         when(codes.findForUpdateByCode("OLDMEMBER0")).thenReturn(Optional.of(c));
-        assertEquals(ReferralErrorCode.NOT_NEW_MEMBER, error(() -> command.redeem(2L, "OLDMEMBER0")));
-        assertFalse(c.isUsed());
-
-        ReflectionTestUtils.setField(invitee, "createdAt", NOW.minusDays(7));
         command.redeem(2L, "OLDMEMBER0");
         assertTrue(c.isUsed());
+        assertEquals(com.example.timetoeat.domain.referral.entity.ReferralRewardStatus.INELIGIBLE, c.getRewardStatus());
+        verify(identities, never()).claim(any(), any());
     }
 
     @Test
-    void cannotRedeemCodeOfSomeoneWhoJoinedWithMyCode() {
+    void joinedExactlySevenDaysAgoIsStillEligible() {
+        ReflectionTestUtils.setField(invitee, "createdAt", NOW.minusDays(7));
+        var c = code("EDGEMEMBER", inviter, NOW.plusDays(1));
+        when(codes.findForUpdateByCode("EDGEMEMBER")).thenReturn(Optional.of(c));
+        command.redeem(2L, "EDGEMEMBER");
+        assertEquals(com.example.timetoeat.domain.referral.entity.ReferralRewardStatus.PENDING, c.getRewardStatus());
+    }
+
+    @Test
+    void redeemingCodeOfSomeoneWhoJoinedWithMyCodeIsNotRewarded() {
         when(codes.existsByInviter_IdAndUsedBy_Id(2L, 1L)).thenReturn(true);
         var c = code("MUTUAL0000", inviter, NOW.plusDays(1));
         when(codes.findForUpdateByCode("MUTUAL0000")).thenReturn(Optional.of(c));
-        assertEquals(ReferralErrorCode.MUTUAL_REFERRAL, error(() -> command.redeem(2L, "MUTUAL0000")));
-        assertFalse(c.isUsed());
+        command.redeem(2L, "MUTUAL0000");
+        assertEquals(com.example.timetoeat.domain.referral.entity.ReferralRewardStatus.INELIGIBLE, c.getRewardStatus());
     }
 
     @Test
-    void sameKakaoAccountRejoiningCannotRedeemAgain() {
+    void sameKakaoAccountRejoiningIsNotRewardedAgain() {
         when(identities.claim(eq(2L), any())).thenReturn(false);
         var c = code("REJOIN0000", inviter, NOW.plusDays(1));
         when(codes.findForUpdateByCode("REJOIN0000")).thenReturn(Optional.of(c));
-        assertEquals(ReferralErrorCode.REJOINED_ACCOUNT, error(() -> command.redeem(2L, "REJOIN0000")));
-        assertFalse(c.isUsed());
+        command.redeem(2L, "REJOIN0000");
+        assertTrue(c.isUsed());
+        assertEquals(com.example.timetoeat.domain.referral.entity.ReferralRewardStatus.INELIGIBLE, c.getRewardStatus());
     }
 
     static ReferralIdentityGuard anyIdentity() {

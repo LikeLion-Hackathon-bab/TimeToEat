@@ -1,6 +1,11 @@
 package com.example.timetoeat.domain.recommendation.service;
 
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
+import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberFoodPreference;
+import com.example.timetoeat.domain.preference.entity.PreferenceType;
+import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
 import com.example.timetoeat.infra.ai.RecommendGateway;
 import lombok.RequiredArgsConstructor;
@@ -12,8 +17,22 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+/**
+ * 개인 메뉴 추천(SCR-24).
+ * <p>추천 서버(recommend-ai)는 회원 DB가 없어 취향 점수를 무작위로 만들고, 이유 문구도 여러 명 투표용("전원 평균 취향 높음")이다.
+ * 그래서 후보만 받아 오고, 거르기·줄 세우기·이유 문구는 여기서 회원 데이터로 한다(#362).
+ * 거르는 규칙은 투표 후보(Socket menu-candidates.ts)와 같다.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -21,20 +40,148 @@ public class MenuRecommendationService {
 
     /** 기획 문서 §8.5: 최근 72시간(3일) 식사 제외 */
     private static final int EXCLUDE_DAYS = 3;
+    /** 추천 메뉴의 절반쯤이 반찬이고 알레르기로 더 빠지니 넉넉히 받는다(Socket MENU_RECOMMEND_TOP_K 와 같다) */
+    static final int CANDIDATE_POOL = 80;
+    /** "많이 먹은 메뉴"를 볼 기간 */
+    static final int POPULAR_DAYS = 14;
+    /** 몇 명 이상 먹었을 때 이유로 보여 줄지. 한두 명이면 누가 먹었는지 짐작할 수 있어 3명부터 */
+    static final int POPULAR_MIN_EATERS = 3;
 
     private final RecommendGateway gateway;
     private final MealLogRepository mealLogRepository;
+    private final MemberFoodPreferenceRepository preferenceRepository;
+    private final MemberCustomAllergyRepository customAllergyRepository;
+    private final MenuProfiles menuProfiles;
     private final Clock clock;
 
+    // 트랜잭션을 두지 않는다. 추천 서버를 기다리는 동안 DB 연결을 쥐고 있지 않게 하려고(조회는 각각 짧게 끝난다)
     public MenuRecommendationResponse recommendForMe(Long meId, int topK) {
         int k = Math.max(1, Math.min(topK, 10));
+        Instant now = Instant.now(clock);
         // 추천 서버는 식사 기록을 모른다. 최근 먹은 코드를 여기서 읽어 넘긴다.
-        List<String> recent = mealLogRepository.findCodesSince(meId, Instant.now(clock).minus(Duration.ofDays(EXCLUDE_DAYS)));
+        List<String> recent = mealLogRepository.findCodesSince(meId, now.minus(Duration.ofDays(EXCLUDE_DAYS)));
+        Taste taste = loadTaste(meId);
+
+        MenuRecommendationResponse ai;
         try {
-            return gateway.recommendForMember(meId, EXCLUDE_DAYS, k, recent);
+            ai = gateway.recommendForMember(meId, EXCLUDE_DAYS, CANDIDATE_POOL, recent);
         } catch (RuntimeException e) {
             log.warn("AI recommend failed member={} msg={}", meId, e.getMessage());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "메뉴 추천 서버에 연결하지 못했어요.");
         }
+
+        Map<String, Long> eaters = countEaters(meId, now.minus(Duration.ofDays(POPULAR_DAYS)));
+        List<Ranked> ranked = new ArrayList<>();
+        List<MenuRecommendationResponse.Item> candidates = ai.items() == null ? List.of() : ai.items();
+        Set<String> seenLabels = new HashSet<>();
+        for (int i = 0; i < candidates.size(); i++) {
+            MenuRecommendationResponse.Item item = candidates.get(i);
+            MenuProfiles.Profile p = menuProfiles.get(item.code());
+            if (p != null && !p.meal()) continue; // 반찬·김치·떡·국은 한 끼 추천에서 뺀다
+            if (blocked(item, p, taste)) continue;
+            if (!seenLabels.add(item.label())) continue; // 이름이 같은 메뉴는 한 번만
+            ranked.add(new Ranked(item, p, tasteScore(p, taste), eaters.getOrDefault(item.code(), 0L), i));
+        }
+        // 취향 점수 → 최근 많이 먹은 회원 수 → 추천 서버 순서
+        ranked.sort(Comparator.comparingInt(Ranked::taste).reversed()
+                .thenComparing(Comparator.comparingLong(Ranked::eaters).reversed())
+                .thenComparingInt(Ranked::order));
+
+        boolean ateRecently = !recent.isEmpty();
+        List<MenuRecommendationResponse.Item> items = ranked.stream().limit(k)
+                .map(r -> new MenuRecommendationResponse.Item(
+                        r.item().code(), r.item().label(), r.item().score(), reasons(r, taste, ateRecently)))
+                .toList();
+        return new MenuRecommendationResponse(
+                items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy());
+    }
+
+    /**
+     * 사실인 것만 이유로 쓴다. 근거가 없으면 빈 목록. 화면이 첫 이유를 목록 오른쪽에 보여 주니 중요한 것부터 둔다.
+     * 싫어하는 종류·재료는 빼지 않고 뒤로 보내므로, 그래도 올라오면 그 사실을 먼저 알린다.
+     */
+    private static List<String> reasons(Ranked r, Taste taste, boolean ateRecently) {
+        List<String> out = new ArrayList<>(2);
+        boolean disliked = r.profile() != null && dislikes(r.profile(), taste);
+        if (disliked) {
+            out.add("싫어하는 음식이 들었을 수 있어요");
+        } else if (r.profile() != null) {
+            r.profile().c().stream()
+                    .filter(taste.likeLabels()::containsKey)
+                    .findFirst()
+                    .ifPresent(c -> out.add("좋아하는 " + taste.likeLabels().get(c) + " 메뉴"));
+        }
+        if (r.eaters() >= POPULAR_MIN_EATERS) {
+            out.add("최근 2주 " + r.eaters() + "명이 먹은 메뉴");
+        }
+        // 최근 3일 기록이 있을 때만 의미가 있다(기록이 없으면 모든 메뉴가 '안 먹은 메뉴'다)
+        if (ateRecently && out.size() < 2) {
+            out.add("최근 3일 동안 안 먹은 메뉴");
+        }
+        return out;
+    }
+
+    /** 알레르기·못 먹는 재료가 들었거나, 직접 입력한 알레르기 글자가 메뉴 이름에 있으면 뺀다 */
+    private static boolean blocked(MenuRecommendationResponse.Item item, MenuProfiles.Profile p, Taste taste) {
+        // 재료 정보가 없는 메뉴는 확인할 수 없다. 알레르기를 등록했으면 올리지 않는다(Socket #97 과 같다)
+        if (p == null && !taste.allergies().isEmpty()) return true;
+        if (p != null && p.a().stream().anyMatch(taste.allergies()::contains)) return true;
+        String label = item.label() == null ? "" : item.label();
+        return taste.customAllergies().stream().anyMatch(label::contains);
+    }
+
+    /** 좋아하는 음식 종류면 +1, 싫어하는 종류·재료면 -2. 싫어하는 메뉴는 빼지 않고 뒤로 보낸다 */
+    private static int tasteScore(MenuProfiles.Profile p, Taste taste) {
+        if (p == null) return 0;
+        int score = 0;
+        if (p.c().stream().anyMatch(taste.likeLabels()::containsKey)) score += 1;
+        if (dislikes(p, taste)) score -= 2;
+        return score;
+    }
+
+    private static boolean dislikes(MenuProfiles.Profile p, Taste taste) {
+        return p.c().stream().anyMatch(taste.dislikes()::contains) || p.a().stream().anyMatch(taste.dislikes()::contains);
+    }
+
+    private Taste loadTaste(Long meId) {
+        Map<String, String> likes = new LinkedHashMap<>();
+        for (MemberFoodPreference p : preferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(meId, PreferenceType.LIKE)) {
+            likes.put(p.getFoodCode().getCode(), p.getFoodCode().getLabel());
+        }
+        Set<String> dislikes = codes(meId, PreferenceType.DISLIKE);
+        Set<String> allergies = codes(meId, PreferenceType.ALLERGY);
+        List<String> custom = customAllergyRepository.findByMember_IdOrderBySortOrderAscIdAsc(meId).stream()
+                .map(MemberCustomAllergy::getLabel)
+                .filter(s -> s != null && !s.isBlank())
+                .map(String::trim)
+                .toList();
+        return new Taste(likes, dislikes, allergies, custom);
+    }
+
+    private Set<String> codes(Long meId, PreferenceType type) {
+        return preferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(meId, type).stream()
+                .map(p -> p.getFoodCode().getCode())
+                .collect(Collectors.toSet());
+    }
+
+    private Map<String, Long> countEaters(Long meId, Instant since) {
+        Map<String, Long> out = new HashMap<>();
+        for (Object[] row : mealLogRepository.countEatersSince(meId, since)) {
+            if (row[0] != null && row[1] instanceof Number n) out.put(String.valueOf(row[0]), n.longValue());
+        }
+        return out;
+    }
+
+    private record Taste(Map<String, String> likeLabels, Set<String> dislikes, Set<String> allergies, List<String> customAllergies) {
+        boolean hasAllergy() {
+            return !allergies.isEmpty() || !customAllergies.isEmpty();
+        }
+
+        boolean any() {
+            return !likeLabels.isEmpty() || !dislikes.isEmpty() || !allergies.isEmpty() || !customAllergies.isEmpty();
+        }
+    }
+
+    private record Ranked(MenuRecommendationResponse.Item item, MenuProfiles.Profile profile, int taste, long eaters, int order) {
     }
 }
