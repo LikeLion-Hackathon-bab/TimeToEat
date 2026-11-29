@@ -59,6 +59,8 @@ public class ArticleAiCommandService {
     public void upsertInferredMealLog(Long articleId, AiInferenceUpsertRequest req) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 후보 행이 없던 글은 잠그기 전에 글을 이미 읽어 두었다(같은 엔티티가 돌아온다). 잠근 뒤 값으로 다시 읽는다.
+        em.refresh(article);
 
         LocalDateTime mealAtKst = LocalDateTime.of(article.getMealDate(), article.getMealTime());
         LocalDateTime posted = article.getCreatedAt();
