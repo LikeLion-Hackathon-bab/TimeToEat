@@ -94,7 +94,7 @@ public class ReferralRewardService {
         Long inviteeCoupon = coupons.issueRewardCoupon(inviteeId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITEE").getCouponId();
         Long inviterCoupon = null;
         // 초대한 사람이 탈퇴·정지됐으면 가입한 사람만 받는다
-        if (inviterActive && referrals.countByInviter_IdAndInviterCouponIdIsNotNull(inviterId) < inviterRewardLimit) {
+        if (inviterActive && referrals.countInviterRewardsLocking(inviterId) < inviterRewardLimit) {
             inviterCoupon = coupons.issueRewardCoupon(inviterId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITER").getCouponId();
         } else {
             log.info("referral inviter reward limit reached inviterId={} referralId={}", inviterId, ref.getId());

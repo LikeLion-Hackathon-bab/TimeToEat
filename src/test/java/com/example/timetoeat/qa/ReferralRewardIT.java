@@ -233,4 +233,31 @@ class ReferralRewardIT extends QaIntegrationSupport {
         assertEquals("PENDING", status(pair[1]));
         assertEquals("INELIGIBLE", status(pair[0]));
     }
+
+    // 같은 초대한 사람의 친구 여럿이 동시에 첫 인증을 해도 초대한 사람 쿠폰은 한도를 넘지 않는다(리뷰 M1)
+    @Test
+    void inviterLimitHoldsWhenManyInviteesQualifyAtOnce() throws Exception {
+        ReflectionTestUtils.setField(rewards, "inviterRewardLimit", 2);
+        var inviter = member("동시초대");
+        int n = 6;
+        var ids = new ArrayList<Long>();
+        var invitees = new ArrayList<MemberEntity>();
+        for (int i = 0; i < n; i++) {
+            var invitee = member("동시가입" + i);
+            referrals.redeem(invitee.getId(), referrals.create(inviter.getId()).getCode());
+            articles.save(Article.builder().author(invitee).imageUrl("https://cdn.example.invalid/m" + i + ".jpg")
+                    .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
+            ids.add(referralId(invitee));
+            invitees.add(invitee);
+        }
+        var pool = Executors.newFixedThreadPool(n);
+        var start = new CountDownLatch(1);
+        var futures = new ArrayList<Future<?>>();
+        for (Long id : ids) futures.add(pool.submit(() -> { start.await(); rewards.process(id); return null; }));
+        start.countDown();
+        for (var f : futures) f.get(60, TimeUnit.SECONDS);
+        pool.shutdown();
+        assertEquals(2, inviteCoupons(inviter), "초대한 사람은 한도 2장까지");
+        for (var invitee : invitees) assertEquals(1, inviteCoupons(invitee));
+    }
 }
