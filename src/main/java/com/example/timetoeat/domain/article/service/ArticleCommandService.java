@@ -46,9 +46,35 @@ public class ArticleCommandService {
 
     // 게시글 작성
     public Long createArticle(CreateArticleRequest req, Long authorId) {
+        return createArticle(req, authorId, null);
+    }
+
+    /**
+     * idempotencyKey 가 있으면 같은 글쓴이의 같은 키로는 글을 한 번만 만든다(#301).
+     * 이미 만든 글이 있으면 그 id 를 돌려주고 태그·알림·음식 인식은 다시 하지 않는다.
+     * 두 요청이 동시에 오면 늦은 쪽 INSERT 가 유일 키에 걸린다. 그 경우는 컨트롤러가 먼저 저장된 글을 찾아 돌려준다.
+     */
+    public Long createArticle(CreateArticleRequest req, Long authorId, String idempotencyKey) {
+        if (idempotencyKey != null) {
+            var existing = articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
-        if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
+        java.net.URI imageUri = imageUrlPolicy.parseAllowed(req.getImageUrl());
+        if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
+        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
+        if (!isCanonicalPath(imageUri)) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        Long uploaderId = uploaderIdOf(imageUri);
+        if (uploaderId != null && !uploaderId.equals(authorId)) {
+            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
@@ -71,7 +97,7 @@ public class ArticleCommandService {
         // mealTime은 프론트가 보낸 HH:mm:ss를 그대로 사용(없으면 now 기준으로 폴백)
         var resolvedTime = (req.getMealTime() != null) ? req.getMealTime() : nowKst.toLocalTime();
 
-        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime);
+        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime, idempotencyKey);
         articleRepository.save(article);
 
         // 태그 저장 (자기 자신 제거 + 중복 제거, 위에서 검증)
@@ -82,7 +108,12 @@ public class ArticleCommandService {
 
         Long id = article.getId();
 
+        // 식사 시각은 지금을 넘지 않는다. 저녁 6시에 "야식"(20:00)을 골라 올리면 마지막 식사 시각이 미래가 되어
+        // 식사 상태가 4시간보다 오래 유지됐다(#300). 글에 저장하는 끼니 시간(mealTime)은 고른 그대로 둔다.
         LocalDateTime mealAtKst = LocalDateTime.of(resolvedDate, resolvedTime);
+        if (mealAtKst.isAfter(nowKst)) {
+            mealAtKst = nowKst;
+        }
 
         // 커밋 이후 처리할 이벤트 발행
         applicationEventPublisher.publishEvent(
@@ -92,6 +123,40 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    /** 같은 키로 먼저 저장된 글의 id. 동시에 온 같은 요청이 유일 키에 걸린 뒤 컨트롤러가 부른다. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
+        return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+    }
+
+    // 경로 어디에 있든 articles/{숫자}/ 를 찾는다(버킷 이름 같은 앞 경로가 붙어도 놓치지 않게)
+    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
+    // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
+    private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
+
+    /** 경로가 그대로 읽히는 모양인지. ., .. 조각, 빈 조각(//), 역빗금, 감싼 점·빗금이 있으면 false. */
+    static boolean isCanonicalPath(java.net.URI imageUri) {
+        String raw = imageUri.getRawPath();
+        if (raw == null || raw.isEmpty()) return true;
+        if (raw.contains("\\") || raw.contains("//") || ENCODED_SEPARATOR.matcher(raw).find()) return false;
+        for (String segment : raw.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) return false;
+        }
+        return true;
+    }
+
+    /**
+     * 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다.
+     * 저장소는 %61 같은 글자를 풀어서 파일을 찾으므로 회원 번호는 푼 경로에서 본다.
+     * %2e·%2f·%5c 는 앞에서 막았으니 풀어도 / 나 . 이 새로 생기지 않는다.
+     */
+    static Long uploaderIdOf(java.net.URI imageUri) {
+        String path = imageUri.getPath();
+        if (path == null) return null;
+        var m = UPLOAD_PATH.matcher(path);
+        return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
     // 게시글 삭제 (작성자만)
@@ -164,14 +229,18 @@ public class ArticleCommandService {
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
-        ArticleComment parent = null;
+        ArticleComment replied = null; // 사용자가 답글을 단 글
+        ArticleComment parent = null;  // 저장할 부모(항상 원댓글)
         if (req.getParentCommentId() != null) {
-            parent = commentRepository.findById(req.getParentCommentId())
+            replied = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
             // 부모 댓글이 같은 글인지 확인
-            if (!parent.getArticle().getId().equals(article.getId())) {
+            if (!replied.getArticle().getId().equals(article.getId())) {
                 throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_IN_ARTICLE);
             }
+            // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
+            parent = replied;
+            for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
         }
 
         ArticleComment saved = commentRepository.save(
@@ -180,7 +249,7 @@ public class ArticleCommandService {
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
                 article.getId(), article.getAuthor().getId(), saved.getId(), memberId,
-                parent == null ? null : parent.getId(), parent == null ? null : parent.getAuthor().getId(),
+                replied == null ? null : replied.getId(), replied == null ? null : replied.getAuthor().getId(),
                 req.getContent()));
         return saved.getId();
     }
@@ -200,11 +269,8 @@ public class ArticleCommandService {
         boolean isCommentAuthor = comment.isWrittenBy(requesterId);
         if (!isArticleOwner && !isCommentAuthor) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
 
-        int delta = 1;
-        if (comment.getParentComment() == null) {
-            delta += (int) commentRepository.countRepliesForUpdate(comment.getId()); // 답글은 DB에서 같이 지워진다
-        }
+        // 아래에 달린 글은 DB에서 같이 지워진다. 몇 단계로 달렸든 맞도록 지운 뒤 남은 행을 다시 센다.
         commentRepository.delete(comment);
-        articleRepository.decreaseCommentCount(articleId, delta);
+        articleRepository.syncCommentCount(articleId);
     }
 }
