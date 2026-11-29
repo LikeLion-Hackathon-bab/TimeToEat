@@ -48,6 +48,11 @@ public class MemberMealStatus extends BaseTimeEntity {
     }
 
     public void setManualFasting(LocalDateTime since) {
+        // 예전에 미래 시각(예: 아침 6시에 '아침' 09:00)으로 저장된 마지막 식사 시각이 남아 있으면
+        // 수동 끄기가 그 시각보다 이르다는 이유로 무시됐다(#376). 끄는 순간 그 시각을 지금으로 당긴다.
+        if (this.lastMealAt != null && this.lastMealAt.isAfter(since)) {
+            this.lastMealAt = since;
+        }
         this.manualFastingSince = since;
     }
 }
