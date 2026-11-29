@@ -8,6 +8,9 @@ public interface GetPostUseCase {
     /** viewerId: 요청한 회원. 그 회원이 참여한 공고는 joinedByMe가 true다. null이면 모두 false. */
     List<PostRes> getPosts(Long viewerId);
 
+    /** includeFull: 다시 열릴 수 있는 마감 공고도 모집 중 공고 뒤에 붙인다. */
+    default List<PostRes> getPosts(Long viewerId, boolean includeFull) { return getPosts(viewerId); }
+
     /** 회원 정보 없이 조회(joinedByMe는 모두 false). */
     List<PostRes> getPosts();
 

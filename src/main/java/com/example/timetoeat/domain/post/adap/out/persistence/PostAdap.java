@@ -48,6 +48,15 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     }
 
     @Override
+    public List<PostData> findAllPosts(boolean includeFull) {
+        if (!includeFull) return findAllPosts();
+        var now = java.time.LocalDateTime.now();
+        var rows = new java.util.ArrayList<>(postRepository.findOpenWithMember(now));
+        rows.addAll(postRepository.findReopenableFullWithMember(now));
+        return toData(rows);
+    }
+
+    @Override
     public PostData findPostData(PostId postId) {
         PostEntity entity = postRepository.findById(postId.getId())
                 .orElseThrow(() -> new CustomException(GlobalErrorCode.NOT_FOUND, "공고를 찾을 수 없습니다"));
