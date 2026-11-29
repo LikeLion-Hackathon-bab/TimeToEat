@@ -98,6 +98,9 @@ public class FoodInferenceRunner {
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
+        } catch (AiRequestRejectedException ex) {
+            // food-ai 가 요청을 거절했다(4xx). 다시 보내도 같아 재시도하지 않고 큐에도 넣지 않는다.
+            log.warn("AI inference rejected, no retry. articleId={}, reason={}", articleId, ex.getMessage());
         } catch (AiProperties.AiDisabledException ex) {
             log.info("AI disabled, skip inference. articleId={}", articleId);
         } catch (CustomException ex) {

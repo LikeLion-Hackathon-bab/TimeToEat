@@ -64,6 +64,43 @@ class FoodAiContractTest {
         }
     }
 
+    private static HttpServer answering(int status) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/infer", ex -> {
+            ex.getRequestBody().readAllBytes();
+            byte[] res = "{\"detail\":\"x\"}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(status, res.length);
+            ex.getResponseBody().write(res);
+            ex.close();
+        });
+        server.start();
+        return server;
+    }
+
+    private static RuntimeException failure(int status) throws Exception {
+        HttpServer server = answering(status);
+        try {
+            return assertThrows(RuntimeException.class, () -> gateway("http://127.0.0.1:" + server.getAddress().getPort())
+                    .inferFoodSync(1L, 7L, image().toString(), LocalDateTime.of(2026, 12, 1, 12, 0)));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void wrongRequestAnswersAreMarkedAsNotWorthRetrying() throws Exception {
+        assertInstanceOf(AiRequestRejectedException.class, failure(400));
+        assertInstanceOf(AiRequestRejectedException.class, failure(422));
+    }
+
+    @Test
+    void serverErrorsAndBusyAnswersStayRetryable() throws Exception {
+        for (int status : new int[]{408, 429, 500, 503}) {
+            assertFalse(failure(status) instanceof AiRequestRejectedException, "status " + status);
+        }
+    }
+
     @Test
     @EnabledIfEnvironmentVariable(named = "FOOD_AI_URL", matches = "https?://.+")
     void realFoodAiContainerAcceptsTheRequest() throws Exception {
