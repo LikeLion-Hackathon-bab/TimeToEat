@@ -137,6 +137,7 @@ class AdminModerationIT extends QaIntegrationSupport {
         mvc.perform(get("/api/v1/articles/" + art + "/comments").with(as(a))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/articles/by-author/" + b.getId()).with(as(a))).andExpect(jsonPath("$.content", hasSize(0)));
         mvc.perform(get("/api/v1/articles/home").with(as(a))).andExpect(jsonPath("$.content[*].articleId", not(hasItem((int) art))));
+        mvc.perform(get("/api/v1/members/me/articles").with(as(b))).andExpect(jsonPath("$.data.content", hasSize(0))); // 작성자의 내 식사 목록에서도 빠짐
         mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"hi\"}")).andExpect(status().isNotFound());
 

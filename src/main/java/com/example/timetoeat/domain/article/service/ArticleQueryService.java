@@ -88,9 +88,9 @@ public class ArticleQueryService {
         if (tagged) {
             page = articleRepository.findTaggedArticles(loginId, from, to, sorted);
         } else if (from == null) {
-            page = articleRepository.findByAuthor_Id(loginId, sorted);
+            page = articleRepository.findByAuthor_IdAndHiddenAtIsNull(loginId, sorted); // 숨긴 글은 내 목록에서도 뺀다
         } else {
-            page = articleRepository.findByAuthor_IdAndMealDateBetween(loginId, from, to, sorted);
+            page = articleRepository.findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(loginId, from, to, sorted);
         }
 
         return mapToSummaryPage(loginId, page);

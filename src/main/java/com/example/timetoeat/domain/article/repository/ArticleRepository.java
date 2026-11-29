@@ -27,13 +27,14 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+    Page<Article> findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
     // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
+              and a.hiddenAt is null
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
@@ -44,6 +45,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             countQuery = """
             select count(a) from Article a
             where a.author.id <> :memberId
+              and a.hiddenAt is null
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
