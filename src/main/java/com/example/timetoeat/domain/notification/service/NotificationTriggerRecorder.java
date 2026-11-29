@@ -119,7 +119,7 @@ public class NotificationTriggerRecorder {
 
     // 10. 식사 약속 확정
     public void onConfirmed(MeetingConfirmed e) {
-        meeting(e.kind(), e.roomId()).ifPresent(m -> {
+        meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             for (Long r : m.receivers()) {
                 notifications.notify(r, NotificationType.MEETING_CONFIRMED,
                         "식사 약속이 확정됐어요",
@@ -130,22 +130,53 @@ public class NotificationTriggerRecorder {
         });
     }
 
+    // 10-1. 확정된 밥약 취소(#331). 취소한 사람을 뺀 참가자에게. 사람마다 한 번.
+    public void onCancelled(MeetingCancelled e) {
+        meeting(e.kind(), e.roomId(), true).ifPresent(m -> {
+            String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
+            String body = e.tooFewMembers()
+                    ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
+                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요.";
+            for (Long r : e.receivers()) {
+                if (Objects.equals(r, e.cancelledBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_CANCELLED,
+                        "식사 약속이 취소됐어요", body, m.url(),
+                        "MEETING_CANCELLED:" + m.code() + ":" + e.roomId() + ":" + r);
+            }
+        });
+    }
+
+    // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
+    public void onLeft(MeetingLeft e) {
+        meeting(RoomKind.ANNOUNCEMENT, e.roomId(), false).ifPresent(m -> {
+            String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
+                    + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
+            for (Long r : e.receivers()) {
+                if (Objects.equals(r, e.leftBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_LEFT,
+                        "참가자가 약속에서 빠졌어요", body, m.url(),
+                        "MEETING_LEFT:A:" + e.roomId() + ":" + e.leftBy() + ":" + r);
+            }
+        });
+    }
+
     // 11. 식사 약속 시간 도래: 만남 30분 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
+    // 취소된 약속은 빼고, 빠진 참가자는 participation 행이 없어 받는 사람에서 빠진다(#331). 발송 때마다 다시 읽으니 따로 지울 예약이 없다.
     public int remindUpcoming() {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime until = now.plus(REMINDER_BEFORE);
         int sent = 0;
         for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
-                + "where p.meeting_at > ? and p.meeting_at <= ?", Long.class, now, until))
+                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.ANNOUNCEMENT, id);
         for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
-                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
         return sent;
     }
 
     private int remind(RoomKind kind, Long id) {
-        var m = meeting(kind, id);
+        var m = meeting(kind, id, false);
         if (m.isEmpty()) return 0;
         var meeting = m.get();
         for (Long r : meeting.receivers()) {
@@ -203,17 +234,22 @@ public class NotificationTriggerRecorder {
 
     private record Meeting(String code, LocalDateTime meetingAt, String restaurant, String url, List<Long> receivers) {}
 
-    private Optional<Meeting> meeting(RoomKind kind, Long id) {
+    /**
+     * 확정 약속 정보. includeCancelled=false 면 취소된 약속은 비어 있다(#331): 알림은 커밋 뒤 다른 스레드에서 만들어져
+     * 그 사이 취소될 수 있으니 확정·리마인더·빠짐 알림은 보낼 때 상태를 다시 본다. 취소 알림만 취소된 약속을 읽는다.
+     */
+    private Optional<Meeting> meeting(RoomKind kind, Long id, boolean includeCancelled) {
+        String onlyConfirmed = includeCancelled ? "" : " and status = 'CONFIRMED'";
         if (kind == RoomKind.ANNOUNCEMENT) {
             var rows = jdbc.queryForList("select p.member_id, p.meeting_at, cm.restaurant from confirmed_meeting cm "
-                    + "join post p on p.id = cm.post_id where cm.post_id=?", id);
+                    + "join post p on p.id = cm.post_id where cm.post_id=?" + onlyConfirmed.replace("status", "cm.status"), id);
             if (rows.isEmpty()) return Optional.empty();
             var row = rows.get(0);
             return Optional.of(new Meeting("A", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
                     "/meeting?type=ANNOUNCEMENT&id=" + id,
                     announcementMembers(id, ((Number) row.get("member_id")).longValue())));
         }
-        var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?", id);
+        var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
         if (rows.isEmpty()) return Optional.empty();
         var row = rows.get(0);
         return Optional.of(new Meeting("I", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
