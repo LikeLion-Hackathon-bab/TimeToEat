@@ -9,17 +9,26 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * 요청 본문은 Socket(menu.service.ts getMenuRecommendation)·기획 문서 §8.7 과 같은 계약:
- * { user_ids:[String], exclude_days, top_k }. 응답 recommendations[].{code,label,group_score,reasons},
+ * { user_ids:[String], exclude_days, top_k, exclude_menus:[{code}] }. 응답 recommendations[].{code,label,group_score,reasons},
  * per_user[].excluded_codes.
+ * <p>추천 서버는 식사 기록을 갖고 있지 않다. 최근 먹은 코드는 exclude_menus 로 보내야 빠진다(Socket 도 그렇게 한다).
  */
 @Slf4j
 @Component
 public class HttpRecommendGateway implements RecommendGateway {
+
+    /** 추천 서버가 돌려주는 음식 아닌 분류. Socket menu-candidates.ts 와 같은 목록. */
+    private static final Set<String> NOT_FOOD_CODES = Set.of("00000000", "00000001", "00000002", "15011018", "15011019", "spoon");
+    private static final Set<String> NOT_FOOD_LABELS = Set.of("식별불가", "숟가락");
+    private static final Pattern NOT_FOOD_LABEL = Pattern.compile("^(blank|test)\\s*\\d*$", Pattern.CASE_INSENSITIVE);
 
     private final WebClient aiWebClient;
     private final AiProperties props;
@@ -31,8 +40,9 @@ public class HttpRecommendGateway implements RecommendGateway {
     }
 
     @Override
-    public MenuRecommendationResponse recommendForMember(Long memberId, int excludeDays, int topK) {
+    public MenuRecommendationResponse recommendForMember(Long memberId, int excludeDays, int topK, List<String> recentCodes) {
         props.requireEnabled();
+        List<String> recent = recentCodes == null ? List.of() : recentCodes;
         JsonNode root = aiWebClient.post()
                 .uri(props.getRecoBaseUrl() + "/v1/recommend")
                 .header("X-AI-KEY", props.getOutboundKey())
@@ -41,32 +51,40 @@ public class HttpRecommendGateway implements RecommendGateway {
                 .bodyValue(Map.of(
                         "user_ids", List.of(String.valueOf(memberId)),
                         "exclude_days", excludeDays,
-                        "top_k", topK))
+                        // 음식 아닌 분류를 걸러도 topK 개가 남게 그만큼 더 받는다
+                        "top_k", topK + NOT_FOOD_CODES.size(),
+                        "exclude_menus", recent.stream().map(c -> Map.of("code", c)).toList()))
                 .retrieve()
                 .bodyToMono(JsonNode.class)
                 .block();
-        return parse(root, topK);
+        return parse(root, topK, recent);
     }
 
-    static MenuRecommendationResponse parse(JsonNode root, int topK) {
+    static MenuRecommendationResponse parse(JsonNode root, int topK, List<String> recentCodes) {
         List<MenuRecommendationResponse.Item> items = new ArrayList<>();
-        List<String> excluded = new ArrayList<>();
+        Set<String> excluded = new LinkedHashSet<>(recentCodes);
         if (root != null) {
             for (JsonNode r : root.path("recommendations")) {
                 if (items.size() >= topK) break;
-                String label = r.path("label").asText("");
-                if (label.isBlank()) continue;
+                String code = r.path("code").asText(null);
+                String label = r.path("label").asText("").trim();
+                if (label.isBlank() || isNotFood(code, label)) continue;
+                if (code != null && recentCodes.contains(code)) continue; // 서버가 빼지 않고 돌려줘도 보여 주지 않는다
                 List<String> reasons = new ArrayList<>();
                 r.path("reasons").forEach(x -> reasons.add(x.asText()));
                 JsonNode score = r.has("group_score") ? r.get("group_score") : r.get("score");
                 items.add(new MenuRecommendationResponse.Item(
-                        r.path("code").asText(null), label,
+                        code, label,
                         score == null || score.isNull() ? null : score.asDouble(), reasons));
             }
             for (JsonNode u : root.path("per_user")) {
                 u.path("excluded_codes").forEach(c -> excluded.add(c.asText()));
             }
         }
-        return new MenuRecommendationResponse(items, excluded);
+        return new MenuRecommendationResponse(items, new ArrayList<>(excluded));
+    }
+
+    private static boolean isNotFood(String code, String label) {
+        return (code != null && NOT_FOOD_CODES.contains(code)) || NOT_FOOD_LABELS.contains(label) || NOT_FOOD_LABEL.matcher(label).matches();
     }
 }
