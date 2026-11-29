@@ -29,7 +29,7 @@ public class GroupInvitationQuery {
     public record Detail(long groupId, String role, Long inviterId, String inviterName, String inviterProfileImageUrl,
                          String message, String status, String closeReason, LocalDateTime createdAt, LocalDateTime expiresAt,
                          boolean deadlinePassed, LocalDateTime confirmedAt, boolean hasMeeting, String roomId,
-                         Long myInvitationId, List<Member> members) {}
+                         Long myInvitationId, List<Member> members, boolean meetingCancelled) {}
 
     /** 받은 사람 한 명. status 는 초대 상태(마감 지난 대기는 EXPIRED). */
     public record Member(long invitationId, long memberId, String name, String profileImageUrl, String status) {}
@@ -48,7 +48,8 @@ public class GroupInvitationQuery {
                 inviter == null ? null : inviter.getUsername(), inviter == null ? null : inviter.getProfileImageUrl(),
                 group.message(), group.status(), group.closeReason(), group.createdAt(), group.expiresAt(),
                 group.open() && !now.isBefore(group.expiresAt()), group.confirmedAt(), store.hasResult(groupId),
-                "g" + groupId, mine.map(GroupInvitationStore.Member::invitationId).orElse(null), people);
+                "g" + groupId, mine.map(GroupInvitationStore.Member::invitationId).orElse(null), people,
+                store.result(groupId).map(GroupInvitationStore.Result::cancelled).orElse(false)); // #441
     }
 
     public List<Long> rooms(long viewer) {
