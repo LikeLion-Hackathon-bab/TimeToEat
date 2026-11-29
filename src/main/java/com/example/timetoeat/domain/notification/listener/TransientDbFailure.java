@@ -20,7 +20,10 @@ final class TransientDbFailure {
             if (t instanceof TransientDataAccessException
                     || t instanceof RecoverableDataAccessException
                     || t instanceof DataAccessResourceFailureException
-                    || t instanceof CannotCreateTransactionException) {
+                    || t instanceof CannotCreateTransactionException
+                    // Spring 이 Uncategorized·JpaSystemException 으로 감싼 JDBC 일시 오류
+                    || t instanceof java.sql.SQLTransientException
+                    || t instanceof java.sql.SQLRecoverableException) {
                 return true;
             }
         }
