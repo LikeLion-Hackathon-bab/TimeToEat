@@ -11,7 +11,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "post")
+@Table(name = "post", indexes = @Index(name = "idx_post_status_expired_at", columnList = "status, expired_at")) // 모집 중 목록·만료 처리(db/post_status_expired_index.sql)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Getter
