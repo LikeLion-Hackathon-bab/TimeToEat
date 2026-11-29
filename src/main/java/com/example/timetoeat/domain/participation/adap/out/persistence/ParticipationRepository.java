@@ -18,6 +18,14 @@ public interface ParticipationRepository extends JpaRepository<ParticipationEnti
 
     @Query("SELECT P FROM ParticipationEntity P JOIN FETCH P.member WHERE P.post.id IN :postIds")
     List<ParticipationEntity> findMembersByPost(List<Long> postIds);
+
+    /** 두 회원이 같은 공고에 있는지(공고 주인-참여자 또는 참여자끼리). 알레르기 공개 범위 판단에 쓴다. */
+    @Query("""
+            select count(p) > 0 from ParticipationEntity p
+            where (p.member.id = :a and (p.post.member.id = :b
+                     or exists (select q.id from ParticipationEntity q where q.post = p.post and q.member.id = :b)))
+               or (p.member.id = :b and p.post.member.id = :a)
+            """)
+    boolean sharesPost(@org.springframework.data.repository.query.Param("a") Long a,
+                       @org.springframework.data.repository.query.Param("b") Long b);
 }
-
-
