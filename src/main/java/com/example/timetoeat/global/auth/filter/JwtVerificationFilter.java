@@ -27,6 +27,7 @@ import java.io.IOException;
 public class JwtVerificationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final JwtProvider jwtProvider;
+    private final com.example.timetoeat.domain.member.service.MemberStatusGuard memberStatusGuard;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -44,6 +45,9 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
             String email = claims.get("email", String.class);
             String role = claims.get("role", String.class);
             String username = claims.get("username", String.class);
+
+            // 탈퇴(401)·정지(403) 회원은 토큰이 아직 살아 있어도 막는다
+            memberStatusGuard.requireActive(memberId);
 
             Oauth2UserInfo userInfo = Oauth2UserInfo.fromJwt(memberId, username, email, Role.valueOf(role));
             CustomOauth2User customOauth2User = new CustomOauth2User(userInfo);
