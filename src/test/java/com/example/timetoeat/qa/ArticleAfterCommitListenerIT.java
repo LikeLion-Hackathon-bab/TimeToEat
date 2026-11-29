@@ -57,6 +57,7 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
                 .thenReturn(InferenceResultDto.of("01011001", "초밥", 0.93, OffsetDateTime.now(ZoneOffset.ofHours(9))));
 
+        var startedKst = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
         Long articleId = articles.createArticle(request(List.of(friend.getId())), author.getId());
 
         // 추론은 글 작성 응답과 떨어져 뒤에서 돈다(FoodInferenceRunner). 저장될 때까지 기다린다.
@@ -76,7 +77,14 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
             assertNull(rows.get(0).get("manual_fasting_since"));
             // 시각 값은 앱 매핑으로 읽는다(JDBC 원시 읽기는 serverTimezone 변환이 섞인다)
             var saved = mealStatuses.findByMember_Id(m.getId()).orElseThrow();
-            assertEquals(expectedMealAt, saved.getLastMealAt());
+            if (expectedMealAt.isBefore(startedKst)) {
+                assertEquals(expectedMealAt, saved.getLastMealAt());
+            } else {
+                // 12:30 전에 돌리면 식사 시각이 미래라 지금으로 당긴다(ArticleAiCommandService.notAfterNow)
+                var last = saved.getLastMealAt();
+                assertFalse(last.isBefore(startedKst.minusSeconds(1)) || last.isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))),
+                        "미래 식사 시각은 저장 시각으로 당긴다: " + last);
+            }
         }
     }
 
