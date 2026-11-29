@@ -79,15 +79,18 @@ public class PostController {
 
     @GetMapping("/{postId}")
     @Operation(summary = "공지 단건 조회 API (마감·만료 포함, status·closeReason 로 사유 구분)")
-    public ApiResponse<PostRes> getPost(@PathVariable Long postId) {
-        return ApiResponse.success(getPostUseCase.getPost(new PostId(postId)));
+    public ApiResponse<PostRes> getPost(
+            @PathVariable Long postId,
+            @AuthenticationPrincipal(expression = "memberId") Long memberId) {
+        return ApiResponse.success(getPostUseCase.getPost(new PostId(postId), memberId));
     }
 
     @GetMapping
     @Operation(summary = "공지 전체 조회 API")
-    public ApiResponse<List<PostRes>> getPosts()
+    public ApiResponse<List<PostRes>> getPosts(
+            @AuthenticationPrincipal(expression = "memberId") Long memberId)
     {
-        List<PostRes> posts = getPostUseCase.getPosts();
+        List<PostRes> posts = getPostUseCase.getPosts(memberId);
         return ApiResponse.success(posts);
     }
 }
