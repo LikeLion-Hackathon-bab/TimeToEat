@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * F25 알림 종류(기획 문서 §14.2, 계약 qa-cloud/contracts/notification-types.md).
+ * F25 알림 종류(기획 문서 §14.2).
  * 각 종류를 실제 API로 일으키고(커밋 → AFTER_COMMIT → 알림 스레드 저장) 수신자·문구·url·중복 방지를 본다.
  * 알림 저장은 비동기라 최대 5초 기다린다.
  */

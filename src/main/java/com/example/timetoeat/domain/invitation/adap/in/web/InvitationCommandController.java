@@ -66,7 +66,7 @@ public class InvitationCommandController {
         return ApiResponse.success("success");
     }
 
-    /** 수락된 초대의 대기실에서 나가기(F46). 보낸 사람·받은 사람 모두 가능. 계약: qa-cloud/contracts/participation-cancel.md */
+    /** 수락된 초대의 대기실에서 나가기(F46). 보낸 사람·받은 사람 모두 가능. */
     @PostMapping("/{invitationId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@AuthenticationPrincipal(expression = "memberId") Long memberId, @PathVariable long invitationId) {

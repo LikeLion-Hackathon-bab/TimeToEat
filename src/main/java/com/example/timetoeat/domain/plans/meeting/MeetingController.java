@@ -41,7 +41,7 @@ class MeetingController {
         requireRoomKey(provided);
         service.record(id, result.restaurant());
     }
-    /** 계약: qa-cloud/contracts/invitation-result.md. meetingAt은 오프셋 포함 ISO 8601만 받는다. */
+    /** meetingAt은 오프셋 포함 ISO 8601만 받는다. */
     record InvitationResult(Long invitationId, @NotNull java.time.OffsetDateTime meetingAt,
                             @NotBlank @Size(max=255) String location, @NotBlank @Size(max=255) String restaurant) {}
     @PostMapping("/invitations/{id}/result")

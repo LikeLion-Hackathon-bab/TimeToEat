@@ -68,7 +68,6 @@ public class SecurityConfig {
                                                 .authorizationRequestRepository(new HttpSessionOAuth2AuthorizationRequestRepository())
                                                 // 인가 요청(state)은 Spring 기본값인 HTTP 세션에 둔다. 서버 한 대(EC2 1대) 구성이라
                                                 // 쿠키 저장소의 이점(다중 인스턴스)이 없고, 쿠키 저장소는 Java 역직렬화 표면만 늘린다.
-                                                // 근거: qa-cloud/spring-followups/DECISIONS.md
                         )
                         .userInfoEndpoint(userInfoEndpointConfig ->
                                 userInfoEndpointConfig

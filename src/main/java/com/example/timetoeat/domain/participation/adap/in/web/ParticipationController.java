@@ -34,7 +34,7 @@ public class ParticipationController {
         return ApiResponse.success("참가 신청이 완료되었습니다.");
     }
 
-    /** 참여 취소·대기실 나가기(F46). 계약: qa-cloud/contracts/participation-cancel.md */
+    /** 참여 취소·대기실 나가기(F46). */
     @DeleteMapping("/{postId}")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     @Operation(summary = "공지 참여 취소(대기실 나가기) API")
