@@ -4,6 +4,7 @@ import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
@@ -20,8 +21,9 @@ public class ArticleAccess {
     private final FriendDirectory friendDirectory;
     private final ArticleTagRepository tagRepository;
     private final ArticleRepository articleRepository;
+    private final BlockQueryService blockQuery;
 
-    /** 본인이거나 친구면 true. */
+    /** 본인이거나 친구면 true. 차단 관계는 친구로 보지 않으므로 false. */
     public boolean canViewAuthor(Long viewerId, Long authorId) {
         if (viewerId == null || authorId == null) return false;
         if (viewerId.equals(authorId)) return true;
@@ -43,8 +45,14 @@ public class ArticleAccess {
         requireView(viewerId, article);
     }
 
-    /** 글을 볼 수 없으면 글이 없을 때와 같은 404로 답한다(번호로 글이 있는지 알아낼 수 없게). */
+    /**
+     * 글을 볼 수 없으면 글이 없을 때와 같은 404로 답한다(번호로 글이 있는지 알아낼 수 없게).
+     * 차단 관계(어느 쪽이 했든)면 태그된 회원이어도 볼 수 없다.
+     */
     public void requireView(Long viewerId, Article article) {
+        if (viewerId != null && blockQuery.isBlockedEitherWay(viewerId, article.getAuthor().getId())) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        }
         if (canViewAuthor(viewerId, article.getAuthor().getId())) return;
         // 대기 중인 태그도 연다(수락하려면 글을 봐야 함). 거절·해제·빼기로 끝난 태그로는 열지 않는다.
         if (viewerId != null && tagRepository.isOpenlyTagged(article.getId(), viewerId)) return;

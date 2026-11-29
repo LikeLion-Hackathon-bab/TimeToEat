@@ -1,7 +1,9 @@
 package com.example.timetoeat.domain.friend.service;
 
 import com.example.timetoeat.domain.friend.repository.FriendUnlinkRepository;
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.entity.MemberStatus;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.referral.repository.ReferralCodeRepository;
 import com.example.timetoeat.global.auth.demo.DemoAccounts;
@@ -33,7 +35,7 @@ class FriendDirectoryTest {
         when(members.findAllById(any())).thenReturn(List.of(m(7), m(500)));
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
 
-        var ids = new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(1L);
+        var ids = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class)).friendIdsOf(1L);
 
         assertEquals(List.of(500L, 7L), ids, "추천 친구만, 최근 친구부터");
         verify(members, never()).findByEmailIn(anyCollection());
@@ -53,7 +55,7 @@ class FriendDirectoryTest {
         });
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
 
-        var ids = new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(1L);
+        var ids = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class)).friendIdsOf(1L);
 
         assertEquals(FriendDirectory.LIMIT, ids.size());
         assertEquals(140L, ids.get(0));
@@ -67,7 +69,7 @@ class FriendDirectoryTest {
         when(referrals.findFriendIds(1L)).thenReturn(Set.of());
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
 
-        assertTrue(new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(1L).isEmpty());
+        assertTrue(new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class)).friendIdsOf(1L).isEmpty());
         verify(members, never()).findByEmailIn(anyCollection());
     }
 
@@ -79,7 +81,7 @@ class FriendDirectoryTest {
         when(members.findById(11L)).thenReturn(Optional.of(demo(11, 1)));
         when(members.findByEmailIn(anyCollection())).thenReturn(List.of(demo(11, 1), demo(12, 2), demo(13, 3)));
 
-        assertEquals(List.of(12L, 13L), new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(11L));
+        assertEquals(List.of(12L, 13L), new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class)).friendIdsOf(11L));
     }
 
     @Test
@@ -98,7 +100,7 @@ class FriendDirectoryTest {
         });
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
 
-        var ids = new FriendDirectory(members, referrals, unlinks).friendIdsOf(1L);
+        var ids = new FriendDirectory(members, referrals, unlinks, mock(BlockQueryService.class)).friendIdsOf(1L);
 
         assertEquals(FriendDirectory.LIMIT, ids.size(), "끊은 친구를 뺀 뒤 30명을 센다");
         assertFalse(ids.contains(140L));
@@ -116,7 +118,7 @@ class FriendDirectoryTest {
         when(members.findById(11L)).thenReturn(Optional.of(demo(11, 1)));
         when(members.findByEmailIn(anyCollection())).thenReturn(List.of(demo(11, 1), demo(12, 2), demo(13, 3)));
 
-        assertEquals(List.of(13L), new FriendDirectory(members, referrals, unlinks).friendIdsOf(11L));
+        assertEquals(List.of(13L), new FriendDirectory(members, referrals, unlinks, mock(BlockQueryService.class)).friendIdsOf(11L));
     }
 
     @Test
@@ -127,7 +129,7 @@ class FriendDirectoryTest {
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(2L, 3L));
         when(unlinks.isUnlinked(1L, 2L)).thenReturn(true);
         when(members.findById(3L)).thenReturn(Optional.of(m(3)));
-        var dir = new FriendDirectory(members, referrals, unlinks);
+        var dir = new FriendDirectory(members, referrals, unlinks, mock(BlockQueryService.class));
 
         assertFalse(dir.areFriends(1L, 2L), "끊은 쌍");
         assertTrue(dir.areFriends(1L, 3L), "끊지 않은 추천 친구");
@@ -137,6 +139,46 @@ class FriendDirectoryTest {
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(2L, 3L, 4L));
         when(members.findById(4L)).thenReturn(Optional.of(gone));
         assertFalse(dir.areFriends(1L, 4L), "탈퇴한 추천 친구");
+    }
+
+    @Test
+    void blockedEitherWayIsExcludedAndNotFriends() {
+        var members = mock(MemberJpaRepository.class);
+        var referrals = mock(ReferralCodeRepository.class);
+        var blocks = mock(BlockQueryService.class);
+        when(referrals.findFriendIds(1L)).thenReturn(Set.of(7L, 8L, 9L));
+        when(members.findAllById(any())).thenAnswer(inv -> {
+            List<MemberEntity> out = new java.util.ArrayList<>();
+            for (Object id : (Iterable<?>) inv.getArgument(0)) out.add(m((Long) id));
+            return out;
+        });
+        when(members.findById(1L)).thenReturn(Optional.of(m(1)));
+        when(blocks.blockedEitherWay(1L)).thenReturn(Set.of(8L)); // 내가 차단했거나 8번이 나를 차단
+        when(blocks.isBlockedEitherWay(1L, 8L)).thenReturn(true);
+        when(members.findById(9L)).thenReturn(Optional.of(m(9)));
+
+        var dir = new FriendDirectory(members, referrals, noUnlinks(), blocks);
+        assertEquals(List.of(9L, 7L), dir.friendIdsOf(1L));
+        assertFalse(dir.areFriends(1L, 8L));
+        assertTrue(dir.areFriends(1L, 9L));
+    }
+
+    @Test
+    void suspendedOrWithdrawnFriendIsNotAFriend() {
+        var members = mock(MemberJpaRepository.class);
+        var referrals = mock(ReferralCodeRepository.class);
+        when(referrals.findFriendIds(1L)).thenReturn(Set.of(7L, 8L));
+        var suspended = m(7);
+        suspended.changeStatus(MemberStatus.SUSPENDED, java.time.LocalDateTime.now());
+        var withdrawn = m(8);
+        withdrawn.changeStatus(MemberStatus.WITHDRAWN, java.time.LocalDateTime.now());
+        when(members.findById(1L)).thenReturn(Optional.of(m(1)));
+        when(members.findById(7L)).thenReturn(Optional.of(suspended));
+        when(members.findById(8L)).thenReturn(Optional.of(withdrawn));
+        var dir = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class));
+
+        assertFalse(dir.areFriends(1L, 7L), "정지된 회원은 친구로 보지 않는다");
+        assertFalse(dir.areFriends(1L, 8L), "탈퇴한 회원은 친구로 보지 않는다");
     }
 
     @Test
@@ -153,7 +195,7 @@ class FriendDirectoryTest {
         });
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
 
-        var ids = new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(1L);
+        var ids = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class)).friendIdsOf(1L);
         assertEquals(FriendDirectory.LIMIT, ids.size());
         assertEquals(129L, ids.get(0));
         assertTrue(ids.contains(100L), "없는 회원 대신 다음 친구가 들어온다");
@@ -169,7 +211,7 @@ class FriendDirectoryTest {
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
         when(members.findById(2L)).thenReturn(Optional.of(m(2)));
         when(members.findById(110L)).thenReturn(Optional.of(m(110)));
-        var dir = new FriendDirectory(members, referrals, noUnlinks());
+        var dir = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class));
 
         assertTrue(dir.areFriends(1L, 110L), "30명 목록 밖의 오래된 친구도 친구다");
         assertFalse(dir.areFriends(1L, 2L));
@@ -185,7 +227,7 @@ class FriendDirectoryTest {
         when(members.findById(11L)).thenReturn(Optional.of(demo(11, 1)));
         when(members.findById(12L)).thenReturn(Optional.of(demo(12, 2)));
         when(members.findById(3L)).thenReturn(Optional.of(m(3)));
-        var dir = new FriendDirectory(members, referrals, noUnlinks());
+        var dir = new FriendDirectory(members, referrals, noUnlinks(), mock(BlockQueryService.class));
 
         assertTrue(dir.areFriends(11L, 12L));
         assertFalse(dir.areFriends(11L, 3L));
