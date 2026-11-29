@@ -7,6 +7,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -28,17 +29,27 @@ public class InferenceResultDto {
     @NotNull
     private OffsetDateTime timestamp; // ex) "2025-08-19T14:33:00+09:00"
 
+    /** 글쓴이가 고를 상위 후보(최대 3개, 식별불가 제외). decided 가 비어도 채워질 수 있다. */
+    private List<FoodCandidate> candidates = List.of();
+
     @Builder
-    private InferenceResultDto(String code, String label, double confidence, OffsetDateTime timestamp) {
+    private InferenceResultDto(String code, String label, double confidence, OffsetDateTime timestamp,
+                               List<FoodCandidate> candidates) {
         this.code = code;
         this.label = label;
         this.confidence = confidence;
         this.timestamp = timestamp;
+        this.candidates = candidates == null ? List.of() : List.copyOf(candidates);
     }
 
     public static InferenceResultDto of(String code, String label, double confidence, OffsetDateTime ts) {
+        return of(code, label, confidence, ts, List.of());
+    }
+
+    public static InferenceResultDto of(String code, String label, double confidence, OffsetDateTime ts,
+                                        List<FoodCandidate> candidates) {
         return InferenceResultDto.builder()
-                .code(code).label(label).confidence(confidence).timestamp(ts)
+                .code(code).label(label).confidence(confidence).timestamp(ts).candidates(candidates)
                 .build();
     }
 
