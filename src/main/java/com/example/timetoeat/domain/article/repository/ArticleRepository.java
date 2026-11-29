@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
@@ -105,6 +106,16 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             LocalDateTime startInclusive,
             LocalDateTime endExclusive
     );
+
+    /**
+     * [from, to) 사이에 이 회원이 글을 올린 날짜(서울 날짜). 챌린지 7일·월·연속 일수를 한 번에 계산한다.
+     * 날짜마다 count 를 부르면 연속 일수만큼 쿼리가 늘었다(최대 400번 넘게). (author_id, created_at) 색인만 읽는다.
+     */
+    @Query("select distinct cast(a.createdAt as LocalDate) from Article a "
+            + "where a.author.id = :authorId and a.createdAt >= :from and a.createdAt < :to")
+    List<LocalDate> findPostedDates(@Param("authorId") Long authorId,
+                                    @Param("from") LocalDateTime fromInclusive,
+                                    @Param("to") LocalDateTime toExclusive);
 
     // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
     @Modifying(flushAutomatically = true)
