@@ -73,6 +73,11 @@ public class PreferenceCommandService {
             throw new CustomException(PreferenceErrorCode.DUPLICATED_BETWEEN_LIKE_AND_DISLIKE);
         }
 
+        // 취향은 "지우고 다시 넣기"라, 같은 회원의 저장이 겹치면 같은 행을 두 번 넣어 500 이 났다(#303).
+        // 회원 행을 먼저 잠가 한 줄로 세운다. 아래 조회들보다 앞에 있어야 한다.
+        memberRepo.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+
         // 존재하는 코드인지 검증
         Set<String> all = new HashSet<>();
         all.addAll(likes); all.addAll(dislikes); all.addAll(allergies);

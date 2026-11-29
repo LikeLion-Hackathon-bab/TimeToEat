@@ -1,5 +1,6 @@
 package com.example.timetoeat.infra.ai;
 
+import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
@@ -14,10 +15,20 @@ import org.springframework.web.reactive.function.client.WebClient;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Component
 public class HttpAiGateway implements AiGateway {
+
+    /** 글쓴이에게 보여 줄 후보 수. */
+    static final int MAX_CANDIDATES = 3;
+    /** meal_log.label 길이와 같다. */
+    private static final int MAX_LABEL = 100;
 
     private final WebClient aiWebClient;
     private final AiProperties props;
@@ -51,10 +62,16 @@ public class HttpAiGateway implements AiGateway {
                 .body(BodyInserters.fromMultipartData(mb.build()))
                 .retrieve()
                 .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
-                        resp -> resp.bodyToMono(String.class).flatMap(msg -> {
+                        resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
                             log.warn("AI infer failed: status={} url={} articleId={} authorId={} msg={}",
                                     resp.statusCode(), props.getFoodBaseUrl() + "/v1/infer", articleId, authorId, msg);
-                            return reactor.core.publisher.Mono.error(new RuntimeException("AI infer failed: " + msg));
+                            // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
+                            // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
+                            int code = resp.statusCode().value();
+                            boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
+                            return reactor.core.publisher.Mono.error(sameAgain
+                                    ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
+                                    : new RuntimeException("AI infer failed: " + msg));
                         })
                 )
                 .bodyToMono(JsonNode.class)
@@ -67,7 +84,8 @@ public class HttpAiGateway implements AiGateway {
                 pick.code,
                 pick.label,
                 pick.confidence,
-                mealAtOffset
+                mealAtOffset,
+                topCandidates(root)
         );
     }
 
@@ -94,6 +112,45 @@ public class HttpAiGateway implements AiGateway {
             }
         }
         return new Det(InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0);
+    }
+
+    /**
+     * candidates[] 에서 글쓴이가 고를 후보를 꺼낸다. 식별불가(00000000)와 빈 코드는 빼고,
+     * 같은 코드는 신뢰도가 높은 쪽만 남긴 뒤 신뢰도 순으로 최대 3개.
+     * decided 가 이 안에 없으면 가장 낮은 후보를 빼고 decided 를 맨 앞에 둔다(지금 기록된 메뉴도 고를 수 있게).
+     */
+    static List<FoodCandidate> topCandidates(JsonNode root) {
+        if (root == null) return List.of();
+        Map<String, FoodCandidate> byCode = new LinkedHashMap<>();
+        JsonNode arr = root.get("candidates");
+        if (arr != null && arr.isArray()) {
+            for (JsonNode n : arr) {
+                FoodCandidate c = toCandidate(n);
+                if (c == null) continue;
+                byCode.merge(c.code(), c, (a, b) -> a.confidence() >= b.confidence() ? a : b);
+            }
+        }
+        List<FoodCandidate> sorted = new ArrayList<>(byCode.values());
+        sorted.sort(Comparator.comparingDouble(FoodCandidate::confidence).reversed());
+        List<FoodCandidate> top = new ArrayList<>(sorted.subList(0, Math.min(MAX_CANDIDATES, sorted.size())));
+
+        FoodCandidate decided = toCandidate(root.get("decided"));
+        if (decided != null && top.stream().noneMatch(c -> c.code().equals(decided.code()))) {
+            if (top.size() == MAX_CANDIDATES) top.remove(top.size() - 1);
+            top.add(0, decided);
+        }
+        return List.copyOf(top);
+    }
+
+    private static FoodCandidate toCandidate(JsonNode n) {
+        if (n == null || !n.isObject()) return null;
+        String code = n.path("code").asText("").trim();
+        if (code.isEmpty() || code.length() > 16 || InferenceResultDto.UNKNOWN_CODE.equals(code)) return null;
+        String label = n.path("label").asText("").trim();
+        if (label.isEmpty()) label = code;
+        if (label.length() > MAX_LABEL) label = label.substring(0, MAX_LABEL);
+        double conf = Math.max(0.0, Math.min(1.0, n.path("confidence").asDouble(0.0)));
+        return new FoodCandidate(code, label, conf);
     }
 
     @Deprecated
