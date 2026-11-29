@@ -21,26 +21,26 @@ public enum GlobalErrorCode implements BaseError {
      * 400 : 요청 실패
      */
     BAD_REQUEST(HttpStatus.BAD_REQUEST, "REQUEST_001", "잘못된 요청입니다."),
-    INVALID_ENUM(HttpStatus.BAD_REQUEST, "REQUEST_002", "Enum 타입으로 변경할 수 없습니다."),
-    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "REQUEST_003", "자격 증명이 이루어지지 않았습니다."),
+    INVALID_ENUM(HttpStatus.BAD_REQUEST, "REQUEST_002", "요청 값이 올바르지 않습니다."),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "REQUEST_003", "로그인이 필요합니다."),
     INVALID_PERMISSION(HttpStatus.FORBIDDEN, "REQUEST_004", "접근 권한이 없습니다."),
-    NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_005", "잘못된 접근입니다."),
-    REQUEST_TIMEOUT(HttpStatus.REQUEST_TIMEOUT, "REQUEST_006", "만료된 접근입니다."),
-    NOT_SUPPORTED_URI(HttpStatus.NOT_FOUND, "REQUEST_007", "지원하지 않는 URL입니다."),
-    NOT_SUPPORTED_METHOD(HttpStatus.METHOD_NOT_ALLOWED, "REQUEST_008", "지원하지 않는 HTTP Method 요청입니다."),
-    NOT_SUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "REQUEST_009", "잘못된 미디어 타입입니다."),
-    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_010", "유효하지 않은 토큰입니다."),
-    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_011", "토큰이 일치하지 않습니다"),
-    EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_012", "토큰의 유효기간이 만료되었습니다."),
-    PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_013", "유효하지 않은 PROVIDER"),
-    COOKIE_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_014", "유효하지 않은 COOKIE"),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_005", "요청한 정보를 찾을 수 없습니다."),
+    REQUEST_TIMEOUT(HttpStatus.REQUEST_TIMEOUT, "REQUEST_006", "요청 시간이 지났습니다. 다시 시도해 주세요."),
+    NOT_SUPPORTED_URI(HttpStatus.NOT_FOUND, "REQUEST_007", "요청한 경로를 찾을 수 없습니다."),
+    NOT_SUPPORTED_METHOD(HttpStatus.METHOD_NOT_ALLOWED, "REQUEST_008", "지원하지 않는 요청 방식입니다."),
+    NOT_SUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "REQUEST_009", "지원하지 않는 요청 형식입니다."),
+    INVALID_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_010", "로그인 정보가 올바르지 않습니다. 다시 로그인해 주세요."),
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_011", "로그인 정보가 맞지 않습니다. 다시 로그인해 주세요."),
+    EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_012", "로그인이 만료되었습니다. 다시 로그인해 주세요."),
+    PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_013", "지원하지 않는 로그인 방식입니다."),
+    COOKIE_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_014", "로그인 정보를 찾을 수 없습니다. 다시 로그인해 주세요."),
 
     /**
      * 500 : 응답 실패
      */
-    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "RESPONSE_001", "서버와의 연결에 실패했습니다."),
-    BAD_GATEWAY(HttpStatus.BAD_GATEWAY, "RESPONSE_002", "다른 서버로부터 잘못된 응답이 수신되었습니다."),
-    INSUFFICIENT_STORAGE(HttpStatus.INSUFFICIENT_STORAGE, "RESPONSE_003", "서버의 용량이 부족해 요청에 실패했습니다."),
+    INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "RESPONSE_001", "일시적인 오류가 발생했습니다. 잠시 후 다시 시도해 주세요."),
+    BAD_GATEWAY(HttpStatus.BAD_GATEWAY, "RESPONSE_002", "연결된 서비스에서 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요."),
+    INSUFFICIENT_STORAGE(HttpStatus.INSUFFICIENT_STORAGE, "RESPONSE_003", "서버 저장 공간이 부족합니다. 잠시 후 다시 시도해 주세요."),
     ;
 
     private final HttpStatus httpStatus;
