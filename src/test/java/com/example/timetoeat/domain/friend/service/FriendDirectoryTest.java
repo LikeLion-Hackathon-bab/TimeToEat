@@ -133,4 +133,24 @@ class FriendDirectoryTest {
         assertFalse(dir.areFriends(1L, 1L), "나 자신");
         assertFalse(dir.areFriends(1L, 9L), "모르는 회원");
     }
+
+    @Test
+    void missingMemberDoesNotTakeASlot() {
+        var members = mock(MemberJpaRepository.class);
+        var referrals = mock(ReferralCodeRepository.class);
+        var many = LongStream.rangeClosed(100, 130).boxed().collect(java.util.stream.Collectors.toSet()); // 31명
+        when(referrals.findFriendIds(1L)).thenReturn(many);
+        when(members.findAllById(any())).thenAnswer(i -> {
+            Iterable<Long> asked = i.getArgument(0);
+            var out = new java.util.ArrayList<MemberEntity>();
+            asked.forEach(id -> { if (id != 130L) out.add(m(id)); }); // 130은 없는 회원
+            return out;
+        });
+        when(members.findById(1L)).thenReturn(Optional.of(m(1)));
+
+        var ids = new FriendDirectory(members, referrals, noUnlinks()).friendIdsOf(1L);
+        assertEquals(FriendDirectory.LIMIT, ids.size());
+        assertEquals(129L, ids.get(0));
+        assertTrue(ids.contains(100L), "없는 회원 대신 다음 친구가 들어온다");
+    }
 }

@@ -119,22 +119,43 @@ class FriendUnlinkIT extends QaIntegrationSupport {
         assertEquals(0, unlinkRows(a, stranger));
     }
 
+    private String newCode(MemberEntity owner) throws Exception {
+        var res = mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals").with(as(owner.getId()))).andExpect(status().isOk()).andReturn();
+        return com.jayway.jsonpath.JsonPath.read(res.getResponse().getContentAsString(), "$.data.code");
+    }
+
     @Test
-    void redeemingAReferralCodeAgainMakesThemFriendsAgain() throws Exception {
+    void codeMadeAfterUnlinkMakesThemFriendsAgain() throws Exception {
         var a = member("이소율");
         var b = member("정하준");
         befriend(a, b); // b가 a의 코드를 등록함. a는 아직 등록한 코드가 없다
         mvc.perform(delete("/api/v1/friends/" + a.getId()).with(as(b.getId()))).andExpect(status().isNoContent());
         assertEquals(1, unlinkRows(a, b));
 
-        // b가 새 코드를 만들고 a가 등록하면 다시 친구
-        var res = mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals").with(as(b.getId()))).andExpect(status().isOk()).andReturn();
-        String code = com.jayway.jsonpath.JsonPath.read(res.getResponse().getContentAsString(), "$.data.code");
+        // 끊은 b가 새 코드를 만들어 나누고 a가 등록하면 다시 친구
+        String code = newCode(b);
         mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals/redeem").param("code", code).with(as(a.getId()))).andExpect(status().isNoContent());
 
         assertEquals(0, unlinkRows(a, b));
         mvc.perform(get("/api/v1/friends/me/meals").with(as(a.getId())))
                 .andExpect(jsonPath("$.data[*].memberId", hasItem(b.getId().intValue())));
+    }
+
+    @Test
+    void unlinkedSideCannotUndoWithACodeFromBeforeTheUnlink() throws Exception {
+        var a = member("오지후");
+        var b = member("배수아");
+        befriend(a, b);
+        String oldCode = newCode(b); // 끊기 전에 b가 만들어 둔(예: 단톡방에 올린) 코드
+        mvc.perform(delete("/api/v1/friends/" + a.getId()).with(as(b.getId()))).andExpect(status().isNoContent());
+
+        // 끊긴 a가 그 옛 코드를 등록해도 다시 친구가 되지 않는다
+        mvc.perform(MockMvcRequestBuilders.post("/api/v1/referrals/redeem").param("code", oldCode).with(as(a.getId()))).andExpect(status().isNoContent());
+        assertEquals(1, unlinkRows(a, b));
+        mvc.perform(get("/api/v1/friends/me/meals").with(as(a.getId())))
+                .andExpect(jsonPath("$.data[*].memberId", not(hasItem(b.getId().intValue()))));
+        mvc.perform(get("/api/v1/friends/me/meals").with(as(b.getId())))
+                .andExpect(jsonPath("$.data[*].memberId", not(hasItem(a.getId().intValue()))));
     }
 
     @Test

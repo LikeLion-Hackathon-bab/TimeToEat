@@ -123,8 +123,8 @@ public class ReferralCommandService {
         } catch (DataIntegrityViolationException dup) {
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
         }
-        // 전에 서로 친구를 끊었던 쌍이면 이 등록으로 다시 친구가 된다
-        friendUnlinkService.relink(entity.getInviter().getId(), me.getId());
+        // 전에 서로 친구를 끊었던 쌍이면, 끊은 사람이 등록했거나 끊은 뒤 만든 코드일 때만 다시 친구가 된다
+        friendUnlinkService.relinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt());
         couponCommandService.issueRewardCoupon(me.getId(), "INVITE");
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
                 entity.getId(), entity.getInviter().getId(), me.getId()));

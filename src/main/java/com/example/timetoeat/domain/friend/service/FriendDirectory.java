@@ -56,14 +56,15 @@ public class FriendDirectory {
 
         // 빼는 규칙은 한 줄씩. 30명 제한은 다 뺀 뒤에 적용한다.
         candidates = excludeUnlinked(memberId, candidates);
-        List<Long> ids = candidates.stream().limit(LIMIT).toList();
 
         Map<Long, MemberEntity> byId = new HashMap<>(demoById);
-        List<Long> toLoad = ids.stream().filter(id -> !byId.containsKey(id)).toList();
+        List<Long> toLoad = candidates.stream().filter(id -> !byId.containsKey(id)).toList();
         if (!toLoad.isEmpty()) memberRepo.findAllById(toLoad).forEach(m -> byId.put(m.getId(), m));
 
-        List<MemberEntity> result = new ArrayList<>(ids.size());
-        for (Long id : ids) {
+        // 없는 회원을 뺀 뒤 30명에서 자른다
+        List<MemberEntity> result = new ArrayList<>(LIMIT);
+        for (Long id : candidates) {
+            if (result.size() >= LIMIT) break;
             MemberEntity m = byId.get(id);
             if (m != null) result.add(m);
         }
@@ -84,6 +85,11 @@ public class FriendDirectory {
         if (unlinkRepo.isUnlinked(a, b)) return false;
         if (referralRepo.findFriendIds(a).contains(b)) return true;
         return isDemoMember(a) && isDemoMember(b);
+    }
+
+    /** 추천 관계 없이 시연 회원끼리라서만 친구인 쌍인지. */
+    public boolean isDemoPairOnly(Long a, Long b) {
+        return !referralRepo.findFriendIds(a).contains(b) && isDemoMember(a) && isDemoMember(b);
     }
 
     /** 친구를 끊은 상대를 뺀다(friend_unlink, 양쪽 방향). */
