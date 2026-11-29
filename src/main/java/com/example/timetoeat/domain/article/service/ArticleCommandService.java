@@ -43,6 +43,7 @@ public class ArticleCommandService {
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
+    private final MealSuggestionRepository mealSuggestionRepository;
 
     private final Clock clock;
 
@@ -111,6 +112,10 @@ public class ArticleCommandService {
             MemberEntity taggedRef = entityManager.getReference(MemberEntity.class, taggedId);
             tagRepository.save(ArticleTag.of(taggedRef, article));
         }
+
+        // 사진 인식 작업 상태(대기) 행을 글과 같이 만든다. 나중의 상태 기록·고르기가 이미 있는 행만 잠가
+        // 새 글끼리 같은 간격 잠금을 잡지 않는다(MySQL REPEATABLE READ 교착 방지).
+        mealSuggestionRepository.save(MealSuggestion.analyzing(article, MealAnalysisStatus.PENDING));
 
         Long id = article.getId();
 
