@@ -17,16 +17,27 @@ import java.time.LocalDateTime;
  */
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.coupon.expire-enabled", havingValue = "true", matchIfMissing = true)
 public class CouponCodeExpirer {
 
     private final CouponRedemptionRepository redemptions;
     private final Clock clock;
 
-    @Scheduled(initialDelayString = "${app.coupon.expire-initial-ms:60000}",
-            fixedDelayString = "${app.coupon.expire-ms:60000}")
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void expire() {
-        redemptions.expirePendingBefore(LocalDateTime.now(clock));
+    public int expire() {
+        return redemptions.expirePendingBefore(LocalDateTime.now(clock));
+    }
+
+    // 주기 실행만 끈다(시험은 expire() 를 직접 부른다). app.coupon.expire-enabled=false
+    @Component
+    @RequiredArgsConstructor
+    @ConditionalOnProperty(name = "app.coupon.expire-enabled", havingValue = "true", matchIfMissing = true)
+    static class Schedule {
+        private final CouponCodeExpirer expirer;
+
+        @Scheduled(initialDelayString = "${app.coupon.expire-initial-ms:60000}",
+                fixedDelayString = "${app.coupon.expire-ms:60000}")
+        public void run() {
+            expirer.expire();
+        }
     }
 }
