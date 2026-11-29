@@ -1,0 +1,145 @@
+package com.example.timetoeat.qa;
+
+import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.push.entity.PushToken;
+import com.example.timetoeat.domain.push.repository.PushTokenRepository;
+import com.example.timetoeat.global.auth.dto.TokenDto;
+import com.example.timetoeat.global.auth.jwt.JwtService;
+import com.example.timetoeat.global.auth.model.Role;
+import com.example.timetoeat.global.auth.service.LogoutAllService;
+import com.example.timetoeat.global.auth.util.CookieUtil;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 모든 기기 로그아웃(#351): 두 기기 모두 바로 401, refresh·푸시 토큰 행 0, 다시 로그인하면 정상. */
+@AutoConfigureMockMvc
+class LogoutAllIT extends QaIntegrationSupport {
+    private static final String PROTECTED = "/api/v1/notifications/unread-count";
+
+    @Autowired MockMvc mvc;
+    @Autowired JwtService jwtService;
+    @Autowired LogoutAllService logoutAllService;
+    @Autowired PushTokenRepository pushTokens;
+
+    private static String bearer(TokenDto t) { return "Bearer " + t.getAccessToken(); }
+    private static Cookie cookie(TokenDto t) { return new Cookie(CookieUtil.REFRESH_TOKEN_COOKIE_NAME, t.getRefreshToken()); }
+
+    private int rows(String table, long memberId) {
+        return jdbc.queryForObject("select count(*) from " + table + " where member_id=?", Integer.class, memberId);
+    }
+
+    @Test
+    void 한_기기에서_누르면_두_기기_모두_바로_막힌다() throws Exception {
+        MemberEntity me = member("김민준");
+        MemberEntity other = member("최서연");
+        TokenDto phone = jwtService.issueForMember(me.getId());
+        TokenDto laptop = jwtService.issueForMember(me.getId());
+        TokenDto otherDevice = jwtService.issueForMember(other.getId());
+        pushTokens.save(new PushToken(me.getId(), "phone-fcm", "web"));
+        pushTokens.save(new PushToken(me.getId(), "laptop-fcm", "web"));
+        pushTokens.save(new PushToken(other.getId(), "other-fcm", "web"));
+
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(phone))).andExpect(status().isOk());
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(laptop))).andExpect(status().isOk());
+
+        var res = mvc.perform(post("/api/v1/auth/logout-all").header("Authorization", bearer(phone)).cookie(cookie(phone)))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        assertTrue(res.getHeaders("Set-Cookie").stream()
+                .anyMatch(c -> c.startsWith("refreshToken=;") && c.contains("Max-Age=0")), res.getHeaders("Set-Cookie").toString());
+
+        // access 토큰이 아직 만료 전이어도 두 기기 모두 401
+        for (TokenDto t : List.of(phone, laptop)) {
+            mvc.perform(get(PROTECTED).header("Authorization", bearer(t)))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("REQUEST_015"));
+            mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(t))).andExpect(status().isUnauthorized());
+        }
+        assertEquals(0, rows("refresh_token", me.getId()));
+        assertEquals(0, rows("push_token", me.getId()));
+
+        // 다른 회원은 그대로
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(otherDevice))).andExpect(status().isOk());
+        assertEquals(1, rows("refresh_token", other.getId()));
+        assertEquals(1, rows("push_token", other.getId()));
+
+        // 다시 로그인하면 정상
+        TokenDto again = jwtService.issueForMember(me.getId());
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(again))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(again))).andExpect(status().isOk());
+    }
+
+    @Test
+    void 이_기능_전에_나간_sv_없는_토큰도_전체_로그아웃_뒤에는_막힌다() throws Exception {
+        MemberEntity me = member("박지윤");
+        // sv 클레임이 없는 옛 토큰(배포 전 발급)을 흉내 낸다
+        String legacy = io.jsonwebtoken.Jwts.builder().subject(String.valueOf(me.getId()))
+                .issuedAt(new java.util.Date()).expiration(new java.util.Date(System.currentTimeMillis() + 600_000))
+                .claim("username", me.getUsername()).claim("email", me.getEmail()).claim("role", Role.ROLE_MEMBER.getKey())
+                .signWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(jwtSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .compact();
+        mvc.perform(get(PROTECTED).header("Authorization", "Bearer " + legacy)).andExpect(status().isOk());
+        logoutAllService.logoutAll(me.getId());
+        mvc.perform(get(PROTECTED).header("Authorization", "Bearer " + legacy)).andExpect(status().isUnauthorized());
+    }
+
+    @Autowired org.springframework.core.env.Environment env;
+    private String jwtSecret() { return env.getProperty("jwt.secret"); }
+
+    @Test
+    void 로그인하지_않으면_401() throws Exception {
+        mvc.perform(post("/api/v1/auth/logout-all")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void 시연_계정은_막고_아무것도_지우지_않는다() throws Exception {
+        MemberEntity demo = members.save(MemberEntity.builder().username("시연").role(Role.ROLE_MEMBER)
+                .email("qa_demo1@users.noreply.babmuckdang").build());
+        TokenDto t = jwtService.issueForMember(demo.getId());
+        mvc.perform(post("/api/v1/auth/logout-all").header("Authorization", bearer(t)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REQUEST_016"));
+        assertEquals(1, rows("refresh_token", demo.getId()));
+        mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andExpect(status().isOk());
+    }
+
+    @Test
+    void 동시에_들어온_로그인_갱신이_전체_로그아웃_뒤에_살아남지_않는다() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            MemberEntity me = member("강태민" + round);
+            TokenDto old = jwtService.issueForMember(me.getId());
+            ExecutorService pool = Executors.newFixedThreadPool(6);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<TokenDto>> issued = new ArrayList<>();
+            // 옛 기기의 갱신 3번
+            for (int i = 0; i < 3; i++) issued.add(pool.submit(() -> {
+                start.await();
+                try { return jwtService.reissue(old.getRefreshToken()); } catch (RuntimeException e) { return null; }
+            }));
+            Future<?> all = pool.submit(() -> { start.await(); logoutAllService.logoutAll(me.getId()); return null; });
+            start.countDown();
+            all.get(20, TimeUnit.SECONDS);
+            for (Future<TokenDto> f : issued) {
+                TokenDto t = f.get(20, TimeUnit.SECONDS);
+                if (t == null) continue;
+                // 전체 로그아웃과 겹쳐 받은 토큰도 쓸 수 없다
+                mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andExpect(status().isUnauthorized());
+                mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(t))).andExpect(status().isUnauthorized());
+            }
+            pool.shutdown();
+            assertEquals(0, rows("refresh_token", me.getId()), "round " + round);
+        }
+    }
+}

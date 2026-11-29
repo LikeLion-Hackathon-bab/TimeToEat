@@ -27,6 +27,9 @@ import java.io.IOException;
 public class JwtVerificationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final JwtProvider jwtProvider;
+    /** 시험에서 필터만 따로 만들 때는 없다. 앱에서는 늘 주입된다. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.timetoeat.global.auth.jwt.SessionVersionGuard sessionVersionGuard;
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -41,6 +44,8 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
 
             // 토큰이 유효하면 인증 정보를 생성하여 SecurityContext에 저장
             Long memberId = Long.valueOf(claims.getSubject());
+            // 모든 기기 로그아웃 전에 나간 토큰이면 401(SESSION_REVOKED). 만료 전이어도 막는다.
+            if (sessionVersionGuard != null) sessionVersionGuard.requireCurrent(memberId, claims);
             String email = claims.get("email", String.class);
             String role = claims.get("role", String.class);
             String username = claims.get("username", String.class);

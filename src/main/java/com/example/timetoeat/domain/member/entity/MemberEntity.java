@@ -40,6 +40,12 @@ public class MemberEntity extends BaseTimeEntity {
     @Column(name = "role", nullable = false, length = 20)
     private Role role;
 
+    // 모든 기기 로그아웃 때마다 1 오른다. access 토큰의 sv 가 이보다 작으면 막는다(SessionVersionGuard).
+    // 기존 행은 db/member_session_version.sql 이 0 으로 채운다.
+    @Builder.Default
+    @Column(name = "session_version", nullable = false)
+    private int sessionVersion = 0;
+
     // 선호 메뉴 (예: "한식, 중식, 샐러드", json, enum 등 선택 가능)
     @Column(nullable = true, length = 100)
     private String preferredMenus;
