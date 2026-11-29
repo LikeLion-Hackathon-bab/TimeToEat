@@ -31,7 +31,7 @@ class ArticleAccessTest {
         when(a.getAuthor()).thenReturn(MemberEntity.builder().id(AUTHOR).build());
         when(friends.areFriends(FRIEND, AUTHOR)).thenReturn(true);
         when(articles.findById(10L)).thenReturn(Optional.of(a));
-        when(tags.findTaggedMemberIdsByArticleId(10L)).thenReturn(List.of(TAGGED));
+        when(tags.isOpenlyTagged(10L, TAGGED)).thenReturn(true);
         return a;
     }
 

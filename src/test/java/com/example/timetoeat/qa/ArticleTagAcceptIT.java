@@ -354,12 +354,16 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
         long article = create(a.getId(), b.getId());
         long tag = tagId(article, b.getId());
         jdbc.update("delete from referral_code where inviter_id=? and used_by_id=?", a.getId(), b.getId());
+        // 대기 중인 태그로는 친구가 아니어도 글을 열어 볼 수 있다(수락·거절하려면 봐야 함)
+        mvc.perform(get("/api/v1/articles/" + article).with(as(b.getId()))).andExpect(status().isOk());
         mvc.perform(post("/api/v1/article-tags/" + tag + "/accept").with(as(b.getId())).with(csrf()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("TAG_NO_LONGER_FRIEND"));
         // 거절·해제는 친구가 아니어도 된다
         mvc.perform(delete("/api/v1/article-tags/" + tag).with(as(b.getId())).with(csrf()))
                 .andExpect(status().isNoContent());
         assertEquals("DECLINED", tagStatus(tag));
+        // 끝난 태그로는 더 열 수 없다
+        mvc.perform(get("/api/v1/articles/" + article).with(as(b.getId()))).andExpect(status().isNotFound());
     }
 
     /** 운영(ddl-auto=validate)용 db/article_tag_status.sql 이 엔티티 열과 같은 모양이고, 다시 돌려도 된다. */

@@ -46,7 +46,8 @@ public class ArticleAccess {
     /** 글을 볼 수 없으면 글이 없을 때와 같은 404로 답한다(번호로 글이 있는지 알아낼 수 없게). */
     public void requireView(Long viewerId, Article article) {
         if (canViewAuthor(viewerId, article.getAuthor().getId())) return;
-        if (viewerId != null && tagRepository.findTaggedMemberIdsByArticleId(article.getId()).contains(viewerId)) return;
+        // 대기 중인 태그도 연다(수락하려면 글을 봐야 함). 거절·해제·빼기로 끝난 태그로는 열지 않는다.
+        if (viewerId != null && tagRepository.isOpenlyTagged(article.getId(), viewerId)) return;
         throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
     }
 }

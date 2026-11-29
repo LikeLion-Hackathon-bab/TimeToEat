@@ -31,6 +31,12 @@ public interface ArticleTagRepository extends JpaRepository<ArticleTag, Long> {
     @Query("select t.taggedMember.id from ArticleTag t where t.article.id = :articleId")
     List<Long> findAllTaggedMemberIdsByArticleId(@Param("articleId") Long articleId);
 
+    // 이 사람이 이 글에 아직 열린 태그(대기·수락)로 남아 있는가. 태그된 사람이 수락하려면 글을 열 수 있어야 한다.
+    @Query("select count(t) > 0 from ArticleTag t where t.article.id = :articleId and t.taggedMember.id = :memberId"
+            + " and t.status in (com.example.timetoeat.domain.article.entity.TagStatus.PENDING,"
+            + " com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)")
+    boolean isOpenlyTagged(@Param("articleId") Long articleId, @Param("memberId") Long memberId);
+
     // 특정 게시글의 모든 태그를 한 번에 삭제
     void deleteByArticle_Id(Long articleId);
 
