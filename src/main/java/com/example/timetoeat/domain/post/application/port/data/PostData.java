@@ -18,6 +18,8 @@ public record PostData(
         LocalDateTime expiredAt,
         com.example.timetoeat.domain.post.domain.Status status,
         /** 마감 사유. OPEN이면 null. */
-        com.example.timetoeat.domain.post.domain.CloseReason closeReason
+        com.example.timetoeat.domain.post.domain.CloseReason closeReason,
+        /** 공고 내용 버전(수정·취소마다 +1). */
+        long version
 ){
 }
