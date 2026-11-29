@@ -39,10 +39,33 @@ public class CustomExceptionHandler {
             ServletRequestBindingException.class
     })
     public ResponseEntity<ApiResponse> handleBadRequestException(Exception e) {
-        log.error("Exception : {}", e.getMessage(), e);
+        // 클라이언트가 잘못 보낸 요청이다. 서버 오류가 아니므로 스택 없이 WARN 으로 남긴다.
+        log.warn("Bad request : {} ({})", e.getClass().getSimpleName(), e.getMessage());
         return ResponseEntity
                 .status(GlobalErrorCode.BAD_REQUEST.getHttpStatus())
                 .body(ApiResponse.fail(GlobalErrorCode.BAD_REQUEST));
+    }
+
+    /**
+     * 경로·쿼리 값 검증 실패는 400. 클래스에 @Validated 가 붙은 컨트롤러는 ConstraintViolationException,
+     * 붙지 않은 컨트롤러는 HandlerMethodValidationException 을 던진다. 이전에는 앞의 것이 500이었다.
+     */
+    @ExceptionHandler({jakarta.validation.ConstraintViolationException.class,
+            org.springframework.web.method.annotation.HandlerMethodValidationException.class})
+    public ResponseEntity<ApiResponse<Object>> handleParameterValidation(Exception e) {
+        log.warn("Parameter validation failed: {}", e.getMessage());
+        return ResponseEntity
+                .status(GlobalErrorCode.BAD_REQUEST.getHttpStatus())
+                .body(ApiResponse.fail(GlobalErrorCode.BAD_REQUEST));
+    }
+
+    /** 지원하지 않는 Content-Type 은 415(이전 500). */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException e) {
+        log.warn("Unsupported media type: {}", e.getMessage());
+        return ResponseEntity
+                .status(GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE.getHttpStatus())
+                .body(ApiResponse.fail(GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE));
     }
 
     @ExceptionHandler(ChangeSetPersister.NotFoundException.class)
@@ -97,6 +120,14 @@ public class CustomExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse> handleException(Exception e) {
+        // Spring MVC 표준 예외(ErrorResponse)는 자기 상태 코드를 안다. 위에서 따로 잡지 않은 4xx 도 500 으로 바꾸지 않는다.
+        if (e instanceof org.springframework.web.ErrorResponse er && er.getStatusCode().is4xxClientError()) {
+            log.warn("Client error {} : {}", er.getStatusCode().value(), e.getMessage());
+            return ResponseEntity.status(er.getStatusCode()).body(ApiResponse.builder()
+                    .code("HTTP_" + er.getStatusCode().value())
+                    .message(org.springframework.http.HttpStatus.valueOf(er.getStatusCode().value()).getReasonPhrase())
+                    .build());
+        }
         log.error("Exception : {}", e.getMessage(), e);
         return ResponseEntity
                 .status(GlobalErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus())
