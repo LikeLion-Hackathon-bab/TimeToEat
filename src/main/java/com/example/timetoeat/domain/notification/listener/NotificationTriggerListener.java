@@ -103,6 +103,12 @@ public class NotificationTriggerListener {
     public void on(AnnouncementJoined e) { later("announcement-joined", () -> recorder.onJoined(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(AnnouncementUpdated e) { later("announcement-updated", () -> recorder.onAnnouncementUpdated(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(AnnouncementCanceled e) { later("announcement-canceled", () -> recorder.onAnnouncementCanceled(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(RoomEntered e) { later("room-entered", () -> recorder.onRoomEntered(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

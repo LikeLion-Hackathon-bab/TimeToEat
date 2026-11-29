@@ -123,7 +123,8 @@ class NotificationServicesTest {
                 NotificationType.DISCOUNT_NEWS, NotificationType.MEAL_NEWS);
         for (var t : NotificationType.values())
             assertEquals(news.contains(t) ? NotificationCategory.LOCAL_NEWS : NotificationCategory.ALARM, t.category(), t.name());
-        assertEquals(15, NotificationType.values().length - news.size(), "§14.2 일반 알림 15종");
+        // §14.2 일반 알림 15종 + 공고 수정·취소(E2E-11) 2종
+        assertEquals(17, NotificationType.values().length - news.size(), "§14.2 일반 알림 15종 + 공고 수정·취소 2종");
     }
 
     @Test
