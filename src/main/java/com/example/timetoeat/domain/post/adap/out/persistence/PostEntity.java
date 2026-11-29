@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "post")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
+@AllArgsConstructor(onConstructor_ = @Default)
 @Getter
 public class PostEntity {
     @Id
@@ -23,8 +23,10 @@ public class PostEntity {
     @Column(name = "target_count", nullable = false)
     private int targetCount;
 
+    // VARCHAR: MySQL ENUM 이면 값을 더할 때마다 ALTER 가 필요하다(db/post_edit_cancel.sql)
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 20)
     private Status status;
 
     @Column(name = "created_at", nullable = false)
@@ -47,9 +49,20 @@ public class PostEntity {
     @Column(name = "close_reason")
     private com.example.timetoeat.domain.post.domain.CloseReason closeReason;
 
+    /** 공고 내용 버전(수정·취소마다 +1). db/post_edit_cancel.sql */
+    @Column(nullable = false)
+    private long version;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id", nullable = false)
     private MemberEntity member;
+
+    /** version 열 전의 생성자(시험 코드가 씀). 새 공고는 version 0. */
+    public PostEntity(Long id, int targetCount, Status status, LocalDateTime createdAt, LocalDateTime meetingAt,
+                      LocalDateTime expiredAt, String location, String message,
+                      com.example.timetoeat.domain.post.domain.CloseReason closeReason, MemberEntity member) {
+        this(id, targetCount, status, createdAt, meetingAt, expiredAt, location, message, closeReason, 0L, member);
+    }
 
     public void setStatus(Status status) {
         this.status = status;
@@ -61,5 +74,26 @@ public class PostEntity {
 
     public void setExpiredAt(LocalDateTime expiredAt) {
         this.expiredAt = expiredAt;
+    }
+
+    // 공고 수정(PostEditService). PostMapper.updateEntityFromDomain 이 setter 로 옮긴다.
+    public void setTargetCount(int targetCount) {
+        this.targetCount = targetCount;
+    }
+
+    public void setMeetingAt(LocalDateTime meetingAt) {
+        this.meetingAt = meetingAt;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public void setVersion(long version) {
+        this.version = version;
     }
 }

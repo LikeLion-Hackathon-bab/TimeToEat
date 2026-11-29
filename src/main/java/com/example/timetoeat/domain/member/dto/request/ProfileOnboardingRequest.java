@@ -39,4 +39,12 @@ public class ProfileOnboardingRequest {
     /** 선택지에 없는 직접 입력 알레르기(F07). 공백 제거·중복 제거 뒤 최대 10개, 각 20자(서비스에서 검증). */
     @Size(max = 50)
     private List<String> customAllergyLabels;
+
+    /** 선택지에 없는 직접 입력 좋아하는 음식. 각 칸 최대 10개, 각 20자(서비스에서 검증). null이면 저장된 값을 그대로 둔다. */
+    @Size(max = 50)
+    private List<String> customLikedFoods;
+
+    /** 선택지에 없는 직접 입력 싫어하는 음식. 규칙은 customLikedFoods 와 같다. */
+    @Size(max = 50)
+    private List<String> customDislikedFoods;
 }

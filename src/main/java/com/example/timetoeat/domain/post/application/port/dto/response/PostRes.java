@@ -29,6 +29,11 @@ public record PostRes(
          * 요청한 회원이 이 공고에 이미 참여했는지. 작성자 본인은 참여자가 아니므로 false다.
          * Client는 새로고침 뒤에도 이 값으로 '참여 완료'를 보여 준다.
          */
-        boolean joinedByMe
+        boolean joinedByMe,
+        /**
+         * 공고 내용 버전. 수정(PATCH)·취소할 때마다 1씩 오른다. 수정 요청에 이 값을 그대로 보내고,
+         * 그 사이 다른 곳에서 고쳤으면 409를 받는다. status 에는 CANCELED(작성자가 내림)도 올 수 있다.
+         */
+        long version
 ){
 }

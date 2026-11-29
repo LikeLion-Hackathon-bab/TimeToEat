@@ -16,7 +16,7 @@ class InvitationCommandServiceTest {
     @Test
     void retryAfterApprovalCannotChangeTheDecision() {
         var loader = mock(LoadInvitation.class);
-        var service = new InvitationCommandService(null, loader, null, null);
+        var service = new InvitationCommandService(null, loader, null, null, null, java.time.Clock.systemDefaultZone(), 24);
         var recipient = new MemberId(2L);
         var id = new InvitationId(37L);
         when(loader.findById(id)).thenReturn(Optional.of(new Invitation(id, new MemberId(1L),
@@ -35,7 +35,7 @@ class InvitationCommandServiceTest {
         var saver = mock(com.example.timetoeat.domain.invitation.application.port.out.SaveInvitation.class);
         var friends = mock(com.example.timetoeat.domain.friend.service.FriendDirectory.class);
         when(friends.friendIdsOf(1L)).thenReturn(java.util.List.of(2L));
-        var service = new InvitationCommandService(saver, loader, null, friends);
+        var service = new InvitationCommandService(saver, loader, null, friends, null, java.time.Clock.systemDefaultZone(), 24);
         var e = assertThrows(com.example.timetoeat.global.error.exception.CustomException.class, () -> service.sendInvitation(
                 new MemberId(1L), new com.example.timetoeat.domain.invitation.application.port.in.command.SendInvitationCommand(new MemberId(9L), "밥")));
         assertEquals("INVITATION_NOT_FRIEND", e.getBaseError().getCode());

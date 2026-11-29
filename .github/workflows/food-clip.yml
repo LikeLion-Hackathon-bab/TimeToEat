@@ -36,7 +36,7 @@ jobs:
       # 시험은 가짜 인코더를 쓰므로 torch 없이 돈다
       - name: Unit test
         run: |
-          pip install numpy==2.1.3 pillow==11.0.0 fastapi==0.115.4 python-multipart==0.0.17 httpx==0.27.2 pytest
+          pip install numpy==2.1.3 pillow==13.0.0 fastapi==0.165.0 starlette==1.10.0 python-multipart==0.0.34 httpx==0.27.2 pytest
           python -m pytest -q tests
 
       - name: Build image (downloads pinned model)
