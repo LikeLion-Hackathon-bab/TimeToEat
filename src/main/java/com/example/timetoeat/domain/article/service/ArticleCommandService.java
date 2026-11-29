@@ -12,6 +12,7 @@ import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 
 import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.global.image.ImageUrlPolicy;
 import jakarta.persistence.EntityManager;
 
 import lombok.RequiredArgsConstructor;
@@ -39,11 +40,16 @@ public class ArticleCommandService {
     private final FriendDirectory friendDirectory;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final ImageUrlPolicy imageUrlPolicy;
 
     private final Clock clock;
 
     // 게시글 작성
     public Long createArticle(CreateArticleRequest req, Long authorId) {
+        // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
+        if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
         ids.remove(authorId);
