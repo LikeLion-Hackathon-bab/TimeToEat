@@ -287,6 +287,17 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void withdrawnRequesterCannotBeApproved() throws Exception {
+        var a = member("작성"); var b = member("B");
+        var p = approvalPost(a, 2);
+        participate(b, p.getId()).andExpect(status().isOk());
+        jdbc.update("update member set status='WITHDRAWN' where id=?", b.getId());
+        decide(a, p.getId(), requestId(p.getId(), b), "approve").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("탈퇴했거나 이용이 정지된 회원의 신청입니다."));
+        assertEquals(0, participationRows(p.getId()));
+    }
+
+    @Test
     void approvalThatFillsClosesPost() throws Exception {
         var a = member("작성"); var b = member("B"); var c = member("C");
         var p = approvalPost(a, 1);
