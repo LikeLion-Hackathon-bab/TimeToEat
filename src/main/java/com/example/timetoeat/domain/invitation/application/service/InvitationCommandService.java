@@ -17,12 +17,10 @@ import com.example.timetoeat.global.error.GlobalErrorCode;
 import com.example.timetoeat.global.error.exception.CustomException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@RequiredArgsConstructor
 @Transactional
 public class InvitationCommandService implements InvitationUseCase {
 
@@ -30,6 +28,25 @@ public class InvitationCommandService implements InvitationUseCase {
     private final LoadInvitation loadInvitation;
     private final PublishEventPort publishEventPort;
     private final FriendDirectory friendDirectory;
+    private final com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving;
+    private final java.time.Clock clock;
+    /** 받은 사람이 답할 수 있는 시간(#344). 기본 24시간. */
+    private final java.time.Duration responseTime;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public InvitationCommandService(SaveInvitation saveInvitation, LoadInvitation loadInvitation,
+                                    PublishEventPort publishEventPort, FriendDirectory friendDirectory,
+                                    com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving,
+                                    java.time.Clock clock,
+                                    @org.springframework.beans.factory.annotation.Value("${invitation.response-hours:24}") long responseHours) {
+        this.saveInvitation = saveInvitation;
+        this.loadInvitation = loadInvitation;
+        this.publishEventPort = publishEventPort;
+        this.friendDirectory = friendDirectory;
+        this.leaving = leaving;
+        this.clock = clock;
+        this.responseTime = java.time.Duration.ofHours(responseHours);
+    }
 
     @Override
     public void sendInvitation(MemberId inviterId, SendInvitationCommand command) {
@@ -40,6 +57,9 @@ public class InvitationCommandService implements InvitationUseCase {
         }
         // F40: 더블클릭·동시 요청에도 같은 보낸이→받는이 PENDING 초대는 1건만. 쌍 잠금 뒤 확인해야 경합을 막는다.
         loadInvitation.lockPair(inviterId, command.inviteeId());
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
+        // 마감이 지났는데 아직 정리되지 않은 대기 초대는 먼저 만료로 바꾼다. 그래야 같은 친구에게 다시 보낼 수 있다(#344).
+        loadInvitation.expireDuePair(inviterId, command.inviteeId(), now);
         if (loadInvitation.existsPending(inviterId, command.inviteeId())) {
             throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
         }
@@ -53,7 +73,9 @@ public class InvitationCommandService implements InvitationUseCase {
         Invitation invitation = Invitation.withoutId(
                 inviterId,
                 command.inviteeId(),
-                command.message()
+                command.message(),
+                now,
+                responseTime
         );
         Invitation saved = saveInvitation.save(invitation);
         publishEventPort.publishEvent(new InvitationSentEvent(saved));
@@ -82,8 +104,38 @@ public class InvitationCommandService implements InvitationUseCase {
         var invitation = loadInvitation.findById(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!invitation.inviteeId().equals(viewer)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (invitation.status() == InvitationStatus.EXPIRED || invitation.isExpiredAt(java.time.LocalDateTime.now(clock)))
+            throw new CustomException(InvitationErrorCode.EXPIRED);
         if (invitation.status() != InvitationStatus.PENDING)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
         return invitation;
+    }
+
+    /**
+     * 초대 취소(#344). 주소 하나로 두 경우를 받는다.
+     * 대기 중: 보낸 사람만 취소한다(받은 사람은 거절). 마감이 지났으면 409 INVITATION_EXPIRED.
+     *   수락·거절과 동시에 오면 조건부 UPDATE 라 한쪽만 바뀌고, 진 쪽은 409.
+     * 그 밖(수락됨·취소됨 등): 수락된 초대의 대기실 나가기(F46, RoomLeaveService)로 넘긴다. 이미 취소된 초대는 204.
+     */
+    @Override
+    public void cancelInvitation(MemberId viewer, InvitationId invitationId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        var invitation = loadInvitation.findById(invitationId)
+                .filter(i -> viewer.equals(i.inviterId()) || viewer.equals(i.inviteeId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
+        if (invitation.status() == InvitationStatus.EXPIRED || invitation.isExpiredAt(now))
+            throw new CustomException(InvitationErrorCode.EXPIRED);
+        if (invitation.status() == InvitationStatus.PENDING) {
+            if (!viewer.equals(invitation.inviterId())) throw new CustomException(InvitationErrorCode.NOT_INVITER);
+            if (saveInvitation.cancelPending(invitationId, viewer, now)) return;
+            // 그 사이 받은 사람이 수락·거절했거나 마감이 지났다. 다시 읽어 알맞은 답을 준다.
+            var latest = loadInvitation.findById(invitationId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            if (latest.status() == InvitationStatus.CANCELLED) return;
+            if (latest.isExpiredAt(now) || latest.status() == InvitationStatus.EXPIRED)
+                throw new CustomException(InvitationErrorCode.EXPIRED);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
+        }
+        leaving.cancelInvitation(viewer.getId(), invitationId.id());
     }
 }

@@ -8,7 +8,11 @@ import org.springframework.http.HttpStatus;
 public enum InvitationErrorCode implements BaseError {
 
     ALREADY_PENDING(HttpStatus.CONFLICT, "INVITATION_ALREADY_PENDING", "이미 보낸 초대장이 있어요."),
-    NOT_FRIEND(HttpStatus.BAD_REQUEST, "INVITATION_NOT_FRIEND", "친구에게만 초대를 보낼 수 있어요.");
+    NOT_FRIEND(HttpStatus.BAD_REQUEST, "INVITATION_NOT_FRIEND", "친구에게만 초대를 보낼 수 있어요."),
+    // 응답 마감(#344)이 지난 초대에 수락·거절·취소
+    EXPIRED(HttpStatus.CONFLICT, "INVITATION_EXPIRED", "응답 기한이 지난 초대예요."),
+    // 대기 중 초대는 보낸 사람만 취소한다. 받은 사람은 거절을 쓴다(#344)
+    NOT_INVITER(HttpStatus.FORBIDDEN, "INVITATION_NOT_INVITER", "보낸 사람만 초대를 취소할 수 있어요.");
 
     private final HttpStatus httpStatus;
     private final String code;
