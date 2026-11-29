@@ -22,6 +22,9 @@ public enum NotificationType {
     REFERRAL_ACTIVITY,
     CHALLENGE_ACHIEVED,
     COUPON_ISSUED,
+    // 친구 요청(#352). 기획 §14.2 밖이지만 받은 요청함으로 이끄는 알림이 필요하다
+    FRIEND_REQUEST_RECEIVED,
+    FRIEND_REQUEST_ACCEPTED,
 
     // LOCAL_NEWS (§14.3)
     SCHOOL_NEWS,

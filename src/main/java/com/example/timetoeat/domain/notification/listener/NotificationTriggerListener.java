@@ -113,4 +113,10 @@ public class NotificationTriggerListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(CouponIssued e) { later("coupon", () -> recorder.onCoupon(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(FriendRequested e) { later("friend-requested", () -> recorder.onFriendRequested(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(FriendRequestAccepted e) { later("friend-accepted", () -> recorder.onFriendAccepted(e)); }
 }
