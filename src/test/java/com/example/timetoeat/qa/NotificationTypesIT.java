@@ -319,7 +319,13 @@ class NotificationTypesIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/articles/" + otherArticle + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         await(other.getId(), "POST_LIKED", 1);
 
-        mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(2));
+        String unread = mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId())))
+                .andReturn().getResponse().getContentAsString();
+        if (!unread.contains("\"unread\":2")) {
+            // 실패할 때 어떤 알림이 더 있거나 빠졌는지 남긴다
+            fail(unread + " / " + mvc.perform(get("/api/v1/notifications").with(as(author.getId())))
+                    .andReturn().getResponse().getContentAsString());
+        }
         mvc.perform(patch("/api/v1/notifications/read-all").with(as(author.getId()))).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(0));
         mvc.perform(get("/api/v1/notifications/unread-count").with(as(other.getId()))).andExpect(jsonPath("$.data.unread").value(1));
