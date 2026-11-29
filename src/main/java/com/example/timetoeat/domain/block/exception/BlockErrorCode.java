@@ -6,8 +6,8 @@ import org.springframework.http.HttpStatus;
 
 @Getter
 public enum BlockErrorCode implements BaseError {
-    CANNOT_BLOCK_SELF(HttpStatus.BAD_REQUEST, "BLOCK_SELF", "나 자신은 차단할 수 없어요."),
-    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "BLOCK_MEMBER_NOT_FOUND", "회원을 찾을 수 없어요.");
+    CANNOT_BLOCK_SELF(HttpStatus.BAD_REQUEST, "BLOCK_SELF", "자기 자신은 차단할 수 없습니다."),
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "BLOCK_MEMBER_NOT_FOUND", "회원을 찾을 수 없습니다.");
 
     private final HttpStatus httpStatus;
     private final String code;
