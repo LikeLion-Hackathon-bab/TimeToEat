@@ -28,7 +28,7 @@ public class DemoTokenRevoker implements ApplicationRunner {
         int revoked = 0;
         for (int n = 1; n <= DemoLoginProperties.ACCOUNT_COUNT; n++) {
             var member = members.findByEmail(DemoAccounts.email(n)).orElse(null);
-            if (member != null && refreshTokens.findByMemberId(member.getId()).isPresent()) {
+            if (member != null && refreshTokens.existsByMemberId(member.getId())) {
                 refreshTokens.deleteAllByMemberId(member.getId());
                 revoked++;
             }

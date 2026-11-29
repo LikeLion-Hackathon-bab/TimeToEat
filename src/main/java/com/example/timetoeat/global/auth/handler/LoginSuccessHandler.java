@@ -29,6 +29,9 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         CustomOauth2User principal = (CustomOauth2User) authentication.getPrincipal();
 
 
+        // 이 브라우저가 들고 있던 이전 로그인(같은 계정이든 다른 계정이든)의 기기 행을 지운다.
+        CookieUtil.getCookie(request, CookieUtil.REFRESH_TOKEN_COOKIE_NAME)
+                .ifPresent(c -> jwtService.retireQuietly(c.getValue()));
         CookieUtil.deleteCookie(request, response, CookieUtil.REFRESH_TOKEN_COOKIE_NAME);
 
         TokenDto tokenDto = jwtService.doTokenGenerationProcess(principal);
