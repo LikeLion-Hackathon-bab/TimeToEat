@@ -57,6 +57,14 @@ public interface ReferralCodeRepository extends JpaRepository<ReferralCode, Long
     /** 초대한 사람이 보상 쿠폰을 받은 추천 수(상한 확인) */
     long countByInviter_IdAndInviterCouponIdIsNotNull(Long inviterId);
 
+    /**
+     * 위와 같은 수를 잠금 읽기로 센다. 일반 읽기는 트랜잭션 처음 스냅숏을 보므로(REPEATABLE READ)
+     * 같은 초대한 사람의 보상이 동시에 처리되면 방금 커밋된 쿠폰을 못 보고 상한을 넘었다(리뷰 M1).
+     */
+    @Query(value = "select count(*) from referral_code where inviter_id = :inviterId and inviter_coupon_id is not null for update",
+            nativeQuery = true)
+    long countInviterRewardsLocking(@Param("inviterId") Long inviterId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from ReferralCode r where r.code = :code")
     Optional<ReferralCode> findForUpdateByCode(@Param("code") String code);
