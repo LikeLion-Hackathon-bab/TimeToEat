@@ -46,9 +46,9 @@ public class AuthController {
                 .map(Cookie::getValue)
                 .orElse(null);
 
-        if (refreshToken != null) {
-            jwtService.logout(refreshToken);
-        }
+        // 만료·변조·옛 비밀키 쿠키여도 401 로 끝내지 않는다. 지울 행이 없을 뿐이고, 아래 쿠키 삭제·세션 종료는 항상 한다.
+        // (전에는 validate 예외로 여기서 끝나 쿠키가 남고 로그아웃이 401 이었다)
+        jwtService.retireQuietly(refreshToken);
 
         CookieUtil.deleteCookie(request, response, CookieUtil.REFRESH_TOKEN_COOKIE_NAME);
 

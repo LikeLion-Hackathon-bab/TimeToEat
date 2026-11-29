@@ -30,6 +30,12 @@ public class JwtService {
     /** 시연 기간. 시연 회원의 refresh 는 시연이 닫히면 거절한다(리뷰 D1). 없으면 닫힘으로 본다. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.timetoeat.global.auth.demo.DemoLoginWindow demoWindow;
+    /**
+     * 로그인 한 번(기기 행 생성)부터 refresh 로 이어 쓸 수 있는 최대 일수. refresh 토큰은 갱신할 때마다 7일씩 늘어나서
+     * 이 상한이 없으면 훔친 쿠키 하나로 영원히 로그인이 이어진다. 넘으면 행을 지우고 다시 로그인하게 한다.
+     */
+    @org.springframework.beans.factory.annotation.Value("${jwt.refresh-absolute-lifetime-days:30}")
+    private long absoluteLifetimeDays = 30;
 
     @Transactional
     public TokenDto doTokenGenerationProcess(CustomOauth2User principal) {
@@ -70,7 +76,12 @@ public class JwtService {
         DemoRefreshClosedException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
     }
 
-    @Transactional(noRollbackFor = DemoRefreshClosedException.class)
+    /** 기기 세션이 절대 수명을 넘었을 때. 행 삭제를 커밋해야 하므로 롤백하지 않는다. */
+    static class SessionTooOldException extends CustomException {
+        SessionTooOldException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
+    }
+
+    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class})
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -88,6 +99,14 @@ public class JwtService {
         // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
         RefreshToken stored = lockSession(memberId, refreshToken, now.getTime())
                 .orElseThrow(() -> new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN));
+
+        // 행의 created_at = 그 기기에서 로그인한 시각(회전해도 바뀌지 않음)
+        if (stored.getCreatedAt() != null && absoluteLifetimeDays > 0
+                && stored.getCreatedAt().isBefore(java.time.LocalDateTime.now().minusDays(absoluteLifetimeDays))) {
+            rotationGrace.forgetRow(stored.getId());
+            refreshTokenRepository.delete(stored);
+            throw new SessionTooOldException();
+        }
 
         MemberEntity member = memberService.getById(memberId);
         if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
