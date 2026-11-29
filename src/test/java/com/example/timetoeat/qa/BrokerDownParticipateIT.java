@@ -6,6 +6,7 @@ import com.example.timetoeat.global.auth.model.CustomOauth2User;
 import com.example.timetoeat.global.auth.model.Role;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,7 +21,6 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 
-import static com.example.timetoeat.global.config.RabbitMqConfig.DOMAIN_EVENTS_EXCHANGE;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -73,7 +73,9 @@ class BrokerDownParticipateIT extends QaIntegrationSupport {
         assertTrue(ms < 3_000, "마감 참여 응답 " + ms + "ms (브로커 대기 때문에 늦음)");
         assertEquals(2, participationRows(p.getId()));
         assertEquals(Status.CLOSED.name(), jdbc.queryForObject("select status from post where id=?", String.class, p.getId()));
-        // 발행 시도 자체는 커밋 뒤 별도 스레드에서 일어난다(실패는 로그, 대기실은 입장 API로 복구)
-        verify(rabbit, timeout(10_000)).convertAndSend(eq(DOMAIN_EVENTS_EXCHANGE), eq("post.event.completed"), any(Object.class));
+        // 발행 시도 자체는 커밋 뒤 별도 스레드에서 일어난다. 실패한 이벤트는 outbox 표에 남아 브로커가 돌아오면 다시 나간다
+        verify(rabbit, timeout(10_000)).invoke(any(RabbitOperations.OperationsCallback.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from domain_event_outbox where routing_key='post.event.completed' and payload like ?",
+                Integer.class, "%\"postId\":{\"id\":" + p.getId() + "}%"));
     }
 }

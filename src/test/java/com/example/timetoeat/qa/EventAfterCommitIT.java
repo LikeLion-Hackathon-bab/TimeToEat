@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.domain.post.domain.vo.post.PostId;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -41,13 +42,13 @@ class EventAfterCommitIT extends QaIntegrationSupport {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         doAnswer(inv -> {
             Thread consumer = new Thread(() -> {
-                try { handler.handle((PostCompletedEvent) inv.getArgument(2)); }
+                try { handler.handle((PostCompletedEvent) rabbit.getMessageConverter().fromMessage(inv.getArgument(2))); }
                 catch (Throwable t) { failure.set(t); }
             });
             consumer.start();
             consumer.join(10_000);
             return null; // 실제 브로커로는 보내지 않는다
-        }).when(rabbit).convertAndSend(anyString(), eq("post.event.completed"), any(Object.class));
+        }).when(rabbit).send(anyString(), eq("post.event.completed"), any(Message.class));
 
         participation.apply(new MemberId(last.getId()), new PostId(post.getId()));
 
@@ -63,17 +64,19 @@ class EventAfterCommitIT extends QaIntegrationSupport {
         assertEquals(3, ids.size());
     }
 
-    /** 브로커 장애: 커밋 뒤 발행이 실패해도 신청은 저장되고 호출자는 성공을 받는다(대기실은 입장 시 복구). */
+    /** 브로커 장애: 커밋 뒤 발행이 실패해도 신청은 저장되고 호출자는 성공을 받는다. 이벤트는 outbox 표에 남는다. */
     @Test
     void brokerOutageAfterCommitKeepsTheSeat() {
         var owner = member("모집자");
         var last = member("마지막");
         var post = openPost(owner, 1);
         doThrow(new org.springframework.amqp.AmqpConnectException(new java.net.ConnectException("broker down")))
-                .when(rabbit).convertAndSend(anyString(), anyString(), any(Object.class));
+                .when(rabbit).send(anyString(), anyString(), any(Message.class));
         assertDoesNotThrow(() -> participation.apply(new MemberId(last.getId()), new PostId(post.getId())));
-        verify(rabbit, timeout(10_000)).convertAndSend(anyString(), eq("post.event.completed"), any(Object.class));
+        verify(rabbit, timeout(10_000)).send(anyString(), eq("post.event.completed"), any(Message.class));
         assertEquals(1, participationRows(post.getId()));
         assertEquals("CLOSED", jdbc.queryForObject("select status from post where id=?", String.class, post.getId()));
+        assertTrue(jdbc.queryForObject("select count(*) from domain_event_outbox where routing_key='post.event.completed' and payload like ?",
+                Integer.class, "%\"postId\":{\"id\":" + post.getId() + "}%") >= 1, "못 보낸 이벤트가 outbox 에 남아 있어야 한다");
     }
 }
