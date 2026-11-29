@@ -11,7 +11,10 @@ public enum MemberErrorCode implements BaseError {
     INVALID_USERNAME(HttpStatus.BAD_REQUEST, "INVALID_USERNAME", "표시 이름이 올바르지 않습니다."),
     INVALID_PROFILE_IMAGE_URL(HttpStatus.BAD_REQUEST, "INVALID_PROFILE_IMAGE_URL", "허용하지 않는 프로필 사진 주소입니다."),
     MEMBER_WITHDRAWN(HttpStatus.UNAUTHORIZED, "MEMBER_WITHDRAWN", "탈퇴한 계정입니다. 다시 로그인하면 새로 가입할 수 있습니다."),
-    MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "MEMBER_SUSPENDED", "이용이 정지된 계정입니다.");
+    MEMBER_SUSPENDED(HttpStatus.FORBIDDEN, "MEMBER_SUSPENDED", "이용이 정지된 계정입니다."),
+    REAUTH_REQUIRED(HttpStatus.FORBIDDEN, "REAUTH_REQUIRED", "안전을 위해 다시 로그인한 뒤 탈퇴해 주세요."),
+    DEMO_ACCOUNT_CANNOT_WITHDRAW(HttpStatus.FORBIDDEN, "DEMO_ACCOUNT_CANNOT_WITHDRAW", "시연 계정은 탈퇴할 수 없습니다."),
+    WITHDRAW_NOT_CONFIRMED(HttpStatus.BAD_REQUEST, "WITHDRAW_NOT_CONFIRMED", "탈퇴 안내를 확인했다고 체크해 주세요.");
 
     private final HttpStatus httpStatus;
     private final String code;

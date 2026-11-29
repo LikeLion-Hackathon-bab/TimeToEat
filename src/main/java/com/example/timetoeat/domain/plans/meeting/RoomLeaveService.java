@@ -61,7 +61,8 @@ public class RoomLeaveService {
         var outcome = Outcome.LEFT;
         if (alone) {
             var now = LocalDateTime.now(clock);
-            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now)) {
+            // 작성자가 탈퇴·정지됐으면 되살리지 않는다(탈퇴 정리가 방을 해산하는 중일 수 있다)
+            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now) && post.getMember().isActive()) {
                 var until = now.plus(REOPEN_WINDOW);
                 post.setStatus(Status.OPEN);
                 post.setCloseReason(null); // 다시 모집 중: 마감 사유를 지운다
