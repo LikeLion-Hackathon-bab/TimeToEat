@@ -54,7 +54,7 @@ class TxRealMySqlConcurrencyIT extends QaIntegrationSupport {
         var a = article(author);
         int n = 8;
         var fans = new ArrayList<MemberEntity>();
-        for (int i = 0; i < n; i++) fans.add(member("팬" + i));
+        for (int i = 0; i < n; i++) { fans.add(member("팬" + i)); befriend(author, fans.get(i)); }
         var errs = race(n, k -> cmd.toggleLike(a.getId(), fans.get(k).getId()));
         int count = jdbc.queryForObject("select like_count from article where id=?", Integer.class, a.getId());
         int rows = jdbc.queryForObject("select count(*) from article_like where article_id=?", Integer.class, a.getId());
@@ -67,6 +67,7 @@ class TxRealMySqlConcurrencyIT extends QaIntegrationSupport {
         var author = member("작성자2");
         var a = article(author);
         var fan = member("더블탭");
+        befriend(author, fan);
         var errs = race(2, k -> cmd.toggleLike(a.getId(), fan.getId()));
         int count = jdbc.queryForObject("select like_count from article where id=?", Integer.class, a.getId());
         int rows = jdbc.queryForObject("select count(*) from article_like where article_id=?", Integer.class, a.getId());
@@ -80,7 +81,7 @@ class TxRealMySqlConcurrencyIT extends QaIntegrationSupport {
         var a = article(author);
         int n = 8;
         var people = new ArrayList<MemberEntity>();
-        for (int i = 0; i < n; i++) people.add(member("댓글" + i));
+        for (int i = 0; i < n; i++) { people.add(member("댓글" + i)); befriend(author, people.get(i)); }
         var errs = race(n, k -> cmd.addComment(a.getId(), people.get(k).getId(), CreateCommentRequest.builder().content("c" + k).build()));
         int count = jdbc.queryForObject("select comment_count from article where id=?", Integer.class, a.getId());
         int rows = jdbc.queryForObject("select count(*) from article_comment where article_id=?", Integer.class, a.getId());

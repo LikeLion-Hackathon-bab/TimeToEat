@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -43,6 +44,19 @@ public class MenuRecommendation extends BaseTimeEntity {
     @Column(name = "excluded_codes_json", nullable = false, columnDefinition = "TEXT")
     private String excludedCodesJson;
 
+    /** 추천할 때의 근거 표시(#362). 캐시·상세·이력도 이 값을 그대로 준다. 뜻은 MenuRecommendationResponse */
+    @ColumnDefault("b'0'")
+    @Column(name = "personalized", nullable = false)
+    private boolean personalized;
+
+    @ColumnDefault("b'0'")
+    @Column(name = "taste_applied", nullable = false)
+    private boolean tasteApplied;
+
+    @ColumnDefault("b'0'")
+    @Column(name = "allergy_filtered", nullable = false)
+    private boolean allergyFiltered;
+
     @Column(name = "selected_code", length = 16)
     private String selectedCode;
 
@@ -52,12 +66,16 @@ public class MenuRecommendation extends BaseTimeEntity {
     @Column(name = "selected_at")
     private LocalDateTime selectedAt;
 
-    public MenuRecommendation(Long memberId, String requestHash, RecentMode recentMode, String itemsJson, String excludedCodesJson) {
+    public MenuRecommendation(Long memberId, String requestHash, RecentMode recentMode, String itemsJson, String excludedCodesJson,
+                              boolean personalized, boolean tasteApplied, boolean allergyFiltered) {
         this.memberId = memberId;
         this.requestHash = requestHash;
         this.recentMode = recentMode;
         this.itemsJson = itemsJson;
         this.excludedCodesJson = excludedCodesJson;
+        this.personalized = personalized;
+        this.tasteApplied = tasteApplied;
+        this.allergyFiltered = allergyFiltered;
     }
 
     /** 다시 고르면 바뀐다(마지막 선택). */

@@ -49,6 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * 추천 기록(#356): 추천 한 번 = 한 행, 10분 캐시·refresh·동시 요청 1회, 선택·피드백(멱등)·되돌리기·이력,
  * 관심 없음은 다음 요청의 exclude_menus 로, 남의 기록 404, 추천 서버 실패 시 행 없음, 선택은 meal_log 를 만들지 않는다.
+ * 거르기·줄 세우기·이유는 GET /recommendations 와 같다(#362): 알레르기 메뉴는 빠지고 근거 표시 값이 기록에 남는다.
  */
 @AutoConfigureMockMvc
 class MenuRecommendationHistoryIT extends QaIntegrationSupport {
@@ -64,10 +65,11 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     @MockitoBean RecommendGateway gateway;
 
+    // 모두 menu-profile.json 의 한 끼 메뉴다. 08011008 은 재료 90020005, 06011001 은 프로필이 없다
     @BeforeEach
     void answerWithFourMenus() {
         when(gateway.recommendForMember(anyLong(), anyInt(), anyInt(), anyList()))
-                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "04012009", "08011008", "06011001"));
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003", "08011008", "06011001"));
     }
 
     private static MenuRecommendationResponse answer(List<String> exclude, String... codes) {
@@ -117,7 +119,8 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         assertFalse(first.get("cached").asBoolean());
         assertEquals("EXCLUDE", first.get("recentMode").asText());
         assertNotNull(first.get("createdAt").asText(null));
-        assertEquals(4, first.get("items").size());
+        assertEquals(3, first.get("items").size(), "후보는 넉넉히 받고 topK 만큼 준다");
+        assertFalse(first.get("personalized").asBoolean(), "새 계정");
         assertFalse(first.get("items").get(0).get("recent").asBoolean(), "items 에 recent 필드");
         assertEquals("메뉴03011010", first.get("items").get(0).get("label").asText());
         assertTrue(first.get("excludedCodes").isArray());
@@ -181,11 +184,14 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         ate(m, "03011010");
 
         var ex = recommend(me, "?recentMode=EXCLUDE");
-        verify(gateway).recommendForMember(eq(me), eq(3), eq(5), eq(List.of("03011010")));
+        verify(gateway).recommendForMember(eq(me), eq(3), eq(80), eq(List.of("03011010")));
         assertThat(ex.get("items").findValuesAsText("code"), not(hasItem("03011010")));
+        assertTrue(ex.get("personalized").asBoolean(), "최근 식사를 반영했다");
+        assertFalse(ex.get("tasteApplied").asBoolean());
+        assertTrue(ex.get("items").get(0).get("reasons").toString().contains("최근 3일 동안 안 먹은 메뉴"));
 
         var pen = recommend(me, "?recentMode=PENALIZE");
-        verify(gateway).recommendForMember(eq(me), eq(0), eq(5), eq(List.of()));
+        verify(gateway).recommendForMember(eq(me), eq(0), eq(80), eq(List.of()));
         assertEquals("PENALIZE", pen.get("recentMode").asText());
         var items = pen.get("items");
         assertEquals(4, items.size());
@@ -193,7 +199,45 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         assertEquals("03011010", last.get("code").asText(), "최근 먹은 메뉴는 뒤로");
         assertTrue(last.get("recent").asBoolean());
         assertTrue(last.get("reasons").toString().contains("최근에 먹은 메뉴예요"));
+        assertFalse(last.get("reasons").toString().contains("최근 3일 동안 안 먹은 메뉴"), "먹은 메뉴에 안 먹었다고 하지 않는다");
         assertFalse(items.get(0).get("recent").asBoolean());
+        assertTrue(items.get(0).get("reasons").toString().contains("최근 3일 동안 안 먹은 메뉴"));
+    }
+
+    @Test
+    void allergyMenusAreBlockedAndBasisFlagsAreKept() throws Exception {
+        long me = member("알레르기").getId();
+        // 08011008 은 재료 90020005 가 들었고, 06011001 은 재료를 모르니 알레르기가 있으면 올리지 않는다
+        preferences.saveOnboarding(me, OnboardingPreferenceRequest.builder().allergyCodes(List.of("90020005")).build());
+
+        var first = recommend(me, "");
+        assertEquals(List.of("03011010", "03011003"), first.get("items").findValuesAsText("code"));
+        assertTrue(first.get("personalized").asBoolean());
+        assertTrue(first.get("tasteApplied").asBoolean());
+        assertTrue(first.get("allergyFiltered").asBoolean());
+        long id = first.get("recommendationId").asLong();
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select allergy_filtered from menu_recommendation where id=?", Boolean.class, id));
+
+        // 캐시·상세·이력도 같은 값을 준다
+        var again = recommend(me, "");
+        assertTrue(again.get("cached").asBoolean());
+        assertEquals(first.get("items"), again.get("items"));
+        assertTrue(again.get("allergyFiltered").asBoolean());
+        assertTrue(again.get("tasteApplied").asBoolean());
+        mvc.perform(get("/api/v1/recommendations/" + id).with(as(me))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items[*].code", org.hamcrest.Matchers.contains("03011010", "03011003")))
+                .andExpect(jsonPath("$.data.personalized").value(true))
+                .andExpect(jsonPath("$.data.tasteApplied").value(true))
+                .andExpect(jsonPath("$.data.allergyFiltered").value(true));
+        mvc.perform(get("/api/v1/recommendations/me/history").with(as(me))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].recommendationId").value(id))
+                .andExpect(jsonPath("$.data.content[0].itemCount").value(2))
+                .andExpect(jsonPath("$.data.content[0].allergyFiltered").value(true));
+
+        // PENALIZE 도 같은 거르기를 거친다
+        var pen = recommend(me, "?recentMode=PENALIZE");
+        assertThat(pen.get("items").findValuesAsText("code"), not(anyOf(hasItem("08011008"), hasItem("06011001"))));
+        assertTrue(pen.get("allergyFiltered").asBoolean());
     }
 
     @Test
@@ -202,9 +246,9 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         long id = recommend(me, "").get("recommendationId").asLong();
         long mealLogsBefore = jdbc.queryForObject("select count(*) from meal_log", Long.class);
 
-        select(me, id, "04012009").andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.selected.code").value("04012009"))
-                .andExpect(jsonPath("$.data.selected.label").value("메뉴04012009"))
+        select(me, id, "03011003").andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.selected.code").value("03011003"))
+                .andExpect(jsonPath("$.data.selected.label").value("메뉴03011003"))
                 .andExpect(jsonPath("$.data.selected.selectedAt").isNotEmpty());
         select(me, id, "08011008").andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.selected.code").value("08011008"));
@@ -228,10 +272,10 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.feedback.rating").value(nullValue()));
 
         for (int i = 0; i < 2; i++)
-            feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"04012009\"}").andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.feedback.notInterested", org.hamcrest.Matchers.contains("04012009")));
+            feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"03011003\"}").andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.feedback.notInterested", org.hamcrest.Matchers.contains("03011003")));
         assertEquals(1, rows("menu_recommendation_feedback", me));
-        assertEquals("메뉴04012009", jdbc.queryForObject("select label from menu_recommendation_feedback where member_id=?", String.class, me));
+        assertEquals("메뉴03011003", jdbc.queryForObject("select label from menu_recommendation_feedback where member_id=?", String.class, me));
 
         feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"99999999\"}").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_RECOMMENDATION_ITEM"));
@@ -243,9 +287,9 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         feedback(me, id, "{\"type\":\"BAD\"}").andExpect(jsonPath("$.data.feedback.rating").value("BAD"));
         assertEquals(2, rows("menu_recommendation_feedback", me), "관심 없음 1 + 평가 1");
 
-        mvc.perform(delete("/api/v1/recommendations/" + id + "/feedback").param("type", "NOT_INTERESTED").param("code", "04012009").with(as(me)))
+        mvc.perform(delete("/api/v1/recommendations/" + id + "/feedback").param("type", "NOT_INTERESTED").param("code", "03011003").with(as(me)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.feedback.notInterested", empty()));
-        mvc.perform(delete("/api/v1/recommendations/" + id + "/feedback").param("type", "NOT_INTERESTED").param("code", "04012009").with(as(me)))
+        mvc.perform(delete("/api/v1/recommendations/" + id + "/feedback").param("type", "NOT_INTERESTED").param("code", "03011003").with(as(me)))
                 .andExpect(status().isOk());
         mvc.perform(delete("/api/v1/recommendations/" + id + "/feedback").param("type", "BAD").with(as(me)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.feedback.rating").value(nullValue()));
@@ -256,18 +300,18 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     void notInterestedGoesToNextRequestExcludeForSevenDays() throws Exception {
         long me = member("관심없음").getId();
         long id = recommend(me, "").get("recommendationId").asLong();
-        feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"04012009\"}").andExpect(status().isOk());
+        feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"03011003\"}").andExpect(status().isOk());
 
         // 관심 없음이 바뀌어 요청 해시가 달라졌으니 캐시가 아니라 새로 부른다
         var next = recommend(me, "");
         assertFalse(next.get("cached").asBoolean());
-        verify(gateway).recommendForMember(eq(me), anyInt(), anyInt(), eq(List.of("04012009")));
-        assertThat(next.get("items").findValuesAsText("code"), not(hasItem("04012009")));
-        assertThat(next.get("excludedCodes").toString(), containsString("04012009"));
+        verify(gateway).recommendForMember(eq(me), anyInt(), anyInt(), eq(List.of("03011003")));
+        assertThat(next.get("items").findValuesAsText("code"), not(hasItem("03011003")));
+        assertThat(next.get("excludedCodes").toString(), containsString("03011003"));
 
         // PENALIZE 도 관심 없음은 뺀다
         recommend(me, "?recentMode=PENALIZE");
-        verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), eq(List.of("04012009")));
+        verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), eq(List.of("03011003")));
 
         // 7일이 지나면 다시 추천될 수 있다
         jdbc.update("update menu_recommendation_feedback set created_at = created_at - interval 8 day where member_id=?", me);
@@ -297,9 +341,10 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     void historyIsNewestFirstWithSelectionAndRating() throws Exception {
         long me = member("이력").getId();
         long older = recommend(me, "?topK=3").get("recommendationId").asLong();
-        when(gateway.recommendForMember(eq(me), anyInt(), eq(4), anyList())).thenReturn(new MenuRecommendationResponse(List.of(), List.of()));
+        // PENALIZE 는 excludeDays 0 으로 부른다
+        when(gateway.recommendForMember(eq(me), eq(0), anyInt(), anyList())).thenReturn(new MenuRecommendationResponse(List.of(), List.of()));
         long newer = recommend(me, "?topK=4&recentMode=PENALIZE").get("recommendationId").asLong();
-        select(me, older, "04012009").andExpect(status().isOk());
+        select(me, older, "03011003").andExpect(status().isOk());
         feedback(me, older, "{\"type\":\"GOOD\"}").andExpect(status().isOk());
 
         mvc.perform(get("/api/v1/recommendations/me/history?page=0&size=20").with(as(me))).andExpect(status().isOk())
@@ -312,9 +357,9 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.content[0].rating").value(nullValue()))
                 .andExpect(jsonPath("$.data.content[1].recommendationId").value(older))
                 .andExpect(jsonPath("$.data.content[1].topLabel").value("메뉴03011010"))
-                .andExpect(jsonPath("$.data.content[1].itemCount").value(4))
-                .andExpect(jsonPath("$.data.content[1].selected.code").value("04012009"))
-                .andExpect(jsonPath("$.data.content[1].selected.label").value("메뉴04012009"))
+                .andExpect(jsonPath("$.data.content[1].itemCount").value(3))
+                .andExpect(jsonPath("$.data.content[1].selected.code").value("03011003"))
+                .andExpect(jsonPath("$.data.content[1].selected.label").value("메뉴03011003"))
                 .andExpect(jsonPath("$.data.content[1].rating").value("GOOD"))
                 .andExpect(jsonPath("$.data.content[1].createdAt").isNotEmpty());
         mvc.perform(get("/api/v1/recommendations/me/history?page=0&size=1").with(as(me)))
@@ -363,7 +408,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     void withdrawalErasesRecommendationRecords() throws Exception {
         long me = member("탈퇴추천").getId(), other = member("남은사람").getId();
         long id = recommend(me, "").get("recommendationId").asLong();
-        feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"04012009\"}").andExpect(status().isOk());
+        feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"03011003\"}").andExpect(status().isOk());
         recommend(other, "");
 
         var counts = new org.springframework.transaction.support.TransactionTemplate(txManager).execute(s -> eraser.erase(me));

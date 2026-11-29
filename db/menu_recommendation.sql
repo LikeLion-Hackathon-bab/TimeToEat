@@ -3,6 +3,10 @@
 -- 90일 지난 기록은 RecommendationCleanupScheduler 가 하루 한 번 지운다.
 -- 되돌리기: 이전 버전 서버는 이 표를 쓰지 않으니 그대로 둬도 된다. 지우려면
 --   DROP TABLE menu_recommendation_feedback; DROP TABLE menu_recommendation;
+-- personalized·taste_applied·allergy_filtered(#362 근거 표시)가 빠진 앞선 초안으로 이미 만들었다면 한 번 실행한다:
+--   ALTER TABLE menu_recommendation ADD COLUMN personalized BIT(1) NOT NULL DEFAULT b'0',
+--     ADD COLUMN taste_applied BIT(1) NOT NULL DEFAULT b'0', ADD COLUMN allergy_filtered BIT(1) NOT NULL DEFAULT b'0';
+--   되돌리기: ALTER TABLE menu_recommendation DROP COLUMN personalized, DROP COLUMN taste_applied, DROP COLUMN allergy_filtered;
 CREATE TABLE IF NOT EXISTS menu_recommendation (
     id BIGINT NOT NULL AUTO_INCREMENT,
     member_id BIGINT NOT NULL,
@@ -10,6 +14,9 @@ CREATE TABLE IF NOT EXISTS menu_recommendation (
     recent_mode VARCHAR(16) NOT NULL,              -- EXCLUDE | PENALIZE
     items_json TEXT NOT NULL,                      -- [{code,label,score,reasons,rank,recent}]
     excluded_codes_json TEXT NOT NULL,
+    personalized BIT(1) NOT NULL DEFAULT b'0',     -- 취향·알레르기나 최근 3일 식사를 반영했는가
+    taste_applied BIT(1) NOT NULL DEFAULT b'0',    -- 취향·알레르기를 반영했는가
+    allergy_filtered BIT(1) NOT NULL DEFAULT b'0', -- 등록한 알레르기 기준으로 걸렀는가
     selected_code VARCHAR(16) NULL,
     selected_label VARCHAR(100) NULL,
     selected_at DATETIME(6) NULL,

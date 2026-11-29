@@ -108,12 +108,15 @@ public class RecommendationHistoryService {
                 ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
                 : notInterested;
         int excludeDays = mode == RecentMode.EXCLUDE ? MenuRecommendationService.EXCLUDE_DAYS : 0;
-        MenuRecommendationResponse answer = menus.fetch(meId, k, exclude, excludeDays); // 실패하면 503, 행 없음
-        List<MenuRecommendationResponse.Item> raw = answer == null || answer.items() == null ? List.of() : answer.items();
-        List<String> excluded = answer == null || answer.excludedCodes() == null ? exclude : answer.excludedCodes();
-        List<RecommendedItem> items = RecommendedItem.rank(raw, recent, mode);
+        // GET /recommendations 와 같은 거르기(알레르기 등)·줄 세우기·이유(#362). 실패하면 503, 행 없음
+        MenuRecommendationResponse answer = menus.recommend(meId, k, exclude, excludeDays, recent);
+        List<MenuRecommendationResponse.Item> ranked = answer.items() == null ? List.of() : answer.items();
+        List<String> excluded = answer.excludedCodes() == null ? exclude : answer.excludedCodes();
+        // 그다음 PENALIZE 면 고른 k 개 안에서 최근 먹은 메뉴를 뒤로 보낸다
+        List<RecommendedItem> items = RecommendedItem.rank(ranked, recent, mode);
         // 빈 추천도 노출 기록으로 남긴다
-        MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, hash, mode, write(items), write(excluded)));
+        MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, hash, mode, write(items), write(excluded),
+                answer.personalized(), answer.tasteApplied(), answer.allergyFiltered()));
         return toResponse(saved, false);
     }
 
@@ -175,7 +178,7 @@ public class RecommendationHistoryService {
             return new RecommendationHistoryItem(r.getId(), r.getCreatedAt(), r.getRecentMode(),
                     items.isEmpty() ? null : items.get(0).label(), items.size(),
                     r.getSelectedCode() == null ? null : new RecommendationHistoryItem.SelectedMenu(r.getSelectedCode(), r.getSelectedLabel()),
-                    ratings.get(r.getId()));
+                    ratings.get(r.getId()), r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered());
         });
     }
 
@@ -197,7 +200,8 @@ public class RecommendationHistoryService {
 
     private RecommendationResponse toResponse(MenuRecommendation r, boolean cached) {
         return new RecommendationResponse(r.getId(), r.getRecentMode(), cached, r.getCreatedAt(),
-                readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r));
+                readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r),
+                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered());
     }
 
     private RecommendationDetailResponse toDetail(MenuRecommendation r) {
@@ -210,7 +214,8 @@ public class RecommendationHistoryService {
                 : new RecommendationDetailResponse.Selected(r.getSelectedCode(), r.getSelectedLabel(), r.getSelectedAt());
         return new RecommendationDetailResponse(r.getId(), r.getRecentMode(), false, r.getCreatedAt(),
                 readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r),
-                selected, new RecommendationDetailResponse.Feedback(notInterested, rating));
+                selected, new RecommendationDetailResponse.Feedback(notInterested, rating),
+                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered());
     }
 
     private List<RecommendedItem> readItems(MenuRecommendation r) {

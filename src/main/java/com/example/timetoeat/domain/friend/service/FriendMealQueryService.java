@@ -83,9 +83,8 @@ public class FriendMealQueryService {
         LocalDateTime last = (s == null) ? null : s.getLastMealAt();
         LocalDateTime manual = (s == null) ? null : s.getManualFastingSince();
 
-        // 수동 OFF가 더 최근이면 그 시각부터 공복
-        LocalDateTime base = last;
-        if (manual != null && (base == null || manual.isAfter(base))) {
+        // 토글로 배고파를 켜 두었으면 그 시각부터 공복. 내 상태 조회와 같은 판정(#376)
+        if (s != null && s.isManuallyFasting(now)) {
             long hours = Duration.between(manual, now).toHours();
             // 방금(1시간 미만 전) 배고파요로 바꾼 친구가 "0시간 공복이에요"로 보였다. 공복(hungry=true) 카드라
             // "방금 먹었어요"(식사 중 문구)는 맞지 않고, 기록 없는 공복과 같은 "공복이에요"로 보인다.
