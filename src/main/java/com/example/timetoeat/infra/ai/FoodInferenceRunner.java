@@ -1,5 +1,6 @@
 package com.example.timetoeat.infra.ai;
 
+import com.example.timetoeat.domain.article.entity.MealAnalysisStatus;
 import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
@@ -26,6 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>동시 추론 수를 foodConcurrency 로 묶는다. food-ai 는 CPU 추론이라 한꺼번에 몰리면 전부 느려진다.</li>
  *   <li>실패하면 같은 주소로 사진을 다시 받아 몇 번 더 해 본다. 재시도 큐가 켜져 있으면 마지막에 주소를 넣는다
  *       (예전에는 이미 지운 임시 파일 경로를 넣어 재시도가 항상 실패했다).</li>
+ *   <li>작업 상태를 meal_suggestion.analysis_status 에 남긴다: 받으면 PENDING, 보내면 PROCESSING,
+ *       끝나면 SUCCEEDED(saveInference), 다시 해도 안 되면 FAILED. 글쓴이 화면이 이 값을 보고 기다리거나 직접 고르게 한다.</li>
  * </ul>
  */
 @Slf4j
@@ -81,6 +84,7 @@ public class FoodInferenceRunner {
             log.warn("No image to infer. articleId={}", articleId);
             return;
         }
+        mark(articleId, MealAnalysisStatus.PENDING);
         if (executor.getQueue().size() >= MAX_PENDING) {
             log.warn("food-ai queue full ({}), hand over to retry queue if enabled. articleId={}", MAX_PENDING, articleId);
             aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
@@ -95,12 +99,15 @@ public class FoodInferenceRunner {
 
     private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
         try {
+            mark(articleId, MealAnalysisStatus.PROCESSING);
             inferAndSave(articleId, authorId, imageUrl, mealAtKst);
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
+            mark(articleId, MealAnalysisStatus.FAILED);
         } catch (AiProperties.AiDisabledException ex) {
             log.info("AI disabled, skip inference. articleId={}", articleId);
+            mark(articleId, MealAnalysisStatus.SKIPPED);
         } catch (CustomException ex) {
             // 글이 그 사이 지워진 경우 등 업무 오류. 다시 해도 같다.
             log.info("AI inference result not saved. articleId={}, reason={}", articleId, ex.getMessage());
@@ -115,6 +122,8 @@ public class FoodInferenceRunner {
                 }
             } else {
                 log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
+                // 재시도 큐가 있어도 지금은 실패로 보인다. 큐에서 성공하면 SUCCEEDED 로 바뀐다
+                mark(articleId, MealAnalysisStatus.FAILED);
                 aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
             }
         }
@@ -130,7 +139,10 @@ public class FoodInferenceRunner {
         Path image = imageFetcher.fetch(imageUrl);
         try {
             var result = aiGateway.inferFoodSync(articleId, authorId, image.toString(), mealAtKst);
-            if (result == null) return;
+            if (result == null) { // 응답 본문이 없음. 다시 해도 같을 가능성이 커서 실패로 둔다
+                mark(articleId, MealAnalysisStatus.FAILED);
+                return;
+            }
             boolean saved;
             try {
                 saved = mealSuggestionService.saveInference(articleId, result);
@@ -149,6 +161,22 @@ public class FoodInferenceRunner {
             } catch (Exception ignore) {
                 log.debug("temp image delete failed: {}", image);
             }
+        }
+    }
+
+    /**
+     * 작업 상태를 남긴다. 상태 기록이 실패해도 인식은 계속한다(화면이 기다리는 시간만 길어진다).
+     * 같은 글의 첫 행을 동시에 넣다 겹치면 한 번 더 한다.
+     */
+    private void mark(Long articleId, MealAnalysisStatus status) {
+        try {
+            try {
+                mealSuggestionService.markAnalysis(articleId, status);
+            } catch (DataIntegrityViolationException | CannotAcquireLockException firstInsertRace) {
+                mealSuggestionService.markAnalysis(articleId, status);
+            }
+        } catch (Exception ex) {
+            log.warn("meal analysis status not saved. articleId={}, status={}, msg={}", articleId, status, ex.toString());
         }
     }
 
