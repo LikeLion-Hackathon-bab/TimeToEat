@@ -39,15 +39,17 @@ public class CustomExceptionHandler {
             ServletRequestBindingException.class
     })
     public ResponseEntity<ApiResponse> handleBadRequestException(Exception e) {
-        log.error("Exception : {}", e.getMessage(), e);
+        // 잘못된 입력은 서버 장애가 아니라서 스택 없이 WARN
+        log.warn("BadRequest : {}", e.getMessage());
         return ResponseEntity
                 .status(GlobalErrorCode.BAD_REQUEST.getHttpStatus())
                 .body(ApiResponse.fail(GlobalErrorCode.BAD_REQUEST));
     }
 
-    @ExceptionHandler(ChangeSetPersister.NotFoundException.class)
+    @ExceptionHandler({ChangeSetPersister.NotFoundException.class, jakarta.persistence.EntityNotFoundException.class})
     public ResponseEntity<ApiResponse> handleNotFoundException(Exception e) {
-        log.error("NotFoundException : {}", e.getMessage(), e);
+        // 예외 문구에 내부 ID 가 들어 있을 수 있어 응답에는 공통 문구만 쓴다
+        log.warn("NotFoundException : {}", e.getMessage());
         return ResponseEntity
                 .status(GlobalErrorCode.NOT_FOUND.getHttpStatus())
                 .body(ApiResponse.fail(GlobalErrorCode.NOT_FOUND));
@@ -67,8 +69,9 @@ public class CustomExceptionHandler {
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
     public ResponseEntity<ApiResponse<Object>> handleStatus(org.springframework.web.server.ResponseStatusException error) {
         var status = error.getStatusCode();
-        String message = error.getReason() != null ? error.getReason() :
-                org.springframework.http.HttpStatus.valueOf(status.value()).getReasonPhrase();
+        // 이유 없이 던진 곳(예: NOT_FOUND)은 영어 상태 문구("Not Found") 대신 한국어 기본 문구를 쓴다(#242).
+        String message = error.getReason() != null && !error.getReason().isBlank()
+                ? error.getReason() : defaultMessage(status.value());
         return ResponseEntity.status(status).body(ApiResponse.builder()
                 .code("HTTP_" + status.value()).message(message).build());
     }
@@ -86,6 +89,22 @@ public class CustomExceptionHandler {
     public ResponseEntity<ApiResponse<Object>> handleDenied(org.springframework.security.access.AccessDeniedException e) {
         return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
                 .body(ApiResponse.builder().code("HTTP_403").message("접근 권한이 없습니다.").build());
+    }
+
+    /** 지원하지 않는 Content-Type 은 415(이전 500, #242). */
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMediaType(org.springframework.web.HttpMediaTypeNotSupportedException e) {
+        log.warn("Unsupported media type : {}", e.getMessage());
+        return ResponseEntity.status(GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE.getHttpStatus())
+                .body(ApiResponse.fail(GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE));
+    }
+
+    /** multipart 요청에 필요한 조각이 없으면 400(이전 500, #242). */
+    @ExceptionHandler(org.springframework.web.multipart.support.MissingServletRequestPartException.class)
+    public ResponseEntity<ApiResponse<Object>> handleMissingPart(org.springframework.web.multipart.support.MissingServletRequestPartException e) {
+        log.warn("Missing request part : {}", e.getMessage());
+        return ResponseEntity.status(GlobalErrorCode.BAD_REQUEST.getHttpStatus())
+                .body(ApiResponse.fail(GlobalErrorCode.BAD_REQUEST));
     }
 
     /** 지원하지 않는 메서드는 405(이전 500). */
@@ -106,14 +125,18 @@ public class CustomExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Object>> handleValidationException(MethodArgumentNotValidException ex) {
         // 모든 필드 오류 메시지를 하나의 문자열로 묶기
+        // 화면에 그대로 보이는 문구라 필드 이름은 빼고, 직접 적은 한국어 문구 중 첫 번째만 쓴다(#242).
+        // 직접 적지 않은 기본 문구(영어일 수 있음)는 "잘못된 요청입니다."로 바꾼다. 필드 정보는 로그에 남긴다.
         String message = ex.getBindingResult()
-                .getFieldErrors()
+                .getAllErrors()
                 .stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .reduce((msg1, msg2) -> msg1 + ", " + msg2)
+                .map(org.springframework.context.MessageSourceResolvable::getDefaultMessage)
+                .filter(CustomExceptionHandler::isUserMessage)
+                .findFirst()
                 .orElse(GlobalErrorCode.BAD_REQUEST.getMessage());
 
-        log.warn("Validation failed: {}", message);
+        log.warn("Validation failed: {}", ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> error.getField() + ": " + error.getDefaultMessage()).toList());
 
         return ResponseEntity
                 .status(GlobalErrorCode.BAD_REQUEST.getHttpStatus())
@@ -126,5 +149,27 @@ public class CustomExceptionHandler {
         return ResponseEntity
                 .status(GlobalErrorCode.UNAUTHORIZED.getHttpStatus())
                 .body(ApiResponse.fail(GlobalErrorCode.UNAUTHORIZED, "잘못된 사용자 정보입니다."));
+    }
+
+    /** 상태 코드별 한국어 기본 문구. ResponseStatusException 에 이유가 없을 때 쓴다. */
+    static String defaultMessage(int status) {
+        return switch (status) {
+            case 400 -> GlobalErrorCode.BAD_REQUEST.getMessage();
+            case 401 -> GlobalErrorCode.UNAUTHORIZED.getMessage();
+            case 403 -> GlobalErrorCode.INVALID_PERMISSION.getMessage();
+            case 404 -> GlobalErrorCode.NOT_FOUND.getMessage();
+            case 405 -> GlobalErrorCode.NOT_SUPPORTED_METHOD.getMessage();
+            case 409 -> "이미 처리되었거나 지금은 할 수 없는 요청입니다.";
+            case 415 -> GlobalErrorCode.NOT_SUPPORTED_MEDIA_TYPE.getMessage();
+            case 429 -> "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
+            case 503 -> "잠시 후 다시 시도해 주세요.";
+            default -> status >= 500 ? GlobalErrorCode.INTERNAL_SERVER_ERROR.getMessage()
+                    : GlobalErrorCode.BAD_REQUEST.getMessage();
+        };
+    }
+
+    /** 사람이 직접 적은 한국어 문구만 화면에 보낸다. Bean Validation 기본 문구는 JVM 언어에 따라 영어로 나온다. */
+    static boolean isUserMessage(String message) {
+        return message != null && !message.isBlank() && message.codePoints().anyMatch(c -> c >= 0xAC00 && c <= 0xD7A3);
     }
 }

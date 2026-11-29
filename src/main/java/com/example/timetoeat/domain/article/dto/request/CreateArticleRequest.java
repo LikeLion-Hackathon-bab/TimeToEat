@@ -31,7 +31,7 @@ public class CreateArticleRequest {
     // mealDate는 이제 클라이언트 입력을 사용X -> 업로드 시각(now KST)의 LocalDate로 강제 설정
     private LocalDate mealDate;
     // 프론트에서 선택한 시간(예: 아침 -> "09:00:00")을 HH:mm:ss로 전달
-    @NotNull(message = "시간(mealTime)은 반드시 입력해야 합니다.")
+    @NotNull(message = "식사 시간을 입력해야 합니다.")
     @JsonFormat(pattern = "HH:mm:ss")
     private LocalTime mealTime;
 
