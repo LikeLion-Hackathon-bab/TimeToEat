@@ -19,7 +19,7 @@ import java.util.stream.IntStream;
  * 친구 = 추천 코드 수령 관계(양방향, 미수령 코드 제외), 최대 {@value #LIMIT}명.
  * 전에는 빈자리를 최근 가입 회원으로 채워서 모르는 사람의 글이 홈 피드에 보였다. 이제 채우지 않는다.
  * 시연 회원(시연 로그인 5명)끼리는 추천 관계 없이도 서로 친구로 본다. 시연에서 친구 기능을 보여 주기 위해서다.
- * 나 자신과 실제 회원이 아닌 id(0 이하)는 들어가지 않는다.
+ * 나 자신과 실제 회원이 아닌 id(0 이하), ACTIVE 가 아닌 회원(탈퇴·정지)은 들어가지 않는다.
  */
 @Component
 @RequiredArgsConstructor
@@ -47,12 +47,13 @@ public class FriendDirectory {
         LinkedHashMap<Long, MemberEntity> result = new LinkedHashMap<>();
         for (Long id : referralIds) {
             MemberEntity m = byId.get(id);
-            if (m != null) result.put(id, m);
+            // 탈퇴·정지 회원은 친구 목록·피드·태그 후보·초대 대상에서 빠진다
+            if (m != null && m.isActive()) result.put(id, m);
         }
         if (result.size() < LIMIT && isDemoMember(memberId)) {
             for (MemberEntity m : memberRepo.findByEmailIn(DEMO_EMAILS)) {
                 if (result.size() >= LIMIT) break;
-                if (m.getId() != null && m.getId() > 0 && !m.getId().equals(memberId)) result.putIfAbsent(m.getId(), m);
+                if (m.getId() != null && m.getId() > 0 && !m.getId().equals(memberId) && m.isActive()) result.putIfAbsent(m.getId(), m);
             }
         }
         return List.copyOf(result.values());
