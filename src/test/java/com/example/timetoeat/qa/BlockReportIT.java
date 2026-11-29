@@ -101,6 +101,7 @@ class BlockReportIT extends QaIntegrationSupport {
         mvc.perform(get("/api/v1/members/me/articles").param("type", "tagged").with(as(a)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.content", hasSize(0)));
         mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isNotFound()); // 태그돼도 차단이면 못 본다
+        jdbc.update("delete from article_tag where article_id=?", art); // 아래 확인은 태그 없이
         long aArt = article(a);
         mvc.perform(get("/api/v1/articles/" + aArt).with(as(b))).andExpect(status().isNotFound());
 
