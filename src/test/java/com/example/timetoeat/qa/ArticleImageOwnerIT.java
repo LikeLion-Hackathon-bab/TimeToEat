@@ -46,20 +46,45 @@ class ArticleImageOwnerIT extends QaIntegrationSupport {
         long b = member("다른사람").getId();
         String cdn = "https://cdn.example.invalid";
 
-        for (String others : new String[]{
-                cdn + "/articles/" + a + "/2026-11-29/photo.jpg",
-                // 점 경로로 돌아가도 실제로 가리키는 경로로 본다
-                cdn + "/articles/" + b + "/../" + a + "/2026-11-29/photo.jpg"}) {
-            mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON).content(article(others)))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.code").value("NOT_OWNED_IMAGE"));
-        }
+        String others = cdn + "/articles/" + a + "/2026-11-29/photo.jpg";
+        mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON).content(article(others)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("NOT_OWNED_IMAGE"));
+        // 앞에 다른 경로(버킷 이름 등)가 붙어도 회원 번호를 본다
+        mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON)
+                        .content(article(cdn + "/bucket/articles/" + a + "/2026-11-29/photo.jpg")))
+                .andExpect(status().isForbidden());
         assertEquals(0, articlesOf(b));
 
         mvc.perform(post("/api/v1/articles").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                         .content(article(cdn + "/articles/" + a + "/2026-11-29/photo.jpg")))
                 .andExpect(status().isCreated());
         assertEquals(1, articlesOf(a));
+    }
+
+    /** 브라우저가 서버와 다르게 풀 수 있는 경로는 남의 사진을 가리킬 수 있어 400 으로 받지 않는다. */
+    @Test
+    void nonCanonicalPathsAreRejected() throws Exception {
+        long a = member("피해자").getId();
+        long b = member("우회").getId();
+        String cdn = "https://cdn.example.invalid";
+        for (String tricky : new String[]{
+                cdn + "/articles/" + b + "/../" + a + "/d/u.jpg",
+                cdn + "/articles/" + b + "/%2e%2e/" + a + "/d/u.jpg",
+                cdn + "/articles/" + b + "/.%2e/" + a + "/d/u.jpg",
+                cdn + "/articles/" + b + "/%2E%2E/" + a + "/d/u.jpg",
+                cdn + "/%2e/articles/" + a + "/d/u.jpg",
+                cdn + "/x/%2e%2e/articles/" + a + "/d/u.jpg",
+                cdn + "/../articles/" + a + "/d/u.jpg",
+                cdn + "/./articles/" + a + "/d/u.jpg",
+                cdn + "//articles/" + a + "/d/u.jpg",
+                cdn + "/articles%2F" + a + "%2Fd/u.jpg",
+                cdn + "/articles/" + b + "%5c..%5c" + a + "/u.jpg"}) {
+            mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON).content(article(tricky)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_IMAGE_URL"));
+        }
+        assertEquals(0, articlesOf(b));
     }
 
     @Test

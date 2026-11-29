@@ -68,6 +68,10 @@ public class ArticleCommandService {
         }
         // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
         // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
+        if (!isCanonicalPath(imageUri)) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
         Long uploaderId = uploaderIdOf(imageUri);
         if (uploaderId != null && !uploaderId.equals(authorId)) {
             throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
@@ -127,12 +131,24 @@ public class ArticleCommandService {
         return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
     }
 
-    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("^/articles/(\\d{1,18})/");
+    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
+    // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
+    private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
 
-    /** 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. */
+    /** 경로가 그대로 읽히는 모양인지. ., .. 조각, 빈 조각(//), 역빗금, 감싼 점·빗금이 있으면 false. */
+    static boolean isCanonicalPath(java.net.URI imageUri) {
+        String raw = imageUri.getRawPath();
+        if (raw == null || raw.isEmpty()) return true;
+        if (raw.contains("\\") || raw.contains("//") || ENCODED_SEPARATOR.matcher(raw).find()) return false;
+        for (String segment : raw.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) return false;
+        }
+        return true;
+    }
+
+    /** 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다. */
     static Long uploaderIdOf(java.net.URI imageUri) {
-        // 경로를 정규화해 /articles/2/../1/a.jpg 같은 주소도 실제로 가리키는 경로로 본다
-        String path = imageUri.normalize().getPath();
+        String path = imageUri.getRawPath();
         if (path == null) return null;
         var m = UPLOAD_PATH.matcher(path);
         return m.find() ? Long.valueOf(m.group(1)) : null;
