@@ -76,20 +76,21 @@ class FriendUnlinkServiceTest {
     }
 
     @Test
-    void relinkOnlyWhenUnlinkerRedeemsOrCodeIsNewer() {
+    void relinkAllowedOnlyWhenUnlinkerRedeemsOrCodeIsNewer() {
         var at = java.time.LocalDateTime.of(2026, 11, 29, 12, 0);
         // B(2)가 A(1)를 끊음
         var unlinked = row(2L, at);
         when(repo.findPair(any(), any())).thenReturn(java.util.Optional.of(unlinked));
 
-        svc.relinkOnRedeem(2L, 1L, at.minusDays(1)); // 끊긴 A가 끊기 전 B 코드 등록
-        verify(repo, never()).deletePair(anyLong(), anyLong());
+        assertFalse(svc.mayRelinkOnRedeem(2L, 1L, at.minusDays(1)), "끊긴 A가 끊기 전 B 코드 등록");
+        assertTrue(svc.mayRelinkOnRedeem(2L, 1L, at.plusMinutes(1)), "끊은 뒤 B가 새로 만든 코드");
+        assertTrue(svc.mayRelinkOnRedeem(1L, 2L, at.minusDays(1)), "끊은 B가 직접 A의 옛 코드 등록");
 
-        svc.relinkOnRedeem(2L, 1L, at.plusMinutes(1)); // 끊은 뒤 B가 새로 만든 코드
-        verify(repo, times(1)).deletePair(1L, 2L);
+        when(repo.findPair(any(), any())).thenReturn(java.util.Optional.empty());
+        assertTrue(svc.mayRelinkOnRedeem(2L, 1L, at.minusDays(1)), "끊은 적 없음");
 
-        svc.relinkOnRedeem(1L, 2L, at.minusDays(1)); // 끊은 B가 직접 A의 옛 코드 등록
-        verify(repo, times(2)).deletePair(1L, 2L);
+        svc.relink(2L, 1L);
+        verify(repo).deletePair(1L, 2L);
     }
 
     private static <T> T eq(T v) { return org.mockito.ArgumentMatchers.eq(v); }

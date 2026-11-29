@@ -48,17 +48,23 @@ public class FriendUnlinkService {
     }
 
     /**
-     * 추천 코드 등록으로 두 사람이 다시 맺어질 때 끊은 기록을 지울지 정한다.
-     * 끊은 사람이 직접 등록했거나, 코드가 끊은 뒤에 만들어졌으면(끊은 뒤 새로 나눈 코드) 지운다.
-     * 끊긴 쪽이 끊기 전에 받아 둔 코드로 혼자 되돌리는 것은 막는다. 이때 코드 등록은 되지만 친구로는 보이지 않는다.
+     * 추천 코드 등록으로 두 사람이 다시 맺어져도 되는지. 끊은 적이 없으면 true.
+     * 끊은 사람이 직접 등록하거나, 코드가 끊은 뒤에 만들어졌으면(끊은 뒤 새로 나눈 코드) true.
+     * 끊긴 쪽이 끊기 전에 받아 둔 코드로 혼자 되돌리는 것은 false. 등록 전에 확인해 코드·쿠폰·알림이 쓰이지 않게 한다.
      */
-    public void relinkOnRedeem(Long inviterId, Long redeemerId, LocalDateTime codeCreatedAt) {
+    @Transactional(readOnly = true)
+    public boolean mayRelinkOnRedeem(Long inviterId, Long redeemerId, LocalDateTime codeCreatedAt) {
         requirePair(inviterId, redeemerId);
-        unlinkRepo.findPair(inviterId, redeemerId).ifPresent(u -> {
-            boolean byUnlinker = u.getUnlinkedBy().equals(redeemerId);
-            boolean newCode = codeCreatedAt != null && codeCreatedAt.isAfter(u.getCreatedAt());
-            if (byUnlinker || newCode) unlinkRepo.deletePair(Math.min(inviterId, redeemerId), Math.max(inviterId, redeemerId));
-        });
+        return unlinkRepo.findPair(inviterId, redeemerId).map(u ->
+                u.getUnlinkedBy().equals(redeemerId)
+                        || (codeCreatedAt != null && codeCreatedAt.isAfter(u.getCreatedAt()))
+        ).orElse(true);
+    }
+
+    /** 추천 코드 등록으로 다시 맺어졌을 때 끊은 기록을 지운다. 먼저 {@link #mayRelinkOnRedeem}으로 확인한다. */
+    public void relink(Long a, Long b) {
+        requirePair(a, b);
+        unlinkRepo.deletePair(Math.min(a, b), Math.max(a, b));
     }
 
     private static void requirePair(Long a, Long b) {
