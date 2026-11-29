@@ -34,7 +34,9 @@ public class ArticleAiCommandService {
 
     public void upsertMealLog(Long articleId, AiInferenceUpsertRequest req) {
 
-        Article article = articleRepository.findById(articleId)
+        // 글 행을 먼저 잠근다. 태그 수락(ArticleTagService)도 같은 행을 먼저 잠가, 수락과 저장이 겹쳐도
+        // 수락한 사람의 기록이 빠지지 않는다(잠금 뒤 첫 조회라 수락 결과를 본다).
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
         Instant tsUtc = req.getTimestamp().withOffsetSameInstant(ZoneOffset.UTC).toInstant();

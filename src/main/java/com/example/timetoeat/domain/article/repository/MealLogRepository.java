@@ -13,6 +13,10 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
 
     Optional<MealLog> findByArticle_IdAndMember_Id(Long articleId, Long memberId);
 
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from MealLog m where m.article.id = :articleId and m.member.id = :memberId")
+    int deleteByArticleIdAndMemberId(@Param("articleId") Long articleId, @Param("memberId") Long memberId);
+
     @Query("select distinct m.code from MealLog m where m.member.id = :memberId and m.tsUtc >= :since")
     List<String> findCodesSince(@Param("memberId") Long memberId, @Param("since") Instant since);
 

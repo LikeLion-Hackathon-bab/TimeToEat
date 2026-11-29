@@ -40,7 +40,7 @@ class MealLogTimeTest {
         Article article = mock(Article.class);
         when(article.getId()).thenReturn(10L);
         when(article.getAuthor()).thenReturn(author);
-        when(articles.findById(10L)).thenReturn(Optional.of(article));
+        when(articles.findByIdForUpdate(10L)).thenReturn(Optional.of(article));
         when(tags.findTaggedMemberIds(10L)).thenReturn(List.of());
         when(logs.findByArticle_IdAndMember_Id(eq(10L), anyLong())).thenReturn(Optional.empty());
         when(em.getReference(MemberEntity.class, 1L)).thenReturn(author);
