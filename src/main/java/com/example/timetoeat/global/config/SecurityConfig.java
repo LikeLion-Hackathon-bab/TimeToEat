@@ -138,7 +138,8 @@ public class SecurityConfig {
                 "Origin",
                 "Access-Control-Request-Method",
                 "Access-Control-Request-Headers",
-                "Authorization"
+                "Authorization",
+                "Idempotency-Key"
         ));
         configuration.addExposedHeader("X-Access-Token");
         // 내 정보 내려받기 파일 이름을 Client 가 읽는다

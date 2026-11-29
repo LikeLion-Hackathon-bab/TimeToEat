@@ -61,7 +61,16 @@ public class NotificationCommandService {
 
     @Transactional
     public int markAllRead(Long meId) {
-        return repository.markAllAlarmsRead(meId, LocalDateTime.now(clock));
+        return markAllRead(meId, null);
+    }
+
+    /** upToId 가 있으면 그 id 까지만 읽음 처리한다(모두 읽음을 누르는 사이 들어온 알림은 안 읽음 유지). */
+    @Transactional
+    public int markAllRead(Long meId, Long upToId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        return upToId == null
+                ? repository.markAllAlarmsRead(meId, now)
+                : repository.markAlarmsReadUpTo(meId, upToId, now);
     }
 
     @Transactional
