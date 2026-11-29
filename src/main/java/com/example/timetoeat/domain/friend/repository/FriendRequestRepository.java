@@ -41,6 +41,9 @@ public interface FriendRequestRepository extends JpaRepository<FriendRequest, Lo
 
     long countByRequesterIdAndStatus(Long requesterId, FriendRequestStatus status);
 
+    /** since 뒤에 새로 보낸 요청 수(상태와 상관없이). */
+    long countByRequesterIdAndCreatedAtAfter(Long requesterId, LocalDateTime since);
+
     /** 이 회원이 낀 대기 요청(관계 표시용). */
     @Query("select r from FriendRequest r where r.status = 'PENDING' and (r.requesterId = :me or r.receiverId = :me)")
     List<FriendRequest> findPendingInvolving(@Param("me") Long memberId);

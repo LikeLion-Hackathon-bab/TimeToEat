@@ -16,19 +16,25 @@ import java.util.stream.LongStream;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /** 친구 = 추천 코드 수령 관계만(최대 30명). 빈자리를 다른 회원으로 채우지 않는다. 시연 회원끼리는 서로 친구. */
 class FriendDirectoryTest {
     private static MemberEntity m(long id) { return MemberEntity.builder().id(id).username("m" + id).email("m" + id + "@qa.test").build(); }
     private static FriendUnlinkRepository noUnlinks() { return mock(FriendUnlinkRepository.class); }
+    private static MemberJpaRepository activeMembers() {
+        var r = mock(MemberJpaRepository.class);
+        when(r.findStatusById(anyLong())).thenReturn(Optional.of(com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE));
+        return r;
+    }
     private static MemberEntity demo(long id, int account) {
         return MemberEntity.builder().id(id).username("d" + account).email(DemoAccounts.email(account)).build();
     }
 
     @Test
     void onlyReferralFriendsNewestFirstNoFill() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(500L, 7L));
         when(members.findAllById(any())).thenReturn(List.of(m(7), m(500)));
@@ -42,7 +48,7 @@ class FriendDirectoryTest {
 
     @Test
     void referralFriendsAreCappedAt30() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var many = LongStream.rangeClosed(100, 140).boxed().collect(java.util.stream.Collectors.toSet());
         when(referrals.findFriendIds(1L)).thenReturn(many);
@@ -63,7 +69,7 @@ class FriendDirectoryTest {
 
     @Test
     void memberWithoutReferralsHasNoFriends() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         when(referrals.findFriendIds(1L)).thenReturn(Set.of());
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
@@ -74,7 +80,7 @@ class FriendDirectoryTest {
 
     @Test
     void demoMembersSeeEachOtherButNotThemselves() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         when(referrals.findFriendIds(11L)).thenReturn(Set.of());
         when(members.findById(11L)).thenReturn(Optional.of(demo(11, 1)));
@@ -85,7 +91,7 @@ class FriendDirectoryTest {
 
     @Test
     void unlinkedReferralFriendIsLeftOutAndDoesNotTakeASlot() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var unlinks = mock(FriendUnlinkRepository.class);
         var many = LongStream.rangeClosed(100, 140).boxed().collect(java.util.stream.Collectors.toSet());
@@ -109,7 +115,7 @@ class FriendDirectoryTest {
 
     @Test
     void unlinkedDemoMemberIsLeftOut() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var unlinks = mock(FriendUnlinkRepository.class);
         when(referrals.findFriendIds(11L)).thenReturn(Set.of());
@@ -122,7 +128,7 @@ class FriendDirectoryTest {
 
     @Test
     void areFriendsIsFalseAfterUnlinkEvenWithReferral() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var unlinks = mock(FriendUnlinkRepository.class);
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(2L, 3L));
@@ -137,7 +143,7 @@ class FriendDirectoryTest {
 
     @Test
     void blockedEitherWayIsExcludedAndNotFriends() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var blocks = mock(BlockQueryService.class);
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(7L, 8L, 9L));
@@ -158,7 +164,7 @@ class FriendDirectoryTest {
 
     @Test
     void missingMemberDoesNotTakeASlot() {
-        var members = mock(MemberJpaRepository.class);
+        var members = activeMembers();
         var referrals = mock(ReferralCodeRepository.class);
         var many = LongStream.rangeClosed(100, 130).boxed().collect(java.util.stream.Collectors.toSet()); // 31명
         when(referrals.findFriendIds(1L)).thenReturn(many);

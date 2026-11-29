@@ -21,7 +21,7 @@ public enum FriendErrorCode implements BaseError {
     REVERSE_PENDING(HttpStatus.CONFLICT, "FRIEND_REQUEST_REVERSE_PENDING", "상대가 먼저 친구 요청을 보냈습니다. 받은 요청에서 수락해 주세요."),
     COOLDOWN(HttpStatus.CONFLICT, "FRIEND_REQUEST_COOLDOWN", "지금은 이 회원에게 다시 요청할 수 없습니다. 내일 다시 시도해 주세요."),
     LIMIT(HttpStatus.CONFLICT, "FRIEND_LIMIT", "친구는 30명까지 맺을 수 있습니다."),
-    TOO_MANY_REQUESTS(HttpStatus.CONFLICT, "FRIEND_REQUEST_TOO_MANY", "보낸 친구 요청이 너무 많습니다. 대기 중인 요청을 정리해 주세요."),
+    TOO_MANY_REQUESTS(HttpStatus.CONFLICT, "FRIEND_REQUEST_TOO_MANY", "보낸 친구 요청이 너무 많습니다. 대기 중인 요청을 정리하거나 내일 다시 시도해 주세요."),
     REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "FRIEND_REQUEST_NOT_FOUND", "친구 요청을 찾을 수 없습니다."),
     REQUEST_CLOSED(HttpStatus.CONFLICT, "FRIEND_REQUEST_CLOSED", "이미 처리된 친구 요청입니다.");
 

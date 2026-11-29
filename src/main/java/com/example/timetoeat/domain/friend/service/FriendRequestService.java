@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.friend.exception.FriendErrorCode;
 import com.example.timetoeat.domain.friend.repository.FriendRequestRepository;
 import com.example.timetoeat.domain.friend.repository.FriendshipRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.entity.MemberStatus;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.FriendRequestAccepted;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.FriendRequested;
@@ -43,6 +44,8 @@ public class FriendRequestService {
     static final Duration DECLINE_COOLDOWN = Duration.ofHours(24);
     static final int MAX_PENDING_SENT = 30;
     static final int BOX_LIMIT = 50;
+    /** 하루에 새로 보낼 수 있는 요청 수. 보내고 취소하고 다시 보내는 식으로 여러 사람에게 퍼붓지 못하게 한다. */
+    static final int MAX_SENT_PER_DAY = 50;
 
     private final FriendRequestRepository requests;
     private final FriendshipRepository friendships;
@@ -75,6 +78,9 @@ public class FriendRequestService {
         if (requests.countByRequesterIdAndStatus(me, FriendRequestStatus.PENDING) >= MAX_PENDING_SENT) {
             throw new CustomException(FriendErrorCode.TOO_MANY_REQUESTS);
         }
+        if (requests.countByRequesterIdAndCreatedAtAfter(me, now.minusDays(1)) >= MAX_SENT_PER_DAY) {
+            throw new CustomException(FriendErrorCode.TOO_MANY_REQUESTS);
+        }
         requireRoom(me, receiverId);
 
         FriendRequest saved = requests.saveAndFlush(new FriendRequest(me, receiverId, now));
@@ -94,6 +100,8 @@ public class FriendRequestService {
             return new FriendRelationResponse(other, FriendRelation.FRIEND, null);
         }
         if (!r.isPending()) throw new CustomException(FriendErrorCode.REQUEST_CLOSED);
+        // 보낸 사람이 그사이 탈퇴하거나 정지됐으면 친구로 만들지 않는다
+        if (!isActive(other)) throw new CustomException(FriendErrorCode.REQUEST_CLOSED);
         // 요청을 보낸 뒤 둘 중 누가 친구를 끊었다면 그 요청으로는 다시 맺지 않는다(새 요청이 필요)
         if (unlinkService.unlinkedAfter(me, other, r.getCreatedAt())) throw new CustomException(FriendErrorCode.REQUEST_CLOSED);
         // 차단은 대기 요청을 닫으므로 보통 여기 오지 않는다. 그래도 차단 관계면 친구로 만들지 않는다
@@ -166,7 +174,7 @@ public class FriendRequestService {
         for (FriendRequest r : rows) {
             Long other = r.otherThan(me);
             MemberEntity m = byId.get(other);
-            if (m == null || blocked.contains(other)) continue;
+            if (m == null || !m.isActive() || blocked.contains(other)) continue;
             // 요청이 대기 중인 사이 추천 코드로 친구가 됐으면 요청함에 보이지 않게 한다(관계 조회도 FRIEND)
             if (mine.contains(other) || directory.areFriends(me, other)) continue;
             out.add(new FriendRequestItemResponse(r.getId(), other, m.getUsername(), m.getProfileImageUrl(),
@@ -177,7 +185,18 @@ public class FriendRequestService {
 
     @Transactional(readOnly = true)
     public FriendRequestCountResponse count(Long me) {
-        return new FriendRequestCountResponse(requests.countByReceiverIdAndStatus(me, FriendRequestStatus.PENDING));
+        // 요청함에 보이는 것만 센다(차단·탈퇴·정지 회원, 그사이 친구가 된 사람 제외). 뱃지와 목록 수가 같게.
+        List<FriendRequest> rows = requests.findByReceiverIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING, PageRequest.of(0, BOX_LIMIT));
+        if (rows.isEmpty()) return new FriendRequestCountResponse(0);
+        Set<Long> blocked = blockQuery.blockedEitherWay(me);
+        Set<Long> mine = new HashSet<>(directory.friendIdsOf(me));
+        Map<Long, MemberEntity> byId = members.findAllById(rows.stream().map(FriendRequest::getRequesterId).toList()).stream()
+                .collect(Collectors.toMap(MemberEntity::getId, Function.identity()));
+        long n = rows.stream().map(FriendRequest::getRequesterId).filter(id -> {
+            MemberEntity m = byId.get(id);
+            return m != null && m.isActive() && !blocked.contains(id) && !mine.contains(id) && !directory.areFriends(me, id);
+        }).count();
+        return new FriendRequestCountResponse(n);
     }
 
     /** 내 친구 집합과 상대 친구 집합의 교집합 크기. */
@@ -188,11 +207,15 @@ public class FriendRequestService {
         return n;
     }
 
-    /** 없는 회원과 차단 관계는 같은 404(차단 여부를 드러내지 않는다). */
+    /** 없는 회원, 탈퇴·정지 회원, 차단 관계는 같은 404(차단 여부를 드러내지 않는다). */
     private void requireVisibleMember(Long me, Long other) {
-        if (!members.existsById(other) || blockQuery.isBlockedEitherWay(me, other)) {
+        if (!isActive(other) || blockQuery.isBlockedEitherWay(me, other)) {
             throw new CustomException(FriendErrorCode.MEMBER_NOT_FOUND);
         }
+    }
+
+    private boolean isActive(Long memberId) {
+        return members.findStatusById(memberId).map(st -> st == MemberStatus.ACTIVE).orElse(false);
     }
 
     /** 친구 목록은 {@value FriendDirectory#LIMIT}명에서 잘리므로, 꽉 찬 사람은 새 친구를 맺지 못하게 한다. */

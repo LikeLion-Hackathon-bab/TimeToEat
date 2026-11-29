@@ -84,13 +84,15 @@ public class FriendDirectory {
     }
 
     /**
-     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천·요청 수락 관계 또는 시연 회원끼리, 끊은 쌍·차단 관계 제외)이지만 30명에서 자르지 않는다.
+     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천·요청 수락 관계 또는 시연 회원끼리, 끊은 쌍·차단 관계·탈퇴·정지 회원 제외)이지만 30명에서 자르지 않는다.
      * 권한 확인처럼 정확해야 하는 곳에서 쓴다.
      */
     public boolean areFriends(Long a, Long b) {
         if (a == null || b == null || a <= 0 || b <= 0 || a.equals(b)) return false;
         if (unlinkRepo.isUnlinked(a, b)) return false;
         if (blockQuery.isBlockedEitherWay(a, b)) return false;
+        // friendsOf 와 같게 탈퇴·정지 회원은 친구로 보지 않는다
+        if (!isActiveMember(a) || !isActiveMember(b)) return false;
         if (referralRepo.findFriendIds(a).contains(b)) return true;
         if (friendshipRepo.existsPair(a, b)) return true;
         return isDemoMember(a) && isDemoMember(b);
@@ -124,6 +126,11 @@ public class FriendDirectory {
         Set<Long> blocked = blockQuery.blockedEitherWay(memberId);
         if (blocked.isEmpty()) return ids;
         return ids.stream().filter(id -> !blocked.contains(id)).toList();
+    }
+
+    private boolean isActiveMember(Long memberId) {
+        return memberRepo.findStatusById(memberId)
+                .map(st -> st == com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE).orElse(false);
     }
 
     private boolean isDemoMember(Long memberId) {
