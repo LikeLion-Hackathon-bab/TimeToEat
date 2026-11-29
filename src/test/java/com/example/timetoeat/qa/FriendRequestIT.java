@@ -271,6 +271,12 @@ class FriendRequestIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data[*].memberId", contains(pct.getId().intValue())));
         mvc.perform(get("/api/v1/members/search").param("q", "_" + tag.substring(1)).with(as(me.getId())))
                 .andExpect(jsonPath("$.data", hasSize(0)));
+        // 탈퇴·정지 회원은 빠짐
+        var gone = member("떠남" + tag);
+        var paused = member("떠남" + tag + "정지");
+        jdbc.update("update member set status='WITHDRAWN' where id=?", gone.getId());
+        jdbc.update("update member set status='SUSPENDED' where id=?", paused.getId());
+        mvc.perform(get("/api/v1/members/search").param("q", "떠남" + tag).with(as(me.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
         // 나 자신은 빠짐, 결과 없음은 빈 목록
         mvc.perform(get("/api/v1/members/search").param("q", "검색" + tag).with(as(me.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
         // 1자·21자·빈 값은 400
