@@ -29,12 +29,15 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
-    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음
+    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and not exists (select mb.blockerId from MemberBlock mb
+                  where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
+                     or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
               and (:from is null or a.mealDate >= :from)
               and (:to is null or a.mealDate <= :to)
             """,
@@ -42,6 +45,9 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             select count(a) from Article a
             where a.author.id <> :memberId
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and not exists (select mb.blockerId from MemberBlock mb
+                  where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
+                     or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
               and (:from is null or a.mealDate >= :from)
               and (:to is null or a.mealDate <= :to)
             """)
