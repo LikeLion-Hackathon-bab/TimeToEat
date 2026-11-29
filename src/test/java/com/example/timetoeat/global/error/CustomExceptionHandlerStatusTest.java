@@ -30,8 +30,8 @@ class CustomExceptionHandlerStatusTest {
         @PostMapping(value = "/probe/json", consumes = MediaType.APPLICATION_JSON_VALUE)
         String json(@RequestBody Map<String, Object> body) { return "ok"; }
 
-        @GetMapping("/probe/part")
-        String part() throws Exception { throw new org.springframework.web.multipart.support.MissingServletRequestPartException("file"); }
+        @GetMapping("/probe/conflict")
+        String conflict() { throw new org.springframework.web.ErrorResponseException(org.springframework.http.HttpStatus.CONFLICT); }
 
         @GetMapping("/probe/boom")
         String boom() { throw new IllegalStateException("bug"); }
@@ -79,9 +79,9 @@ class CustomExceptionHandlerStatusTest {
     }
 
     @Test void otherSpringClientErrorKeepsItsStatus() throws Exception {
-        mvc.perform(get("/probe/part"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("HTTP_400"));
+        mvc.perform(get("/probe/conflict"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("HTTP_409"));
     }
 
     @Test void realBugIsStill500() throws Exception {
