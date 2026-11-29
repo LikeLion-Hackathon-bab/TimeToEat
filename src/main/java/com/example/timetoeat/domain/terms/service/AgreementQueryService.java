@@ -28,6 +28,7 @@ public class AgreementQueryService {
     /**
      * 약관 동의 확인을 켤지. 기본은 켬. 새 Client(약관 화면)보다 서버가 먼저 배포될 때만 잠깐 false 로 둔다.
      * 끄면 가입 저장·알레르기 저장에서 동의를 확인하지 않는다(동의 기록 API는 그대로 동작).
+     * 알레르기 공개 범위(AllergyVisibility, 조율방 메뉴 제외)는 이 값과 상관없이 동의한 회원 것만 남에게 보낸다.
      */
     @Value("${app.terms.enforce:true}")
     private boolean enforce = true;
