@@ -54,6 +54,17 @@ class ArticleImageOwnerIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON)
                         .content(article(cdn + "/bucket/articles/" + a + "/2026-11-29/photo.jpg")))
                 .andExpect(status().isForbidden());
+        // 글자나 숫자를 %xx 로 바꿔 써도 저장소는 같은 파일을 준다
+        StringBuilder encodedId = new StringBuilder();
+        for (char c : String.valueOf(a).toCharArray()) encodedId.append(String.format("%%%02X", (int) c));
+        for (String path : new String[] {
+                "/%61rticles/" + a + "/2026-11-29/photo.jpg",
+                "/a%72ticles/" + a + "/2026-11-29/photo.jpg",
+                "/articles/" + encodedId + "/2026-11-29/photo.jpg"}) {
+            mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON)
+                            .content(article(cdn + path)))
+                    .andExpect(status().isForbidden());
+        }
         assertEquals(0, articlesOf(b));
 
         mvc.perform(post("/api/v1/articles").with(as(a)).contentType(MediaType.APPLICATION_JSON)
