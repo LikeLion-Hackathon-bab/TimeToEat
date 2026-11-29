@@ -154,22 +154,27 @@ public class MeetingService {
 
     private List<Map.Entry<LocalDateTime, View>> groupRows(long viewer, Long groupId) {
         var out = new ArrayList<Map.Entry<LocalDateTime, View>>();
-        for (Long id : groups.visibleResults(viewer, groupId)) {
+        var ids = groups.visibleResults(viewer, groupId);
+        var records = attendance.records(MeetingAttendanceService.INVITATION_GROUP, ids);
+        for (Long id : ids) {
             var group = groups.find(id).orElse(null);
             var result = groups.result(id).orElse(null);
             if (group == null || result == null) continue;
             var people = new ArrayList<Person>();
             for (MemberEntity m : members.findAllById(groups.roster(group))) people.add(new Person(m));
             people.sort(Comparator.comparing(p -> p.userId() == group.inviterId() ? 0 : 1)); // 보낸 사람 먼저
-            // 그룹 밥약 취소·참석 확인은 아직 없다(후속). 버튼이 안 나오게 canCancel·canConfirm 은 false.
             var now = LocalDateTime.now(clock);
-            var a = Attendance.of(List.copyOf(people), Map.of(), viewer, false, result.meetingAt(), now);
+            boolean cancelled = result.cancelled();
+            boolean open = !cancelled && result.meetingAt().isAfter(now);
+            var a = Attendance.of(List.copyOf(people), records.getOrDefault(id, Map.of()), viewer, cancelled, result.meetingAt(), now);
+            // 취소는 보낸 사람, 빠지기는 수락한 친구(#441, 공고 밥약과 같은 나눔)
+            boolean inviter = group.inviterId() == viewer;
             out.add(Map.entry(result.meetingAt(), new View(id, a.people(), result.location(),
                     result.meetingAt().format(TIME), result.restaurant(),
-                    result.meetingAt().isBefore(now), "",
+                    result.meetingAt().isBefore(now) || cancelled, "",
                     "INVITATION_GROUP", "/meetings/invitation-groups/" + id,
-                    "CONFIRMED", false, false,
-                    a.completion(), null, false, a.deadline(), 0)));
+                    cancelled ? "CANCELLED" : "CONFIRMED", open && inviter, open && !inviter,
+                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count())));
         }
         return out;
     }
