@@ -36,6 +36,9 @@ public class BlockCommandService {
      */
     public void block(Long me, Long target) {
         validateTarget(me, target);
+        // 초대 보내기와 같은 순서(작은 id부터)로 두 회원 행을 잠근다. 차단과 초대가 동시에 와도 한 줄로 선다.
+        jdbc.queryForList("select id from member where id in (?, ?) order by id for update", Long.class,
+                Math.min(me, target), Math.max(me, target));
         blocks.insertIgnore(me, target, LocalDateTime.now(clock));
         friendUnlink.unlink(me, target);
         jdbc.update("update invitation set status='CANCELLED' where status='PENDING' "

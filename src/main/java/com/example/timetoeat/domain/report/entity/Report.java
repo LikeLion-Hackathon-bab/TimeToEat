@@ -23,7 +23,8 @@ import java.time.LocalDateTime;
                 columnNames = {"reporter_id", "target_type", "target_id"}),
         indexes = {
                 @Index(name = "idx_report_status_created", columnList = "status, created_at"),
-                @Index(name = "idx_report_target_member", columnList = "target_member_id")
+                @Index(name = "idx_report_target_member", columnList = "target_member_id"),
+                @Index(name = "idx_report_target", columnList = "target_type, target_id, status")
         })
 public class Report extends BaseTimeEntity {
 
