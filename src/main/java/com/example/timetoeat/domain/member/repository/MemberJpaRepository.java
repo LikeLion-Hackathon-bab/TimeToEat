@@ -34,11 +34,13 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     /**
      * 닉네임 검색(#352). pattern 은 '%'·'_'·'!' 앞에 '!'를 붙여 이스케이프한 뒤 앞뒤에 % 를 붙여 넘긴다.
      * 이스케이프 문자를 '\\'로 두면 MySQL 문자열 안에서 따옴표를 먹어 SQL이 깨진다.
+     * 탈퇴·정지 회원(status ≠ ACTIVE)은 나오지 않는다.
      * 정확히 같은 이름 → 앞부분이 같은 이름 → 나머지, 같으면 id 순.
      */
     @Query("""
             select m from MemberEntity m
-            where m.id <> :me and m.username like :pattern escape '!'
+            where m.id <> :me and m.status = com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE
+              and m.username like :pattern escape '!'
             order by case when m.username = :exact then 0 when m.username like :prefix escape '!' then 1 else 2 end, m.id
             """)
     List<MemberEntity> searchByUsername(@Param("me") Long me, @Param("exact") String exact,
