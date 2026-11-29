@@ -60,6 +60,8 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     @Autowired ArticleRepository articles;
     @Autowired MealLogRepository mealLogs;
     @Autowired DataSource dataSource;
+    @Autowired com.example.timetoeat.domain.member.service.WithdrawalDataEraser eraser;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     @MockitoBean RecommendGateway gateway;
 
     @BeforeEach
@@ -355,6 +357,21 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         assertTrue(cleanup.purgeExpired() >= 1);
         assertEquals(List.of(kept), jdbc.queryForList("select id from menu_recommendation where member_id=?", Long.class, me));
         assertEquals(List.of(kept), jdbc.queryForList("select recommendation_id from menu_recommendation_feedback where member_id=?", Long.class, me));
+    }
+
+    @Test
+    void withdrawalErasesRecommendationRecords() throws Exception {
+        long me = member("탈퇴추천").getId(), other = member("남은사람").getId();
+        long id = recommend(me, "").get("recommendationId").asLong();
+        feedback(me, id, "{\"type\":\"NOT_INTERESTED\",\"code\":\"04012009\"}").andExpect(status().isOk());
+        recommend(other, "");
+
+        var counts = new org.springframework.transaction.support.TransactionTemplate(txManager).execute(s -> eraser.erase(me));
+        assertEquals(1, counts.get("menu_recommendation"));
+        assertEquals(1, counts.get("menu_recommendation_feedback"));
+        assertEquals(0, rows("menu_recommendation", me));
+        assertEquals(0, rows("menu_recommendation_feedback", me));
+        assertEquals(1, rows("menu_recommendation", other), "남의 기록은 그대로");
     }
 
     @Test
