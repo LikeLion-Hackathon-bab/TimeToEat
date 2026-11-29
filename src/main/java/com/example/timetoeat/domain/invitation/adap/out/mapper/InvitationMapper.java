@@ -24,13 +24,31 @@ public interface InvitationMapper {
     @Mapping(source = "invitation.message", target = "message")
     @Mapping(source = "invitation.status", target = "status")
     @Mapping(source = "invitation.createdAt", target = "createdAt")
+    @Mapping(source = "invitation.expiresAt", target = "expiresAt")
     InvitationEntity toEntity(Invitation invitation, MemberEntity inviter, MemberEntity invitee);
 
     @Mapping(source = "id", target = "invitationId", qualifiedByName = "longToInvitationId")
     @Mapping(source = "inviter.username", target = "inviterName")
     @Mapping(source = "inviter.profileImageUrl", target = "inviterProfileImageUrl")
     @Mapping(source = "message", target = "message")
+    @Mapping(source = "createdAt", target = "createdAt")
+    @Mapping(source = "expiresAt", target = "expiresAt")
     InvitationListData toInvitationListData(InvitationEntity invitationEntity);
+
+    @Mapping(source = "id", target = "invitationId", qualifiedByName = "longToInvitationId")
+    @Mapping(source = "invitee.id", target = "inviteeId")
+    @Mapping(source = "invitee.username", target = "inviteeName")
+    @Mapping(source = "invitee.profileImageUrl", target = "inviteeProfileImageUrl")
+    com.example.timetoeat.domain.invitation.adap.in.data.SentInvitationData toSentData(InvitationEntity invitationEntity);
+
+    @Mapping(source = "id", target = "invitationId", qualifiedByName = "longToInvitationId")
+    @Mapping(source = "inviter.id", target = "inviterId")
+    @Mapping(source = "inviter.username", target = "inviterName")
+    @Mapping(source = "inviter.profileImageUrl", target = "inviterProfileImageUrl")
+    @Mapping(source = "invitee.id", target = "inviteeId")
+    @Mapping(source = "invitee.username", target = "inviteeName")
+    @Mapping(source = "invitee.profileImageUrl", target = "inviteeProfileImageUrl")
+    com.example.timetoeat.domain.invitation.adap.in.data.InvitationDetailData toDetailData(InvitationEntity invitationEntity);
 
     @Named("longToInvitationId")
     default InvitationId longToInvitationId(Long id) {

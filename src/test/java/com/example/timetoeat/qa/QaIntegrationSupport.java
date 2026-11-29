@@ -30,8 +30,11 @@ import java.util.UUID;
         "spring.rabbitmq.listener.simple.auto-startup=false",
         // 만료 스케줄러가 다른 시험의 공고를 몰래 마감하지 않게 끈다. 시험은 PostExpirySweeper.sweep()을 직접 부른다
         "post.expiry.scheduler.enabled=false",
+        "invitation.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
+        // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
+        "recommendation.history.cleanup.enabled=false",
         "logging.level.org.hibernate.SQL=warn",
         // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY

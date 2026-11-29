@@ -19,6 +19,7 @@ import org.springframework.data.domain.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -32,6 +33,7 @@ public class ArticleQueryService {
     private final ArticleTagRepository tagRepository;
     private final ArticleCommentRepository articleCommentRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -59,11 +61,35 @@ public class ArticleQueryService {
     public Page<ArticleSummaryResponse> getUserFeed(Long targetMemberId, Long meId, Pageable pageable) {
 
         Long loginId = requireLogin(meId);
+        articleAccess.requireViewAuthor(loginId, targetMemberId);
 
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
         Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+
+        return mapToSummaryPage(loginId, page);
+    }
+
+    /**
+     * 내 식사 목록(#357). tagged=false 면 내가 쓴 글, true 면 내가 태그된 남의 글.
+     * from/to 가 null 이면 기간 제한 없음(meal_date 기준, 양끝 포함). 응답 모양은 getUserFeed 와 같다.
+     */
+    public Page<ArticleSummaryResponse> getMyFeed(Long meId, boolean tagged, LocalDate from, LocalDate to, Pageable pageable) {
+
+        Long loginId = requireLogin(meId);
+
+        var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
+
+        Page<Article> page;
+        if (tagged) {
+            page = articleRepository.findTaggedArticles(loginId, from, to, sorted);
+        } else if (from == null) {
+            page = articleRepository.findByAuthor_Id(loginId, sorted);
+        } else {
+            page = articleRepository.findByAuthor_IdAndMealDateBetween(loginId, from, to, sorted);
+        }
 
         return mapToSummaryPage(loginId, page);
     }
@@ -103,17 +129,19 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, a);
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
         return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
     }
 
-    public List<CommentResponse> getCommentsFlat(Long articleId) {
+    public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {
 
-        if (!articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
+        Long loginId = requireLogin(meId);
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, article);
 
         // 한 번에 읽어 원댓글별로 묶는다. 답글의 답글처럼 깊게 저장된 글도 원댓글 아래에 넣는다.
         List<ArticleComment> all = articleCommentRepository.findByArticle_IdOrderByIdAsc(articleId);

@@ -33,6 +33,26 @@ public class InvitationQueryController {
         return ApiResponse.success(invitationList);
     }
 
+    /** 내가 보낸 초대(#344). 최근 30일, 최대 50건. status 는 PENDING·APPROVED·REJECTED·CANCELLED·EXPIRED. */
+    @GetMapping("/sent")
+    public ApiResponse<List<com.example.timetoeat.domain.invitation.adap.in.dto.SentInvitationResponse>> getSentInvitations(
+            @AuthenticationPrincipal(expression = "memberId") Long viewer) {
+        if (viewer == null) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.UNAUTHORIZED);
+        return ApiResponse.success(getInvitationUseCase.getSentInvitations(new MemberId(viewer)));
+    }
+
+    /** 초대 한 건(#344). 보낸 사람·받은 사람만, 아니면 404. */
+    @GetMapping("/{invitationId:\\d+}")
+    public ApiResponse<com.example.timetoeat.domain.invitation.adap.in.dto.InvitationDetailResponse> getInvitation(
+            @AuthenticationPrincipal(expression = "memberId") Long viewer,
+            @org.springframework.web.bind.annotation.PathVariable long invitationId) {
+        if (viewer == null) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.UNAUTHORIZED);
+        return ApiResponse.success(getInvitationUseCase.getInvitation(new MemberId(viewer),
+                new com.example.timetoeat.domain.invitation.domain.vo.InvitationId(invitationId)));
+    }
+
     @GetMapping("/accepted")
     public ApiResponse<List<Long>> getAcceptedRooms(
             @AuthenticationPrincipal(expression = "memberId") Long viewer) {
