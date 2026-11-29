@@ -338,12 +338,23 @@ class FriendRequestIT extends QaIntegrationSupport {
     /** 리뷰 B1: 운영처럼 db/*.sql 로 만든 ENUM 알림 표에서도 친구 요청 알림이 저장된다. */
     @Test
     void friendNotificationsAreStoredInSqlFileEnumTable() throws Exception {
+        try {
+            enumTableScenario();
+        } finally {
+            // 중간에 실패해도 뒤 시험이 VARCHAR 표를 쓰게 되돌린다
+            jdbc.execute("alter table notification modify column type varchar(32) not null");
+        }
+    }
+
+    private void enumTableScenario() throws Exception {
         jdbc.execute("drop table notification");
         new ResourceDatabasePopulator(new FileSystemResource("db/notification.sql")).execute(dataSource);
         new ResourceDatabasePopulator(new FileSystemResource("db/notification_types.sql")).execute(dataSource);
         var fix = new ResourceDatabasePopulator(new FileSystemResource("db/notification_friend_types.sql"));
         fix.execute(dataSource);
         fix.execute(dataSource); // 두 번째는 아무 일도 없다
+        // 그 뒤에 옛 목록 파일을 다시 돌려도 친구 알림 값을 지우지 않는다
+        new ResourceDatabasePopulator(new FileSystemResource("db/notification_types.sql")).execute(dataSource);
         String type = jdbc.queryForObject("select column_type from information_schema.columns where table_schema=database() "
                 + "and table_name='notification' and column_name='type'", String.class);
         assertTrue(type.contains("'FRIEND_REQUEST_RECEIVED'") && type.contains("'FRIEND_REQUEST_ACCEPTED'") && type.contains("'SCHOOL_NEWS'"), type);
@@ -353,11 +364,65 @@ class FriendRequestIT extends QaIntegrationSupport {
         assertEquals(1, notifications(c, "FRIEND_REQUEST_RECEIVED"));
         mvc.perform(post("/api/v1/friends/requests/" + id + "/accept").with(as(c.getId()))).andExpect(status().isOk());
         assertEquals(1, notifications(a, "FRIEND_REQUEST_ACCEPTED"));
-        // VARCHAR 로 바뀐 표에는 아무것도 하지 않는다
+        // VARCHAR 로 바뀐 표에는 두 파일 모두 아무것도 하지 않는다
         jdbc.execute("alter table notification modify column type varchar(32) not null");
         fix.execute(dataSource);
+        new ResourceDatabasePopulator(new FileSystemResource("db/notification_types.sql")).execute(dataSource);
         assertEquals("varchar(32)", jdbc.queryForObject("select column_type from information_schema.columns where table_schema=database() "
                 + "and table_name='notification' and column_name='type'", String.class));
+    }
+
+    /** 재리뷰 R1: 탈퇴·정지 회원에게는 요청을 못 보내고, 그사이 정지된 사람의 요청은 수락해도 친구가 되지 않는다. */
+    @Test
+    void withdrawnOrSuspendedMembersCannotBecomeFriends() throws Exception {
+        var a = member(uniq("상태가"));
+        var gone = member(uniq("상태탈퇴"));
+        jdbc.update("update member set status='WITHDRAWN' where id=?", gone.getId());
+        send(a, gone).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("FRIEND_MEMBER_NOT_FOUND"));
+        mvc.perform(get("/api/v1/friends/relation/" + gone.getId()).with(as(a.getId()))).andExpect(status().isNotFound());
+
+        var s = member(uniq("상태정지"));
+        long id = sendOk(s, a);
+        mvc.perform(get("/api/v1/friends/requests/count").with(as(a.getId()))).andExpect(jsonPath("$.data.received").value(1));
+        jdbc.update("update member set status='SUSPENDED' where id=?", s.getId());
+        // 요청함·뱃지에서 빠지고, 수락은 409
+        mvc.perform(get("/api/v1/friends/requests").with(as(a.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
+        mvc.perform(get("/api/v1/friends/requests/count").with(as(a.getId()))).andExpect(jsonPath("$.data.received").value(0));
+        mvc.perform(post("/api/v1/friends/requests/" + id + "/accept").with(as(a.getId())))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRIEND_REQUEST_CLOSED"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from friendship where member_low_id=? and member_high_id=?", Integer.class,
+                Math.min(a.getId(), s.getId()), Math.max(a.getId(), s.getId())));
+
+        // 추천 코드로 친구였어도 정지되면 친구가 아니다(areFriends)
+        var b = member(uniq("상태친구"));
+        befriend(a, b);
+        jdbc.update("update member set status='SUSPENDED' where id=?", b.getId());
+        mvc.perform(get("/api/v1/friends/relation/" + a.getId()).with(as(b.getId()))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/friends/relation/" + b.getId()).with(as(a.getId()))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void twoLetterSearchMatchesOnlyTheStart() throws Exception {
+        String two = UUID.randomUUID().toString().substring(0, 2).replace("-", "x");
+        var me = member(uniq("두글자나"));
+        var starts = member(two + "시작" + UUID.randomUUID().toString().substring(0, 4));
+        var middle = member("가" + two + "가운데" + UUID.randomUUID().toString().substring(0, 4));
+        mvc.perform(get("/api/v1/members/search").param("q", two).with(as(me.getId())))
+                .andExpect(jsonPath("$.data[*].memberId", hasItem(starts.getId().intValue())))
+                .andExpect(jsonPath("$.data[*].memberId", not(hasItem(middle.getId().intValue()))));
+        mvc.perform(get("/api/v1/members/search").param("q", "가" + two).with(as(me.getId())))
+                .andExpect(jsonPath("$.data[*].memberId", hasItem(middle.getId().intValue())));
+    }
+
+    @Test
+    void dailySendLimit() throws Exception {
+        var a = member(uniq("하루가"));
+        var c = member(uniq("하루나"));
+        jdbc.update("insert into friend_request (requester_id, receiver_id, status, created_at) "
+                + "select ?, ?, 'CANCELED', now() from information_schema.columns limit 50", a.getId(), c.getId());
+        send(a, c).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRIEND_REQUEST_TOO_MANY"));
+        jdbc.update("update friend_request set created_at = now() - interval 25 hour where requester_id=?", a.getId());
+        sendOk(a, c);
     }
 
     @Test
