@@ -45,13 +45,15 @@ public class ArticleAccess {
 
     /** 글을 볼 수 없으면 글이 없을 때와 같은 404로 답한다(번호로 글이 있는지 알아낼 수 없게). */
     public void requireView(Long viewerId, Article article) {
+        if (!canView(viewerId, article)) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+    }
+
+    /** 글을 볼 수 있는지. 알림처럼 받는 사람이 글을 볼 수 있을 때만 보내야 하는 곳에서도 쓴다. */
+    public boolean canView(Long viewerId, Article article) {
+        if (viewerId == null) return false;
         // 나만 보기 글은 글쓴이만 본다. 태그된 친구도 못 본다(#347).
-        if (article.isPrivate()) {
-            if (viewerId != null && viewerId.equals(article.getAuthor().getId())) return;
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
-        if (canViewAuthor(viewerId, article.getAuthor().getId())) return;
-        if (viewerId != null && tagRepository.findTaggedMemberIdsByArticleId(article.getId()).contains(viewerId)) return;
-        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        if (article.isPrivate()) return viewerId.equals(article.getAuthor().getId());
+        if (canViewAuthor(viewerId, article.getAuthor().getId())) return true;
+        return tagRepository.findTaggedMemberIdsByArticleId(article.getId()).contains(viewerId);
     }
 }

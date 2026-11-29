@@ -12,7 +12,8 @@ import java.util.Map;
  * - email이 없으면 카카오 회원번호로 만든 고정 합성 주소를 쓴다(member.email NOT NULL UNIQUE).
  *   같은 사람은 매번 같은 값이고, 사람마다 다르다.
  * - nickname이 없으면 properties.nickname, 그것도 없으면 기본 이름.
- * - 프로필 이미지가 없으면 null.
+ * - 프로필 이미지가 없거나 카카오 기본 사진(is_default_image)이면 null. 우리 기본 사진을 보이게 한다.
+ * - 카카오가 http 주소를 주면 https로 바꾼다. https 화면에서 http 사진은 섞인 콘텐츠로 막힌다.
  */
 public class KakaoUser extends Oauth2Provider {
     /** 합성 이메일 도메인. 실제로 메일을 받지 않는 주소임을 보이려고 noreply를 붙였다. */
@@ -48,8 +49,26 @@ public class KakaoUser extends Oauth2Provider {
 
     @Override
     public String getProfileUrl() {
-        String url = text(getProfile(), "profile_image_url");
-        return url != null ? url : text(getProperties(), "profile_image");
+        Map<String, Object> profile = getProfile();
+        if (profile != null && Boolean.TRUE.equals(profile.get("is_default_image"))) return null;
+        String url = text(profile, "profile_image_url");
+        return https(url != null ? url : text(getProperties(), "profile_image"));
+    }
+
+    /** 카카오가 준 프로필 사진 주소인지. 회원이 직접 올린 사진과 구분해, 로그인 때 카카오 사진만 새로 고친다. */
+    public static boolean isKakaoImage(String url) {
+        if (url == null) return false;
+        try {
+            String host = java.net.URI.create(url.trim()).getHost();
+            return host != null && (host.equals("kakaocdn.net") || host.endsWith(".kakaocdn.net"));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private static String https(String url) {
+        if (url == null) return null;
+        return url.regionMatches(true, 0, "http://", 0, 7) ? "https://" + url.substring(7) : url;
     }
 
     private String kakaoId() {

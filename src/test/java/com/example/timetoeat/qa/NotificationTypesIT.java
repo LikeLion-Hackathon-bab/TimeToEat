@@ -68,7 +68,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     }
 
     private List<Map<String, Object>> rows(long receiver, String type) {
-        return jdbc.queryForList("select category, title, body, url, is_read from notification where receiver_id=? and type=? order by id desc",
+        return jdbc.queryForList("select id, category, title, body, url, is_read from notification where receiver_id=? and type=? order by id desc",
                 receiver, type);
     }
 
@@ -155,6 +155,19 @@ class NotificationTypesIT extends QaIntegrationSupport {
         comment(id, c, own, "글쓴이에게 답글");
         await(author.getId(), "REPLY_CREATED", 1);
         await(author.getId(), "COMMENT_CREATED", 2); // 같은 답글로 COMMENT_CREATED 는 안 늘어남
+    }
+
+    // 4-1. 받는 사람이 글을 볼 수 없으면(나만 보기로 바꾼 글, #347) 답글 알림을 보내지 않는다. 알림에 답글 내용이 들어가기 때문.
+    @Test
+    void noReplyNoticeWhenParentAuthorCannotSeeArticle() throws Exception {
+        var author = member("서지후"); var c = member("남하린");
+        befriend(author, c);
+        long id = article(author, List.of());
+        long parent = comment(id, c, null, "친구 댓글");
+        await(author.getId(), "COMMENT_CREATED", 1);
+        jdbc.update("update article set visibility='PRIVATE' where id=?", id);
+        comment(id, author, parent, "나만 보는 답글");
+        none(c.getId(), "REPLY_CREATED");
     }
 
     // 5. ANNOUNCEMENT_JOINED
@@ -327,5 +340,26 @@ class NotificationTypesIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data[0].read").value(true))
                 .andExpect(jsonPath("$.data[1].type").value("POST_LIKED"));
         mvc.perform(patch("/api/v1/notifications/read-all")).andExpect(status().isUnauthorized());
+    }
+
+    // read-all?upToId=: 화면이 받은 목록 뒤에 생긴 알림은 안 읽음으로 남는다
+    @Test
+    void readAllUpToIdKeepsNewerAlarmsUnread() throws Exception {
+        var author = member("노지안"); var fan = member("하서진");
+        befriend(author, fan); // 친구만 댓글·좋아요를 단다(#316)
+        long id = article(author, List.of());
+        comment(id, fan, null, "첫 댓글");
+        long shown = ((Number) await(author.getId(), "COMMENT_CREATED", 1).get(0).get("id")).longValue();
+        mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
+        await(author.getId(), "POST_LIKED", 1);
+
+        mvc.perform(patch("/api/v1/notifications/read-all").param("upToId", String.valueOf(shown)).with(as(author.getId())))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(1));
+        mvc.perform(get("/api/v1/notifications").with(as(author.getId())))
+                .andExpect(jsonPath("$.data[0].type").value("POST_LIKED"))
+                .andExpect(jsonPath("$.data[0].read").value(false))
+                .andExpect(jsonPath("$.data[1].type").value("COMMENT_CREATED"))
+                .andExpect(jsonPath("$.data[1].read").value(true));
     }
 }
