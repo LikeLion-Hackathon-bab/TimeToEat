@@ -70,4 +70,23 @@ class JwtServiceReissueTest {
         String forged = provider.generateRefreshToken(other, new Date(System.currentTimeMillis() - 60_000));
         assertThrows(CustomException.class, () -> svc.reissue(forged));
     }
+
+    @Test
+    void inactiveMemberCannotReissueAndAllSessionsAreRemoved() {
+        MemberEntity withdrawn = MemberEntity.builder().id(2L).username("b").email("b@test").role(Role.ROLE_MEMBER).build();
+        withdrawn.changeStatus(com.example.timetoeat.domain.member.entity.MemberStatus.WITHDRAWN, java.time.LocalDateTime.now());
+        when(members.getById(2L)).thenReturn(withdrawn);
+        CustomException e = assertThrows(CustomException.class, () -> service(30_000).reissue(row.getToken()));
+        assertEquals(com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_WITHDRAWN, e.getBaseError());
+        verify(repo).deleteAllByMemberId(2L);
+    }
+
+    @Test
+    void suspendedMemberGets403OnReissue() {
+        MemberEntity suspended = MemberEntity.builder().id(2L).username("b").email("b@test").role(Role.ROLE_MEMBER).build();
+        suspended.changeStatus(com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED, java.time.LocalDateTime.now());
+        when(members.getById(2L)).thenReturn(suspended);
+        CustomException e = assertThrows(CustomException.class, () -> service(30_000).reissue(row.getToken()));
+        assertEquals(com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_SUSPENDED, e.getBaseError());
+    }
 }
