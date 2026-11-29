@@ -130,16 +130,47 @@ public class NotificationTriggerRecorder {
         });
     }
 
+    // 10-1. 확정된 밥약 취소(#331). 취소한 사람을 뺀 참가자에게. 사람마다 한 번.
+    public void onCancelled(MeetingCancelled e) {
+        meeting(e.kind(), e.roomId()).ifPresent(m -> {
+            String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
+            String body = e.tooFewMembers()
+                    ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
+                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요.";
+            for (Long r : e.receivers()) {
+                if (Objects.equals(r, e.cancelledBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_CANCELLED,
+                        "식사 약속이 취소됐어요", body, m.url(),
+                        "MEETING_CANCELLED:" + m.code() + ":" + e.roomId() + ":" + r);
+            }
+        });
+    }
+
+    // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
+    public void onLeft(MeetingLeft e) {
+        meeting(RoomKind.ANNOUNCEMENT, e.roomId()).ifPresent(m -> {
+            String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
+                    + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
+            for (Long r : e.receivers()) {
+                if (Objects.equals(r, e.leftBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_LEFT,
+                        "참가자가 약속에서 빠졌어요", body, m.url(),
+                        "MEETING_LEFT:A:" + e.roomId() + ":" + e.leftBy() + ":" + r);
+            }
+        });
+    }
+
     // 11. 식사 약속 시간 도래: 만남 30분 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
+    // 취소된 약속은 빼고, 빠진 참가자는 participation 행이 없어 받는 사람에서 빠진다(#331). 발송 때마다 다시 읽으니 따로 지울 예약이 없다.
     public int remindUpcoming() {
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime until = now.plus(REMINDER_BEFORE);
         int sent = 0;
         for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
-                + "where p.meeting_at > ? and p.meeting_at <= ?", Long.class, now, until))
+                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.ANNOUNCEMENT, id);
         for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
-                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
         return sent;
     }

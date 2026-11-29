@@ -30,8 +30,13 @@ class MeetingService {
     record Person(long userId, String name, String profileImageUrl) {
         Person(MemberEntity member) { this(member.getId(), member.getUsername(), member.getProfileImageUrl()); }
     }
+    /**
+     * isCompleted: 만남 시각이 지났거나 취소됨(옛 화면도 취소된 약속을 '지난 밥약'으로 옮긴다).
+     * status: CONFIRMED | CANCELLED. canCancel·canLeave: 보는 사람이 지금 할 수 있는지(#331). 화면은 이 값으로 버튼을 보인다.
+     */
     record View(long id, List<Person> participants, String location, String time, String restaurant,
-                boolean isCompleted, String restaurantType, String type, String detailPath) {}
+                boolean isCompleted, String restaurantType, String type, String detailPath,
+                String status, boolean canCancel, boolean canLeave) {}
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     record InvitationResult(LocalDateTime meetingAt, String location, String restaurant) {}
@@ -54,7 +59,10 @@ class MeetingService {
         if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "대기실이 없는 공고입니다.");
         meetings.record(id, restaurant);
-        var stored = meetings.findById(id).orElseThrow().getRestaurant();
+        var row = meetings.findById(id).orElseThrow();
+        if (row.isCancelled()) // 취소된 약속은 늦게 온 결과로 다시 살아나지 않는다(#331)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
+        var stored = row.getRestaurant();
         if (!stored.equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 식당으로 확정된 공고입니다.", new StoredRestaurant(stored));
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id)); // F25: 커밋 뒤 확정 알림
@@ -70,6 +78,8 @@ class MeetingService {
         var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         invitationResults.record(id, local, location, restaurant);
         var stored = invitationResults.findById(id).orElseThrow();
+        if (stored.isCancelled()) // 취소된 약속은 늦게 온 결과로 다시 살아나지 않는다(#331)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
         if (!stored.getMeetingAt().equals(local) || !stored.getLocation().equals(location)
                 || !stored.getRestaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
@@ -100,10 +110,14 @@ class MeetingService {
         return invitationResults.visible(viewer, id).stream().map(row -> {
             var i = row.getInvitation();
             var people = List.of(new Person(i.getInviter()), new Person(i.getInvitee()));
+            var now = LocalDateTime.now(SEOUL);
+            boolean past = row.getMeetingAt().isBefore(now);
+            boolean open = !row.isCancelled() && row.getMeetingAt().isAfter(now);
             return Map.entry(row.getMeetingAt(), new View(row.getInvitationId(), people, row.getLocation(),
                     row.getMeetingAt().format(TIME), row.getRestaurant(),
-                    row.getMeetingAt().isBefore(LocalDateTime.now(SEOUL)), "",
-                    "INVITATION", "/meetings/invitations/" + row.getInvitationId()));
+                    past || row.isCancelled(), "",
+                    "INVITATION", "/meetings/invitations/" + row.getInvitationId(),
+                    row.getStatus().name(), open, false));
         }).toList();
     }
 
@@ -127,10 +141,15 @@ class MeetingService {
             people.get(a.getPost().getId()).add(new Person(a.getMember()));
         return rows.stream().map(row -> {
             var post = row.getPost();
+            var now = LocalDateTime.now(SEOUL);
+            boolean past = post.getMeetingAt().isBefore(now);
+            boolean open = !row.isCancelled() && post.getMeetingAt().isAfter(now);
+            boolean owner = post.getMember().getId().equals(viewer);
             return Map.entry(post.getMeetingAt(), new View(row.getPostId(), List.copyOf(people.get(row.getPostId())),
                 post.getLocation(), post.getMeetingAt().format(TIME), row.getRestaurant(),
-                post.getMeetingAt().isBefore(LocalDateTime.now(SEOUL)), "",
-                "ANNOUNCEMENT", "/meetings/" + row.getPostId()));
+                past || row.isCancelled(), "",
+                "ANNOUNCEMENT", "/meetings/" + row.getPostId(),
+                row.getStatus().name(), open && owner, open && !owner));
         }).toList();
     }
 }
