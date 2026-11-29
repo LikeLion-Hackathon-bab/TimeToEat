@@ -37,7 +37,7 @@ class RoomEntryService {
         try {
             socket.ensureAnnouncement(postId, details, people, recent);
         } catch (RuntimeException unavailable) {
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "대기실 연결을 다시 시도해 주세요", unavailable);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "대기실 연결을 다시 시도해 주세요.", unavailable);
         }
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.RoomEntered(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id, viewer)); // F25 약속 조율 진행
     }
