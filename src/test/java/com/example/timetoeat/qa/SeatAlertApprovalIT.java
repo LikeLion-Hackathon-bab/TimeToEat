@@ -332,7 +332,9 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
         leave(b, p.getId()).andExpect(status().isNoContent());
         participate(b, p.getId()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING"));
         getPost(b, p.getId()).andExpect(jsonPath("$.data.myRequest").value("PENDING"));
-        assertEquals(2, waitNotifications(a.getId(), "JOIN_REQUESTED", 2), "다시 신청해도 작성자에게 알림");
+        Thread.sleep(1000);
+        assertEquals(1, notifications(a.getId(), "JOIN_REQUESTED"), "10분 안에 다시 신청하면 작성자 알림은 더 안 간다(목록에는 보임)");
+        getPost(a, p.getId()).andExpect(jsonPath("$.data.pendingCount").value(1));
         decide(a, p.getId(), requestId(p.getId(), b), "approve").andExpect(status().isOk());
         assertEquals(2, waitNotifications(b.getId(), "JOIN_APPROVED", 2), "두 번째 승인도 알림");
         // 승인 뒤 장소 변경으로 참여가 풀림 → 다시 신청할 수 있다
@@ -340,17 +342,38 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
                 .content("{\"location\":\"역삼역\",\"version\":0}")).andExpect(status().isOk());
         assertEquals(0, participationRows(p.getId()));
         participate(b, p.getId()).andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("PENDING"));
+        Thread.sleep(1000);
+        assertEquals(1, notifications(a.getId(), "JOIN_REQUESTED"));
+    }
+
+    @Test
+    void repeatedWithdrawAndRequestDoesNotSpamOwner() throws Exception {
+        var a = member("작성"); var b = member("B"); var c = member("C");
+        var p = approvalPost(a, 2);
+        for (int i = 0; i < 5; i++) {
+            participate(b, p.getId()).andExpect(status().isOk());
+            assertEquals(1, waitNotifications(a.getId(), "JOIN_REQUESTED", 1));
+            leave(b, p.getId()).andExpect(status().isNoContent());
+        }
+        participate(c, p.getId()).andExpect(status().isOk()); // 다른 사람 신청은 따로 알린다
+        assertEquals(2, waitNotifications(a.getId(), "JOIN_REQUESTED", 2));
+        Thread.sleep(1000);
+        assertEquals(2, notifications(a.getId(), "JOIN_REQUESTED"), "같은 사람이 5번 다시 신청해도 1건");
+        // 10분이 지나면 다시 알린다
+        jdbc.update("update notification set created_at = created_at - interval 11 minute where receiver_id=?", a.getId());
+        participate(b, p.getId()).andExpect(status().isOk());
         assertEquals(3, waitNotifications(a.getId(), "JOIN_REQUESTED", 3));
     }
 
     @Test
-    void withdrawnAndReRequestedNotifiesOwnerAgain() throws Exception {
-        var a = member("작성"); var b = member("B");
-        var p = approvalPost(a, 2);
-        participate(b, p.getId()).andExpect(status().isOk());
-        leave(b, p.getId()).andExpect(status().isNoContent());
-        participate(b, p.getId()).andExpect(status().isOk());
-        assertEquals(2, waitNotifications(a.getId(), "JOIN_REQUESTED", 2));
+    void liveSubscriptionsAreCappedPerMember() throws Exception {
+        var a = member("작성"); var c = member("C");
+        for (int i = 0; i < 50; i++) subscribe(c, recruit(a, 3).getId()).andExpect(status().isOk());
+        subscribe(c, recruit(a, 3).getId()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("빈자리 알림은 50개까지 켤 수 있습니다."));
+        // 끝난 공고 구독은 세지 않는다
+        jdbc.update("update post set status='CANCELED' where id in (select post_id from subscription where member_id=?) limit 1", c.getId());
+        subscribe(c, recruit(a, 3).getId()).andExpect(status().isOk());
     }
 
     @Test

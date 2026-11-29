@@ -23,6 +23,12 @@ public interface SubscriptionRepository extends JpaRepository<SubscriptionEntity
     @Query("DELETE FROM SubscriptionEntity S WHERE S.post.id = :postId AND S.member.id = :memberId")
     int deleteByPostAndMember(@Param("postId") Long postId, @Param("memberId") Long memberId);
 
+    /** 회원이 켜 둔 빈자리 알림 중 아직 쓸모 있는 것(모집 중·마감이고 만날 시간 전) 수. 회원당 상한 검사용. */
+    @Query("SELECT COUNT(S) FROM SubscriptionEntity S WHERE S.member.id = :memberId " +
+            "AND S.post.status IN (com.example.timetoeat.domain.post.domain.Status.OPEN, com.example.timetoeat.domain.post.domain.Status.CLOSED) " +
+            "AND S.post.meetingAt > :now")
+    long countLive(@Param("memberId") Long memberId, @Param("now") java.time.LocalDateTime now);
+
     /** 요청한 회원이 구독한 공고 id(목록 표시용). */
     @Query("SELECT S.post.id FROM SubscriptionEntity S WHERE S.member.id = :memberId AND S.post.id IN :postIds")
     List<Long> findSubscribedPostIds(@Param("memberId") Long memberId, @Param("postIds") java.util.Collection<Long> postIds);

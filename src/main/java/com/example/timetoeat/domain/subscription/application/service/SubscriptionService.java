@@ -34,6 +34,8 @@ public class SubscriptionService implements SubscriptionUseCase {
     private final JoinRequestRepository joinRequests;
     private final Clock clock;
 
+    static final int MAX_LIVE_SUBSCRIPTIONS = 50;
+
     @Transactional
     @Override
     public void subscribe(MemberId memberId, PostId postId) {
@@ -55,6 +57,9 @@ public class SubscriptionService implements SubscriptionUseCase {
             // 두 번 누르는 건 사용자 동작이라 500 이 아니라 409(#243)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 알림을 구독한 공고입니다.");
         }
+        // 공고는 모두에게 보이므로 한 사람이 켤 수 있는 수를 막아 둔다(알림 작업이 끝없이 늘지 않게)
+        if (subscriptions.countLive(memberId.getId(), LocalDateTime.now(clock)) >= MAX_LIVE_SUBSCRIPTIONS)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "빈자리 알림은 " + MAX_LIVE_SUBSCRIPTIONS + "개까지 켤 수 있습니다.");
         saveSubscription.save(new Subscription(memberId, postId));
     }
 

@@ -36,6 +36,7 @@ import java.util.Set;
 public class SeatAlertRecorder {
 
     static final Duration SEAT_ALERT_COOLDOWN = Duration.ofMinutes(10);
+    static final Duration JOIN_REQUEST_ALERT_COOLDOWN = Duration.ofMinutes(10);
 
     private final NotificationCommandService notifications;
     private final SubscriptionRepository subscriptions;
@@ -74,11 +75,18 @@ public class SeatAlertRecorder {
     }
 
     public void onJoinRequested(JoinRequested e) {
+        // 거두고 다시 신청하기를 되풀이해 작성자에게 푸시를 쏟지 못하게, 같은 공고·같은 신청자는 10분에 한 번만 알린다.
+        // 신청 자체는 받으므로 작성자는 신청 목록에서 볼 수 있다
+        Integer recent = jdbc.queryForObject(
+                "select count(*) from notification where receiver_id=? and dedup_key like ? and created_at > ?",
+                Integer.class, e.ownerId(), "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId() + ":%",
+                LocalDateTime.now(clock).minus(JOIN_REQUEST_ALERT_COOLDOWN));
+        if (recent != null && recent > 0) return;
         notifications.notify(e.ownerId(), NotificationType.JOIN_REQUESTED,
                 "참가 신청이 왔어요",
                 nameOf(e.requesterId()) + "님이 " + place(e.location()) + "공고에 참가를 신청했어요.",
                 "/matching?tab=announcement&requests=" + e.postId(),
-                "JOIN_REQUESTED:" + e.requestId());
+                "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId() + ":" + e.requestId());
     }
 
     public void onJoinDecided(JoinDecided e) {
