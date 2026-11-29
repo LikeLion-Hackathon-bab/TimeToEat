@@ -125,7 +125,7 @@ class QueryCountIT extends QaIntegrationSupport {
                 new Ep("식사 상태", w -> "/api/v1/members/me/meal-status"));
         World small = seed(7), big = seed(14);
         StringBuilder out = new StringBuilder("endpoint\tstatus\tsql(7)\tsql(14)\n");
-        List<String> grows = new ArrayList<>();
+        List<String> grows = new ArrayList<>(), failed = new ArrayList<>();
         for (Ep e : eps) {
             int[] c = new int[2]; int st = 0;
             World[] ws = {small, big};
@@ -137,8 +137,10 @@ class QueryCountIT extends QaIntegrationSupport {
             }
             out.append(e.name()).append('\t').append(st).append('\t').append(c[0]).append('\t').append(c[1]).append('\n');
             if (c[1] > c[0]) grows.add(e.name() + " " + c[0] + "→" + c[1]);
+            if (st != 200) failed.add(e.name() + " " + st); // 오류 응답이면 쿼리 수 비교가 의미 없다
         }
         System.out.println("QUERY-COUNT\n" + out);
+        org.junit.jupiter.api.Assertions.assertTrue(failed.isEmpty(), "200 이 아닌 응답: " + failed);
         org.junit.jupiter.api.Assertions.assertTrue(grows.isEmpty(), "데이터가 늘면 SQL 도 늘어남(N+1): " + grows);
     }
 }
