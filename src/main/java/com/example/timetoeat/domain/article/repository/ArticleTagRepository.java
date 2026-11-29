@@ -47,6 +47,7 @@ public interface ArticleTagRepository extends JpaRepository<ArticleTag, Long> {
     @Query("select t from ArticleTag t where t.id = :id")
     Optional<ArticleTag> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("select t.article.id from ArticleTag t where t.id = :id")
-    Optional<Long> findArticleIdById(@Param("id") Long id);
+    @Query("select new com.example.timetoeat.domain.article.repository.TagRef("
+            + "t.article.id, t.taggedMember.id, t.article.author.id) from ArticleTag t where t.id = :id")
+    Optional<TagRef> findRefById(@Param("id") Long id);
 }

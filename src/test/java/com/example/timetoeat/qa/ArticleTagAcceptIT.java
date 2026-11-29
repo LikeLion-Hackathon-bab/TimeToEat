@@ -41,6 +41,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ArticleTagAcceptIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired ArticleAiCommandService ai;
+    @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
+    org.springframework.transaction.support.TransactionTemplate tx;
+
+    @org.junit.jupiter.api.BeforeEach
+    void txTemplate() { tx = new org.springframework.transaction.support.TransactionTemplate(txManager); }
 
     private RequestPostProcessor as(long memberId) {
         var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(memberId, "qa", "qa@qa.test", Role.ROLE_MEMBER));
@@ -143,6 +148,40 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
         assertEquals(0, mealLogs(article, b.getId()));
         aiSaved(article, "J02");
         assertEquals(1, mealLogs(article, b.getId()));
+    }
+
+    /**
+     * 수락이 AI 저장 잠금을 기다리는 사이 AI 저장이 글쓴이 기록을 커밋해도, 수락한 사람 기록이 생긴다.
+     * 반복 읽기 스냅숏이 잠금 전에 고정되면 글쓴이 기록을 못 보고 복사를 건너뛰었다(리뷰 지적).
+     */
+    @Test
+    void acceptWaitingOnAiUpsertStillCopiesLog() throws Exception {
+        MemberEntity a = member("글쓴이"), b = member("태그된친구");
+        befriend(a, b);
+        long article = create(a.getId(), b.getId());
+        long tag = tagId(article, b.getId());
+        CountDownLatch aiHolding = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> aiTx = pool.submit(() -> tx.executeWithoutResult(s -> {
+                aiSaved(article, "K01"); // 글 행 잠금 + 글쓴이 기록
+                aiHolding.countDown();
+                try { release.await(30, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new RuntimeException(e); }
+            }));
+            assertTrue(aiHolding.await(30, TimeUnit.SECONDS));
+            Future<Integer> accept = pool.submit(() -> mvc.perform(post("/api/v1/article-tags/" + tag + "/accept")
+                    .with(as(b.getId())).with(csrf())).andReturn().getResponse().getStatus());
+            Thread.sleep(700); // 수락이 첫 조회를 마치고 글 행 잠금을 기다리게 둔다
+            assertFalse(accept.isDone(), "수락이 AI 저장 잠금을 기다려야 한다");
+            release.countDown();
+            aiTx.get(30, TimeUnit.SECONDS);
+            assertEquals(200, accept.get(30, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals("ACCEPTED", tagStatus(tag));
+        assertEquals(1, mealLogs(article, b.getId()), "수락됐는데 기록이 없다");
     }
 
     /** TC-D028·E2E-07-E01: 거절하면 끝. 늦은 수락은 409, AI 저장도 B 기록을 만들지 않는다. */
@@ -301,8 +340,14 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
         assertTrue(sql.contains("ADD COLUMN status VARCHAR(16) NOT NULL DEFAULT ''ACCEPTED''"));
         assertTrue(sql.contains("ADD COLUMN responded_at DATETIME(6) NULL"));
         // 열이 이미 있으면 아무것도 하지 않는다(재실행 안전)
-        for (String stmt : sql.replaceAll("(?m)^--.*$", "").split(";")) {
-            if (!stmt.isBlank()) jdbc.execute(stmt);
-        }
+        // SET @변수는 연결마다 따로라 한 연결에서 차례로 돌린다
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) con -> {
+            try (var st = con.createStatement()) {
+                for (String stmt : sql.replaceAll("(?m)^--.*$", "").split(";")) {
+                    if (!stmt.isBlank()) st.execute(stmt.trim());
+                }
+            }
+            return null;
+        });
     }
 }
