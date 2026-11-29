@@ -68,6 +68,9 @@ public class MeetingService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (invitation.getStatus() != com.example.timetoeat.domain.invitation.domain.InvitationStatus.APPROVED)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "수락된 초대가 아닙니다.");
+        // 그룹 초대의 결과는 그룹에 하나만 저장한다(/invitation-groups/{id}/result)
+        if (groups != null && groups.groupOf(id).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "그룹 초대는 그룹 결과로 저장합니다.");
         // 같은 순간을 한국 벽시계로 저장(post.meeting_at과 같은 규칙). DATETIME(6) 정밀도에 맞춘다.
         var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         invitationResults.record(id, local, location, restaurant);
