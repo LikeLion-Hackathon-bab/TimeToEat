@@ -43,7 +43,7 @@ class ChallengeRewardClaimTest {
         coupons = mock(CouponCommandService.class);
         service = new ChallengeRewardCommandService(statusService, rewards, members, coupons,
                 Clock.fixed(NOW.atZone(KST).toInstant(), KST));
-        when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("나").build()));
+        when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("나").build()));
         when(rewards.save(any())).thenAnswer(i -> i.getArgument(0));
     }
 
