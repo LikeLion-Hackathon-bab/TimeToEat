@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.preference.dto.request;
 
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -35,16 +36,22 @@ public class OnboardingPreferenceRequest {
     @Size(max = 50)
     private List<String> customDislikedFoods;
 
+    /** 화면이 읽은 취향 버전(revision). 서버 값과 다르면 409 PREFERENCE_REVISION_CONFLICT. 비우면 확인하지 않는다(가입 화면·옛 화면). */
+    @PositiveOrZero
+    private Long expectedRevision;
+
     @Builder
     private OnboardingPreferenceRequest(List<String> likedCodes, List<String> dislikedCodes, List<String> allergyCodes,
                                         List<String> customAllergyLabels,
-                                        List<String> customLikedFoods, List<String> customDislikedFoods) {
+                                        List<String> customLikedFoods, List<String> customDislikedFoods,
+                                        Long expectedRevision) {
         this.likedCodes = likedCodes;
         this.dislikedCodes = dislikedCodes;
         this.allergyCodes = allergyCodes;
         this.customAllergyLabels = customAllergyLabels;
         this.customLikedFoods = customLikedFoods;
         this.customDislikedFoods = customDislikedFoods;
+        this.expectedRevision = expectedRevision;
     }
 
     public static OnboardingPreferenceRequest of(List<String> likedCodes, List<String> dislikedCodes, List<String> allergyCodes) {

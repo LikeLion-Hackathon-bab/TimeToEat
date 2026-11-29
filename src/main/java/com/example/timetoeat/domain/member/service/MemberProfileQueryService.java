@@ -9,8 +9,10 @@ import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
 import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
+import com.example.timetoeat.domain.preference.entity.MemberPreferenceProfile;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
 import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
+import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,7 @@ public class MemberProfileQueryService {
     private final MemberCustomAllergyRepository customAllergyRepository;
     private final MemberCustomFoodRepository customFoodRepository;
     private final AllergyVisibility allergyVisibility;
+    private final MemberPreferenceProfileRepository preferenceProfileRepository;
 
     public ProfileResponse getMyProfile(Long meId) {
         return getProfile(meId);
@@ -68,6 +71,12 @@ public class MemberProfileQueryService {
                 .map(MemberCustomAllergy::getLabel)
                 .toList();
 
+        if (memberId.equals(viewerId)) {
+            long revision = preferenceProfileRepository.findById(memberId)
+                    .map(MemberPreferenceProfile::getRevision).orElse(0L);
+            return ProfileDetailResponse.ofMine(target, likes, dislikes, allergies, customAllergies,
+                    customLikes, customDislikes, revision);
+        }
         return ProfileDetailResponse.of(target, likes, dislikes, allergies, customAllergies,
                 customLikes, customDislikes, false);
     }

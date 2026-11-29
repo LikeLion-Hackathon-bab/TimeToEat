@@ -43,6 +43,23 @@ public class PreferenceCommandService {
     public void saveOnboarding(Long memberId, OnboardingPreferenceRequest req) {
         if (memberId == null) throw new CustomException(PreferenceErrorCode.UNAUTHENTICATED);
 
+        // 화면이 읽은 취향 버전을 보냈으면 서버 값과 비교한다. 회원 행을 잠그고 보므로
+        // 두 기기가 같은 버전으로 동시에 저장해도 하나만 통과하고, 나머지는 바뀐 revision을 보고 409가 된다.
+        // 잠금을 이 트랜잭션의 첫 읽기로 둔다. 앞에서 일반 SELECT를 하면 MySQL(REPEATABLE READ)이 그때 스냅숏을 잡아
+        // 잠금을 얻은 뒤에도 앞 저장이 올린 revision을 못 본다.
+        if (req.getExpectedRevision() != null) {
+            var locked = memberRepo.findByIdForUpdate(memberId)
+                    .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+            if (!locked.isActive()) throw new CustomException(
+                locked.getStatus() == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
+                        ? MemberErrorCode.MEMBER_SUSPENDED : MemberErrorCode.MEMBER_WITHDRAWN);
+            long current = profileRepo.findById(memberId).map(MemberPreferenceProfile::getRevision).orElse(0L);
+            if (current != req.getExpectedRevision()) {
+                throw new CustomException(PreferenceErrorCode.PREFERENCE_REVISION_CONFLICT);
+            }
+        }
+
+
         List<String> likes = dedup(req.getLikedCodes());
         List<String> dislikes = dedup(req.getDislikedCodes());
         List<String> allergies = dedup(req.getAllergyCodes());

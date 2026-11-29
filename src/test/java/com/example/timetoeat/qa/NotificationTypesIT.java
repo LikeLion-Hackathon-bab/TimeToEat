@@ -103,6 +103,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void likeNotifiesAuthorOnceAndNotSelf() throws Exception {
         var author = member("박지윤"); var fan = member("강태민");
+        befriend(author, fan); // 좋아요·댓글은 글쓴이의 친구만
         long id = article(author, List.of());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk()); // 취소
@@ -125,6 +126,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void commentNotifiesArticleAuthorWithPreviewAndCommentLink() throws Exception {
         var author = member("이소율"); var c = member("정하준");
+        befriend(author, c);
         long id = article(author, List.of());
         String text = "맛있어 보여요! 다음엔 저도 같이 가요 꼭이요 진짜로 정말로 약속해요 네네네";
         long cid = comment(id, c, null, text);
@@ -139,6 +141,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void replyNotifiesParentAuthorAndArticleAuthorOnce() throws Exception {
         var author = member("윤서아"); var c = member("임도윤"); var r = member("한지민");
+        befriend(author, c); befriend(author, r);
         long id = article(author, List.of());
         long parent = comment(id, c, null, "부모");
         long reply = comment(id, r, parent, "답글이에요");
@@ -306,6 +309,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void readAllMarksOnlyMyAlarms() throws Exception {
         var author = member("백승현"); var fan = member("안채원"); var other = member("양태오");
+        befriend(author, fan); befriend(fan, other); // 한 회원은 코드를 한 번만 받는다
         long id = article(author, List.of());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         comment(id, fan, null, "좋아요");
@@ -329,6 +333,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void readAllUpToIdKeepsNewerAlarmsUnread() throws Exception {
         var author = member("노지안"); var fan = member("하서진");
+        befriend(author, fan); // 좋아요·댓글은 글쓴이의 친구만
         long id = article(author, List.of());
         comment(id, fan, null, "첫 댓글");
         long shown = ((Number) await(author.getId(), "COMMENT_CREATED", 1).get(0).get("id")).longValue();
