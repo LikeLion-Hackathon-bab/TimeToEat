@@ -51,10 +51,16 @@ public class HttpAiGateway implements AiGateway {
                 .body(BodyInserters.fromMultipartData(mb.build()))
                 .retrieve()
                 .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
-                        resp -> resp.bodyToMono(String.class).flatMap(msg -> {
+                        resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
                             log.warn("AI infer failed: status={} url={} articleId={} authorId={} msg={}",
                                     resp.statusCode(), props.getFoodBaseUrl() + "/v1/infer", articleId, authorId, msg);
-                            return reactor.core.publisher.Mono.error(new RuntimeException("AI infer failed: " + msg));
+                            // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
+                            // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
+                            int code = resp.statusCode().value();
+                            boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
+                            return reactor.core.publisher.Mono.error(sameAgain
+                                    ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
+                                    : new RuntimeException("AI infer failed: " + msg));
                         })
                 )
                 .bodyToMono(JsonNode.class)
