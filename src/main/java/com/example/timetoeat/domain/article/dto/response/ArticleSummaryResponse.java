@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.article.dto.response;
 
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.UploadMethod;
+import com.example.timetoeat.domain.article.entity.ArticleVisibility;
 import lombok.*;
 
 import java.time.LocalDate;
@@ -43,13 +44,17 @@ public class ArticleSummaryResponse {
     // 마지막으로 고친 시각. 고친 적 없으면 null(#423).
     private LocalDateTime editedAt;
 
+    // 공개 범위(FRIENDS/PRIVATE)
+    private ArticleVisibility visibility;
+
     @Builder
     private ArticleSummaryResponse(Long articleId, Long authorId, String authorUsername, String imageUrl,
                                    LocalDate mealDate, LocalTime mealTime, String restaurantName,
                                    ArticleDetailResponse.RestaurantInfo restaurant,
                                    int likeCount, int commentCount, boolean likedByMe,
                                    LocalDateTime createdAt, LocalDateTime expiresAt,
-                                   List<Long> taggedMemberIds, UploadMethod method, LocalDateTime editedAt) {
+                                   List<Long> taggedMemberIds, UploadMethod method, LocalDateTime editedAt,
+                                   ArticleVisibility visibility) {
 
         this.articleId = articleId;
         this.authorId = authorId;
@@ -67,6 +72,7 @@ public class ArticleSummaryResponse {
         this.taggedMemberIds = taggedMemberIds;
         this.method = method;
         this.editedAt = editedAt;
+        this.visibility = visibility;
     }
 
     public static ArticleSummaryResponse from(Article article, boolean likedByMe, List<Long> taggedMemberIds) {
@@ -88,6 +94,7 @@ public class ArticleSummaryResponse {
                 .taggedMemberIds(taggedMemberIds)
                 .method(article.getMethod())
                 .editedAt(article.getEditedAt())
+                .visibility(article.getVisibility())
                 .build();
     }
 

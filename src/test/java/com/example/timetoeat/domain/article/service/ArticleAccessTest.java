@@ -4,6 +4,7 @@ import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -23,7 +24,8 @@ class ArticleAccessTest {
     private final FriendDirectory friends = mock(FriendDirectory.class);
     private final ArticleTagRepository tags = mock(ArticleTagRepository.class);
     private final ArticleRepository articles = mock(ArticleRepository.class);
-    private final ArticleAccess access = new ArticleAccess(friends, tags, articles);
+    private final BlockQueryService blocks = mock(BlockQueryService.class);
+    private final ArticleAccess access = new ArticleAccess(friends, tags, articles, blocks);
 
     private Article article() {
         Article a = mock(Article.class);
@@ -55,6 +57,14 @@ class ArticleAccessTest {
     }
 
     @Test
+    void 차단_관계면_태그된_사람도_못_본다() {
+        Article a = article();
+        when(blocks.isBlockedEitherWay(TAGGED, AUTHOR)).thenReturn(true);
+        CustomException e = assertThrows(CustomException.class, () -> access.requireView(TAGGED, a));
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
+
+    @Test
     void 태그된_사람은_글을_본다() {
         assertDoesNotThrow(() -> access.requireView(TAGGED, article()));
     }
@@ -63,6 +73,17 @@ class ArticleAccessTest {
     void 친구가_아니면_글이_없는_것처럼_답한다() {
         CustomException e = assertThrows(CustomException.class, () -> access.requireView(STRANGER, article()));
         assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
+
+    @Test
+    void 나만_보기_글은_작성자만_본다() {
+        Article a = article();
+        when(a.isPrivate()).thenReturn(true);
+        assertDoesNotThrow(() -> access.requireView(AUTHOR, a));
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            CustomException e = assertThrows(CustomException.class, () -> access.requireView(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
     }
 
     @Test

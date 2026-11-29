@@ -192,6 +192,10 @@ public class ArticleEditService {
         // 새로 넣거나 다시 넣는 사람은 지금 친구여야 한다(글 작성과 같은 기준). 이미 있던 태그는 묻지 않는다.
         Set<Long> fresh = new HashSet<>(create);
         reopen.forEach(t -> fresh.add(t.getTaggedMember().getId()));
+        // 나만 보기 글에는 새로 태그하지 못한다(글 작성과 같은 규칙). 이미 있던 태그는 그대로 둔다.
+        if (!fresh.isEmpty() && article.isPrivate()) {
+            throw new CustomException(ArticleErrorCode.TAG_NOT_ALLOWED_PRIVATE);
+        }
         if (!create.isEmpty() && memberRepository.countByIdIn(new HashSet<>(create)) != create.size()) {
             throw new CustomException(GlobalErrorCode.BAD_REQUEST, "태그할 회원이 올바르지 않습니다.");
         }

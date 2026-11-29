@@ -288,6 +288,21 @@ class ArticleEditIT extends QaIntegrationSupport {
         assertEquals("PENDING", tagStatus(id, c.getId()));
         mvc.perform(post("/api/v1/article-tags/" + tagId(id, c.getId()) + "/accept").with(as(c.getId())).with(csrf()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACCEPTED"));
+
+        // 나만 보기로 바꾸면 새로 태그할 수 없다(글 작성과 같은 규칙). 이미 있던 C 태그는 그대로 두고 식당은 고친다.
+        MemberEntity d = member("나만보기친구");
+        befriend(a, d);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .patch("/api/v1/articles/" + id + "/visibility").with(as(a.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"visibility\":\"PRIVATE\"}"))
+                .andExpect(status().isNoContent());
+        long vp = detail(id, a.getId()).get("version").asLong();
+        edit(id, a.getId(), vp, url(a.getId(), "dinner"), null, "00:00:01", "null", c.getId(), d.getId())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TAG_NOT_ALLOWED_PRIVATE"));
+        edit(id, a.getId(), vp, url(a.getId(), "dinner"), null, "00:00:01", KIMBAP_HEAVEN, c.getId())
+                .andExpect(status().isOk());
+        assertEquals("ACCEPTED", tagStatus(id, c.getId()));
     }
 
     /**
