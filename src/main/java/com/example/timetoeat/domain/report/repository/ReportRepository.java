@@ -40,16 +40,20 @@ public interface ReportRepository extends JpaRepository<Report, Long> {
             """)
     List<Object[]> countByTargets(@Param("type") ReportTargetType type, @Param("ids") Collection<Long> ids);
 
-    /**
-     * 같은 대상의 대기 신고를 id 순서로 모두 쓰기 잠금한다.
-     * 두 관리자가 같은 대상의 다른 신고를 동시에 처리해도 같은 순서로 잠그므로 교착이 생기지 않고, 늦은 쪽은 기다린 뒤 처리 끝난 상태를 본다.
-     */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    /** 같은 대상의 대기 신고 id(잠금 없음). 아래 lockByIds로 기본 키만 잠그기 위해 먼저 읽는다. */
     @Query("""
-            select r from Report r
+            select r.id from Report r
             where r.targetType = :type and r.targetId = :id
               and r.status = com.example.timetoeat.domain.report.entity.ReportStatus.RECEIVED
-            order by r.id
             """)
-    List<Report> lockOpenByTarget(@Param("type") ReportTargetType type, @Param("id") Long id);
+    List<Long> findOpenIdsByTarget(@Param("type") ReportTargetType type, @Param("id") Long id);
+
+    /**
+     * 신고 행을 기본 키로만, id 순서로 쓰기 잠금한다.
+     * 보조 색인 범위를 잠그면(status 색인 등) 다른 대상 신고와 새 신고 등록까지 막히고 교착이 생겨서 기본 키로만 잠근다.
+     * 잠금 뒤 읽은 값은 최신 커밋 값이므로 상태는 호출한 쪽에서 다시 확인한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Report r where r.id in :ids order by r.id")
+    List<Report> lockByIds(@Param("ids") Collection<Long> ids);
 }

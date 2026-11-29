@@ -14,6 +14,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @Builder
 @Table(name = "member")
+// 바뀐 칸만 UPDATE 한다. 프로필 저장이 그 사이 관리자가 바꾼 status 를 옛 값으로 덮지 않게 한다.
+@org.hibernate.annotations.DynamicUpdate
 @Entity
 public class MemberEntity extends BaseTimeEntity {
     @Id

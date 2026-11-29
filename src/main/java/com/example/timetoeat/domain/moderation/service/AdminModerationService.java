@@ -36,6 +36,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -100,8 +102,8 @@ public class AdminModerationService {
 
     /**
      * 신고 처리. 같은 대상에 들어온 다른 대기 신고도 같은 결과로 닫고, 닫은 신고마다 감사 기록을 남긴다.
-     * 같은 대상의 대기 신고를 id 순서로 모두 잠근 뒤 처리한다. 두 관리자가 같은 신고든 같은 대상의 다른 신고든
-     * 동시에 처리하면 늦은 쪽은 기다렸다가 처리 끝난 상태를 보고 409를 받는다. 교착이나 500은 생기지 않는다.
+     * 이 신고와 같은 대상의 대기 신고를 기본 키로 id 순서대로 잠근 뒤 처리한다. 두 관리자가 같은 신고든 같은 대상의
+     * 다른 신고든 동시에 처리하면 늦은 쪽은 기다렸다가 잠금 뒤 최신 상태를 보고 409를 받는다.
      */
     public AdminReportDetail resolve(Long adminId, Long reportId, ResolveReportRequest req) {
         adminGuard.requireAdmin(adminId);
@@ -112,46 +114,39 @@ public class AdminModerationService {
                 .orElseThrow(() -> new CustomException(ModerationErrorCode.REPORT_NOT_FOUND));
         ReportTargetType type = (ReportTargetType) target[0];
         Long targetId = (Long) target[1];
-        List<Report> open;
         try {
-            open = reports.lockOpenByTarget(type, targetId);
-        } catch (PessimisticLockingFailureException e) {
-            throw new CustomException(ModerationErrorCode.REPORT_CONFLICT);
-        }
-        Report report = open.stream().filter(r -> r.getId().equals(reportId)).findFirst().orElse(null);
-        if (report == null) {
-            // 잠그기 전에 다른 관리자가 닫았다. 잠금을 기다린 뒤라 지금 읽는 값은 커밋된 최신 상태다.
-            Report done = reports.findById(reportId).orElseThrow(() -> new CustomException(ModerationErrorCode.REPORT_NOT_FOUND));
-            if (req.version() != null && !Objects.equals(req.version(), done.getVersion())) {
+            Set<Long> ids = new TreeSet<>(reports.findOpenIdsByTarget(type, targetId));
+            ids.add(reportId);
+            // 잠금 쿼리는 현재 값을 읽는다(잠금을 기다렸다면 상대가 커밋한 값)
+            List<Report> locked = reports.lockByIds(ids);
+            Report report = locked.stream().filter(r -> r.getId().equals(reportId)).findFirst()
+                    .orElseThrow(() -> new CustomException(ModerationErrorCode.REPORT_NOT_FOUND));
+            if (req.version() != null && !Objects.equals(req.version(), report.getVersion())) {
                 throw new CustomException(ModerationErrorCode.REPORT_CONFLICT);
             }
-            throw new CustomException(ModerationErrorCode.REPORT_ALREADY_RESOLVED);
-        }
-        if (req.version() != null && !Objects.equals(req.version(), report.getVersion())) {
-            throw new CustomException(ModerationErrorCode.REPORT_CONFLICT);
-        }
+            if (!report.isOpen()) throw new CustomException(ModerationErrorCode.REPORT_ALREADY_RESOLVED);
 
-        LocalDateTime now = LocalDateTime.now(clock);
-        ReportStatus result = req.action() == ResolveReportRequest.Action.DISMISS ? ReportStatus.DISMISSED : ReportStatus.ACTIONED;
-        report.resolve(result, adminId, note, now);
-        // 함께 닫는 신고 기록을 먼저 남긴다. 기록은 최신순으로 보이므로 본 조치가 맨 위에 온다.
-        String bulkNote = "같은 대상 신고 #" + report.getId() + "와 함께 처리";
-        for (Report other : open) {
-            if (other == report) continue;
-            other.resolve(result, adminId, bulkNote, now);
-            log(adminId, ModerationActionType.REPORT_BULK_CLOSE, type, targetId, other.getId(),
-                    ReportStatus.RECEIVED.name(), result.name(), bulkNote, now);
-        }
-        switch (req.action()) {
-            case DISMISS -> log(adminId, ModerationActionType.REPORT_DISMISS, type, targetId,
-                    report.getId(), ReportStatus.RECEIVED.name(), ReportStatus.DISMISSED.name(), note, now);
-            case HIDE_CONTENT -> hide(adminId, type, targetId, true, report.getId(), note, now);
-            case SUSPEND_MEMBER -> changeStatus(adminId, report.getTargetMemberId(), MemberStatus.SUSPENDED, report.getId(), note, now);
-        }
+            LocalDateTime now = LocalDateTime.now(clock);
+            ReportStatus result = req.action() == ResolveReportRequest.Action.DISMISS ? ReportStatus.DISMISSED : ReportStatus.ACTIONED;
+            report.resolve(result, adminId, note, now);
 
-        try {
+            // 함께 닫는 신고 기록을 먼저 남긴다. 기록은 최신순으로 보이므로 본 조치가 맨 위에 온다.
+            String bulkNote = "같은 대상 신고 #" + report.getId() + "와 함께 처리";
+            for (Report other : locked) {
+                if (other == report || !other.isOpen()) continue;
+                other.resolve(result, adminId, bulkNote, now);
+                log(adminId, ModerationActionType.REPORT_BULK_CLOSE, type, targetId, other.getId(),
+                        ReportStatus.RECEIVED.name(), result.name(), bulkNote, now);
+            }
+            switch (req.action()) {
+                case DISMISS -> log(adminId, ModerationActionType.REPORT_DISMISS, type, targetId,
+                        report.getId(), ReportStatus.RECEIVED.name(), ReportStatus.DISMISSED.name(), note, now);
+                case HIDE_CONTENT -> hide(adminId, type, targetId, true, report.getId(), note, now);
+                case SUSPEND_MEMBER -> changeStatus(adminId, report.getTargetMemberId(), MemberStatus.SUSPENDED, report.getId(), note, now);
+            }
             reports.flush(); // 미리보기는 JDBC로 읽으므로 바뀐 엔티티를 먼저 DB에 쓴다
         } catch (ObjectOptimisticLockingFailureException | PessimisticLockingFailureException e) {
+            // 조치 중 flush(숨김·정지 UPDATE 포함)에서 난 잠금 오류도 여기서 409로 바꾼다
             throw new CustomException(ModerationErrorCode.REPORT_CONFLICT);
         }
         return reportDetail(adminId, reportId);
@@ -187,13 +182,13 @@ public class AdminModerationService {
         String before;
         switch (type) {
             case ARTICLE -> {
-                Article a = articles.findById(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
+                Article a = articles.findByIdForUpdate(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
                 before = a.isHidden() ? "HIDDEN" : "VISIBLE";
                 // 숨김 칸만 바꾼다. 엔티티 전체를 저장하면 그 사이 늘어난 좋아요·댓글 수를 옛 값으로 덮는다.
                 articles.updateHiddenAt(id, hidden ? now : null);
             }
             case COMMENT -> {
-                ArticleComment c = comments.findById(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
+                ArticleComment c = comments.findByIdForUpdate(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
                 before = c.isHidden() ? "HIDDEN" : "VISIBLE";
                 comments.updateHiddenAt(id, hidden ? now : null);
             }
