@@ -54,6 +54,13 @@ public class MemberEntity extends BaseTimeEntity {
     @Column(nullable = false)
     private int meetingCount;
 
+    /**
+     * 내 정보(이름·소개·사진) 버전. 바뀌어 저장될 때마다 +1. 기존 회원은 0. db/member_profile_version.sql
+     * 두 기기에서 고칠 때 화면이 읽은 번호와 다르면 저장하지 않는다(MemberProfileCommandService).
+     */
+    @Column(name = "profile_version", nullable = false)
+    private long profileVersion;
+
     // 회원 상태. 기존 행은 db/member_status.sql 이 ACTIVE 로 채운다.
     // ENUM 열은 값 추가 때마다 ALTER가 필요해 VARCHAR로 둔다(article.upload_method 와 같음).
     @Builder.Default
@@ -74,15 +81,29 @@ public class MemberEntity extends BaseTimeEntity {
                 .build();
     }
 
-    // 프로필 변경
+    /**
+     * 로그인 때 받은 카카오 사진으로 비어 있는 사진이나 예전 카카오 사진을 바꾼다.
+     * 회원이 직접 올린 사진(카카오 주소가 아님)은 그대로 둔다. 바뀌었으면 true.
+     */
+    public boolean refreshProviderImage(String providerImageUrl, boolean currentIsProviderImage) {
+        if (providerImageUrl == null || providerImageUrl.equals(this.profileImageUrl)) return false;
+        if (this.profileImageUrl != null && !this.profileImageUrl.isBlank() && !currentIsProviderImage) return false;
+        this.profileImageUrl = providerImageUrl;
+        this.profileVersion++; // 열어 둔 수정 화면이 예전 사진으로 되돌리지 않게
+        return true;
+    }
+
+    // 프로필 변경. 실제로 바뀐 값이 있을 때만 버전을 올린다(같은 내용을 다시 보내도 충돌이 나지 않게).
     public void updateProfile(String username, String profileImageUrl, String bio) {
+        String nextName = (username != null && !username.isBlank()) ? username : this.username;
+        boolean changed = !java.util.Objects.equals(this.username, nextName)
+                || !java.util.Objects.equals(this.profileImageUrl, profileImageUrl)
+                || !java.util.Objects.equals(this.bio, bio);
 
-        if (username != null && !username.isBlank()) {
-            this.username = username;
-        }
-
+        this.username = nextName;
         this.profileImageUrl = profileImageUrl;  // null 허용
         this.bio = bio;  // null 허용
+        if (changed) this.profileVersion++;
     }
 
     public boolean isActive() {
@@ -115,5 +136,6 @@ public class MemberEntity extends BaseTimeEntity {
         this.age = 0;
         this.preferredMenus = null;
         this.dislikedMenus = null;
+        this.profileVersion++;
     }
 }

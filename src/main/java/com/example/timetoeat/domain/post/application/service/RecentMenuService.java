@@ -6,8 +6,10 @@ import com.example.timetoeat.domain.post.adap.in.dto.MenuItemDto;
 import com.example.timetoeat.domain.post.adap.in.dto.RecentMenuDto;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -22,6 +24,7 @@ public class RecentMenuService {
     private final ArticleMealQueryService articleMealQueryService;
     private final MemberFoodPreferenceRepository preferences;
     private final MemberCustomAllergyRepository customAllergies;
+    private final MemberCustomFoodRepository customFoods;
 
     /** 참여자별 최근 식사와 음식 취향. Socket 이 메뉴 제외 단계와 투표 후보에 쓴다. */
     @Transactional(readOnly = true)
@@ -46,9 +49,17 @@ public class RecentMenuService {
                             codes(id, PreferenceType.ALLERGY),
                             customAllergies.findByMember_IdOrderBySortOrderAscIdAsc(id).stream()
                                     .map(MemberCustomAllergy::getLabel)
-                                    .toList()
+                                    .toList(),
+                            customLabels(id, PreferenceType.LIKE),
+                            customLabels(id, PreferenceType.DISLIKE)
                     );
                 })
+                .toList();
+    }
+
+    private List<String> customLabels(Long memberId, PreferenceType type) {
+        return customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(memberId, type).stream()
+                .map(MemberCustomFood::getLabel)
                 .toList();
     }
 

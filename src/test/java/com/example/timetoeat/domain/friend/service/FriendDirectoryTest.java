@@ -158,4 +158,36 @@ class FriendDirectoryTest {
         assertEquals(129L, ids.get(0));
         assertTrue(ids.contains(100L), "없는 회원 대신 다음 친구가 들어온다");
     }
+
+    @Test
+    void areFriendsIsExactBeyondThe30Cap() {
+        var members = mock(MemberJpaRepository.class);
+        var referrals = mock(ReferralCodeRepository.class);
+        var many = LongStream.rangeClosed(100, 140).boxed().collect(java.util.stream.Collectors.toSet());
+        when(referrals.findFriendIds(1L)).thenReturn(many);
+        when(referrals.findFriendIds(2L)).thenReturn(Set.of());
+        when(members.findById(1L)).thenReturn(Optional.of(m(1)));
+        when(members.findById(2L)).thenReturn(Optional.of(m(2)));
+        when(members.findById(110L)).thenReturn(Optional.of(m(110)));
+        var dir = new FriendDirectory(members, referrals, noUnlinks());
+
+        assertTrue(dir.areFriends(1L, 110L), "30명 목록 밖의 오래된 친구도 친구다");
+        assertFalse(dir.areFriends(1L, 2L));
+        assertFalse(dir.areFriends(1L, 1L), "자기 자신은 친구가 아니다");
+        assertFalse(dir.areFriends(null, 1L));
+    }
+
+    @Test
+    void demoMembersAreFriendsOfEachOtherOnly() {
+        var members = mock(MemberJpaRepository.class);
+        var referrals = mock(ReferralCodeRepository.class);
+        when(referrals.findFriendIds(any())).thenReturn(Set.of());
+        when(members.findById(11L)).thenReturn(Optional.of(demo(11, 1)));
+        when(members.findById(12L)).thenReturn(Optional.of(demo(12, 2)));
+        when(members.findById(3L)).thenReturn(Optional.of(m(3)));
+        var dir = new FriendDirectory(members, referrals, noUnlinks());
+
+        assertTrue(dir.areFriends(11L, 12L));
+        assertFalse(dir.areFriends(11L, 3L));
+    }
 }

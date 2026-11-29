@@ -26,6 +26,7 @@ public class AiRetryConsumer {
         } catch (AiImageFiles.RejectedImageException | AiRequestRejectedException | CustomException ex) {
             // 다시 해도 같은 결과(허용되지 않은 사진, food-ai 가 거절한 요청, 지워진 글). 재전달하지 않는다.
             log.warn("AI retry dropped. articleId={}, reason={}", msg.getArticleId(), ex.getMessage());
+            foodInferenceRunner.markFailed(msg.getArticleId());
         }
     }
 }
