@@ -281,6 +281,8 @@ public class ArticleCommandService {
 
     // 댓글 고치기 (댓글 쓴 사람만). 개수·알림은 바뀌지 않는다.
     public CommentResponse updateComment(Long articleId, Long commentId, Long requesterId, UpdateCommentRequest req) {
+        // 글을 볼 수 없으면(친구를 끊었거나 나만 보기로 바뀐 글) 내 댓글이어도 고칠 수 없다. 글이 없을 때와 같은 404.
+        articleAccess.requireView(requesterId, articleId);
         // 이 댓글 행만 잠근다. 삭제는 글 행 → 댓글 행 순서로 잠그므로 서로 기다리기만 하고 교착은 없다.
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));

@@ -112,6 +112,25 @@ class CommentEditDeleteIT extends QaIntegrationSupport {
     }
 
     @Test
+    void cannotEditOwnCommentWhenArticleNoLongerVisible() {
+        var owner = member("글쓴이");
+        var friend = member("친구");
+        var stranger = member("모르는 사람");
+        befriend(owner, friend);
+        Article a = article(owner);
+        Long c = comment(a, friend, null, "친구 댓글");
+
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND,
+                code(() -> cmd.updateComment(a.getId(), c, stranger.getId(), new UpdateCommentRequest("남이 바꿈"))),
+                "글을 볼 수 없는 사람은 댓글이 있는지도 모르게 404");
+        jdbc.update("update article set visibility='PRIVATE' where id=?", a.getId());
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND,
+                code(() -> cmd.updateComment(a.getId(), c, friend.getId(), new UpdateCommentRequest("나만 보기 뒤에 고침"))),
+                "나만 보기로 바뀐 글의 내 댓글은 고칠 수 없다");
+        assertEquals("친구 댓글", jdbc.queryForObject("select content from article_comment where id=?", String.class, c));
+    }
+
+    @Test
     void deletingRootWithReplyLeavesPlaceholder() {
         var owner = member("글쓴이");
         var friend = member("친구");
