@@ -51,6 +51,15 @@ class NotificationTriggerListenerRetryTest {
     }
 
     @Test
+    void wrappedJdbcTransientFailureIsRetried() {
+        doThrow(new org.springframework.orm.jpa.JpaSystemException(new RuntimeException(new java.sql.SQLTransientConnectionException("pool timeout"))))
+                .doNothing()
+                .when(recorder).onJoined(any());
+        listener.on(joined);
+        verify(recorder, timeout(2_000).times(2)).onJoined(joined);
+    }
+
+    @Test
     void otherFailureIsNotRetried() throws Exception {
         doThrow(new DataIntegrityViolationException("bad data")).when(recorder).onJoined(any());
         listener.on(joined);
