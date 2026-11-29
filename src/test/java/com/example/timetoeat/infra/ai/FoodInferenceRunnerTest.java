@@ -122,7 +122,7 @@ class FoodInferenceRunnerTest {
         Thread.sleep(300);
 
         verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
-        verifyNoInteractions(producer, save);
+        verifyNoInteractions(producer, suggestions);
     }
 
     @Test
