@@ -85,6 +85,11 @@ class TxAuditReproTest {
 
     @TestConfiguration
     static class Hooks {
+        @Bean
+        com.example.timetoeat.global.image.ImageUrlPolicy imageUrlPolicy() {
+            return new com.example.timetoeat.global.image.ImageUrlPolicy("");
+        }
+
         @Bean @Primary
         ArticleLikeRepository likeHook(@Qualifier("articleLikeRepository") ArticleLikeRepository real) {
             return wrap(ArticleLikeRepository.class, real, (m, a) ->

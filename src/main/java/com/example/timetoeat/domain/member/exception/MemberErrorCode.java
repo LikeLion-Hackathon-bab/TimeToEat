@@ -8,7 +8,8 @@ import org.springframework.http.HttpStatus;
 public enum MemberErrorCode implements BaseError {
 
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "MEMBER_NOT_FOUND", "멤버를 찾을 수 없습니다."),
-    INVALID_USERNAME(HttpStatus.BAD_REQUEST, "INVALID_USERNAME", "표시 이름이 올바르지 않습니다.");
+    INVALID_USERNAME(HttpStatus.BAD_REQUEST, "INVALID_USERNAME", "표시 이름이 올바르지 않습니다."),
+    INVALID_PROFILE_IMAGE_URL(HttpStatus.BAD_REQUEST, "INVALID_PROFILE_IMAGE_URL", "허용하지 않는 프로필 사진 주소입니다.");
 
     private final HttpStatus httpStatus;
     private final String code;
