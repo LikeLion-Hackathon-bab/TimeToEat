@@ -14,8 +14,8 @@ public class AiRetryProducer {
 
     private final RabbitTemplate rabbitTemplate;
 
-    public void sendInfer(Long articleId, Long authorId, String imagePath, LocalDateTime mealAtKst) {
-        var msg = new AiInferRequestMessage(articleId, authorId, imagePath, mealAtKst);
+    public void sendInfer(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst) {
+        var msg = new AiInferRequestMessage(articleId, authorId, imageUrl, mealAtKst);
         rabbitTemplate.convertAndSend(AiRetryConfig.EXCHANGE, AiRetryConfig.RK, msg);
     }
 }

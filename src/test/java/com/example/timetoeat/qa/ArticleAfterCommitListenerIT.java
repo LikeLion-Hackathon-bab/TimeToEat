@@ -57,6 +57,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
 
         Long articleId = articles.createArticle(request(List.of(friend.getId())), author.getId());
 
+        // 추론은 글 작성 응답과 떨어져 뒤에서 돈다(FoodInferenceRunner). 저장될 때까지 기다린다.
+        awaitMealLogs(articleId, 2);
         verify(ai).inferFoodSync(eq(articleId), eq(author.getId()), argThat(p -> p.endsWith(".jpg")), any());
         verify(imageFetcher).fetch("https://cdn.example.com/articles/qa-sushi.jpg");
         var logs = jdbc.queryForList("select member_id, label, code from meal_log where article_id=? order by member_id", articleId);
@@ -73,6 +75,47 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
             // 시각 값은 앱 매핑으로 읽는다(JDBC 원시 읽기는 serverTimezone 변환이 섞인다)
             var saved = mealStatuses.findByMember_Id(m.getId()).orElseThrow();
             assertEquals(expectedMealAt, saved.getLastMealAt());
+        }
+    }
+
+    /** 글 작성 응답은 AI 추론을 기다리지 않는다. 예전에는 추론 시간만큼 응답이 늦었다(food-ai 동시 5건이면 최대 3초). */
+    @Test
+    void articleCreationDoesNotWaitForInference() throws Exception {
+        var author = member("작성자3");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenAnswer(i -> {
+            Thread.sleep(2_000);
+            return InferenceResultDto.of("01011001", "초밥", 0.93, OffsetDateTime.now(ZoneOffset.ofHours(9)));
+        });
+
+        long t0 = System.nanoTime();
+        Long articleId = articles.createArticle(request(List.of()), author.getId());
+        long tookMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+
+        assertTrue(tookMs < 1_500, "글 작성이 추론(2초)을 기다렸다: " + tookMs + "ms");
+        awaitMealLogs(articleId, 1);
+        assertEquals(1, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
+    }
+
+    /** food-ai 가 음식이라고 확신하지 못하면(식별불가) 식사 기록을 남기지 않는다. */
+    @Test
+    void unknownFoodIsNotSaved() throws Exception {
+        var author = member("작성자4");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
+                .thenReturn(InferenceResultDto.of("00000000", "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9))));
+
+        Long articleId = articles.createArticle(request(List.of()), author.getId());
+
+        verify(ai, timeout(5_000)).inferFoodSync(eq(articleId), anyLong(), anyString(), any());
+        Thread.sleep(300);
+        assertEquals(0, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
+    }
+
+    private void awaitMealLogs(Long articleId, int expected) throws InterruptedException {
+        long until = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < until) {
+            Integer n = jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId);
+            if (n != null && n >= expected) return;
+            Thread.sleep(100);
         }
     }
 

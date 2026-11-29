@@ -21,7 +21,7 @@ import java.time.ZoneId;
 @RequiredArgsConstructor
 public class HttpAiGateway implements AiGateway {
 
-    private final @Qualifier("aiWebClient") WebClient aiWebClient;
+    private final @Qualifier("foodAiWebClient") WebClient aiWebClient;
     private final AiProperties props;
 
     @Override
