@@ -122,14 +122,15 @@ public class ReferralCommandService {
         if (!friendUnlinkService.mayRelinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt()))
             throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
 
-        entity.markUsed(me, now);
         // 친구 맺기(코드 등록)는 그대로 두고, 보상만 노린 경우는 보상 대상에서 뺀다(#354)
         //  - 가입하고 7일이 지난 회원: 오래된 회원끼리 코드를 주고받아 쿠폰만 받지 못하게
         //  - 상대가 이미 내 코드로 가입한 경우(서로 등록)
         //  - 같은 카카오 계정으로 이미 초대 코드를 등록한 적이 있는 경우(탈퇴 뒤 재가입)
+        // 코드 행을 바꾸기 전에 판단한다(바꾼 뒤 조회하면 자동 flush 로 유일 키 충돌이 아래 catch 밖에서 난다)
         boolean eligible = isNewMember(me, now)
                 && !referralRepo.existsByInviter_IdAndUsedBy_Id(me.getId(), entity.getInviter().getId())
                 && identities.claim(me.getId(), now);
+        entity.markUsed(me, now);
         if (!eligible) entity.markIneligible();
         try {
             // 서로 다른 코드로 동시에 들어온 두 요청은 위 검사를 함께 통과할 수 있다 → uk_referral_code_used_by 가 막는다.
