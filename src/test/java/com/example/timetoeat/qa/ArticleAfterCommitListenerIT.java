@@ -26,7 +26,8 @@ import static org.mockito.Mockito.*;
  * 리스너가 부르는 REQUIRED 서비스가 이미 커밋된 트랜잭션에 참여하면 쓰기가 커밋되지 않아 두 테이블이 0행이 된다.
  * 테스트 메서드는 트랜잭션 밖에서 실제 서비스를 불러 진짜 커밋과 AFTER_COMMIT 단계를 거친다. AI 서버만 대역.
  */
-@TestPropertySource(properties = "app.ai.outbound-key=qa-ai-key")
+// 재시도 간격을 짧게 해서 재시도가 이 시험 안에서 끝나게 한다(다음 시험으로 넘어가지 않게)
+@TestPropertySource(properties = {"app.ai.outbound-key=qa-ai-key", "app.ai.food-retry-delays-millis=50,50"})
 class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     @Autowired ArticleCommandService articles;
     @Autowired MemberMealStatusRepository mealStatuses;
@@ -57,6 +58,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
 
         Long articleId = articles.createArticle(request(List.of(friend.getId())), author.getId());
 
+        // 추론은 글 작성 응답과 떨어져 뒤에서 돈다(FoodInferenceRunner). 저장될 때까지 기다린다.
+        awaitMealLogs(articleId, 2);
         verify(ai).inferFoodSync(eq(articleId), eq(author.getId()), argThat(p -> p.endsWith(".jpg")), any());
         verify(imageFetcher).fetch("https://cdn.example.com/articles/qa-sushi.jpg");
         var logs = jdbc.queryForList("select member_id, label, code from meal_log where article_id=? order by member_id", articleId);
@@ -76,6 +79,47 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
         }
     }
 
+    /** 글 작성 응답은 AI 추론을 기다리지 않는다. 예전에는 추론 시간만큼 응답이 늦었다(food-ai 동시 5건이면 최대 3초). */
+    @Test
+    void articleCreationDoesNotWaitForInference() throws Exception {
+        var author = member("작성자3");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenAnswer(i -> {
+            Thread.sleep(2_000);
+            return InferenceResultDto.of("01011001", "초밥", 0.93, OffsetDateTime.now(ZoneOffset.ofHours(9)));
+        });
+
+        long t0 = System.nanoTime();
+        Long articleId = articles.createArticle(request(List.of()), author.getId());
+        long tookMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+
+        assertTrue(tookMs < 1_500, "글 작성이 추론(2초)을 기다렸다: " + tookMs + "ms");
+        awaitMealLogs(articleId, 1);
+        assertEquals(1, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
+    }
+
+    /** food-ai 가 음식이라고 확신하지 못하면(식별불가) 식사 기록을 남기지 않는다. */
+    @Test
+    void unknownFoodIsNotSaved() throws Exception {
+        var author = member("작성자4");
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
+                .thenReturn(InferenceResultDto.of("00000000", "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9))));
+
+        Long articleId = articles.createArticle(request(List.of()), author.getId());
+
+        verify(ai, timeout(5_000)).inferFoodSync(eq(articleId), anyLong(), anyString(), any());
+        Thread.sleep(300);
+        assertEquals(0, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
+    }
+
+    private void awaitMealLogs(Long articleId, int expected) throws InterruptedException {
+        long until = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < until) {
+            Integer n = jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId);
+            if (n != null && n >= expected) return;
+            Thread.sleep(100);
+        }
+    }
+
     /** AI가 실패해도 글과 식사 상태는 남고(리스너끼리 독립), meal_log만 비어 재시도 큐로 넘어간다. */
     @Test
     void aiFailureStillCommitsMealStatus() {
@@ -84,6 +128,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
 
         Long articleId = articles.createArticle(request(List.of()), author.getId());
 
+        // 첫 시도 + 재시도 2번이 모두 실패한다
+        verify(ai, timeout(5_000).times(3)).inferFoodSync(eq(articleId), anyLong(), anyString(), any());
         assertEquals(1, jdbc.queryForObject("select count(*) from article where id=?", Integer.class, articleId));
         assertEquals(0, jdbc.queryForObject("select count(*) from meal_log where article_id=?", Integer.class, articleId));
         assertEquals(1, jdbc.queryForObject("select count(*) from member_meal_status where member_id=? and last_meal_at is not null",

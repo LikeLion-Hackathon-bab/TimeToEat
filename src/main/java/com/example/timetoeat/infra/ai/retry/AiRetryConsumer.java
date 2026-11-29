@@ -1,26 +1,30 @@
 package com.example.timetoeat.infra.ai.retry;
 
-import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
-import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
-import com.example.timetoeat.infra.ai.AiGateway;
+import com.example.timetoeat.infra.ai.FoodInferenceRunner;
+import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.infra.ai.AiImageFiles;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 @ConditionalOnProperty(prefix = "app.rabbitmq", name = "enabled", havingValue = "true")
 public class AiRetryConsumer {
 
-    private final AiGateway aiGateway;
-    private final ArticleAiCommandService articleAiCommandService;
+    private final FoodInferenceRunner foodInferenceRunner;
 
+    /** 메시지에는 사진 주소가 들어 있다. 다시 내려받아 추론한다(임시 파일은 보낸 쪽에서 이미 지웠다). */
     @RabbitListener(queues = AiRetryConfig.QUEUE)
-    public void consume(AiInferRequestMessage msg) {
-        var result = aiGateway.inferFoodSync(msg.getArticleId(), msg.getAuthorId(), msg.getImagePath(), msg.getMealAtKst());
-        var upsert = AiInferenceUpsertRequest.from(result);
-
-        articleAiCommandService.upsertMealLog(msg.getArticleId(), upsert);
+    public void consume(AiInferRequestMessage msg) throws Exception {
+        try {
+            foodInferenceRunner.inferAndSave(msg.getArticleId(), msg.getAuthorId(), msg.getImageUrl(), msg.getMealAtKst());
+        } catch (AiImageFiles.RejectedImageException | CustomException ex) {
+            // 다시 해도 같은 결과(허용되지 않은 사진, 지워진 글). 재전달하지 않는다.
+            log.warn("AI retry dropped. articleId={}, reason={}", msg.getArticleId(), ex.getMessage());
+        }
     }
 }
