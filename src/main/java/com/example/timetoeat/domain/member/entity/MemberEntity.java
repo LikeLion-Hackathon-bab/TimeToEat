@@ -52,6 +52,17 @@ public class MemberEntity extends BaseTimeEntity {
     @Column(nullable = false)
     private int meetingCount;
 
+    // 회원 상태. 기존 행은 db/member_status.sql 이 ACTIVE 로 채운다.
+    // ENUM 열은 값 추가 때마다 ALTER가 필요해 VARCHAR로 둔다(article.upload_method 와 같음).
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "status", nullable = false, length = 20)
+    private MemberStatus status = MemberStatus.ACTIVE;
+
+    @Column(name = "status_changed_at")
+    private java.time.LocalDateTime statusChangedAt;
+
     public static MemberEntity from(Oauth2Provider oauth2Provider, Role role) {
         return MemberEntity.builder()
                 .username(oauth2Provider.getUsername())
@@ -70,5 +81,19 @@ public class MemberEntity extends BaseTimeEntity {
 
         this.profileImageUrl = profileImageUrl;  // null 허용
         this.bio = bio;  // null 허용
+    }
+
+    public boolean isActive() {
+        return status == null || status == MemberStatus.ACTIVE;
+    }
+
+    /** 상태를 바꾼다. 탈퇴한 회원은 다른 상태로 되돌리지 않는다. */
+    public void changeStatus(MemberStatus next, java.time.LocalDateTime at) {
+        if (next == null || next == this.status) return;
+        if (this.status == MemberStatus.WITHDRAWN) {
+            throw new IllegalStateException("탈퇴한 회원의 상태는 바꿀 수 없습니다.");
+        }
+        this.status = next;
+        this.statusChangedAt = at;
     }
 }
