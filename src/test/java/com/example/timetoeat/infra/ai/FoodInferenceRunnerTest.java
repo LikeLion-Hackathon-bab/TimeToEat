@@ -1,7 +1,9 @@
 package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
+import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
 import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import org.junit.jupiter.api.Test;
 
@@ -27,12 +29,13 @@ class FoodInferenceRunnerTest {
 
     private final AiGateway ai = mock(AiGateway.class);
     private final ArticleAiCommandService save = mock(ArticleAiCommandService.class);
+    private final MealSuggestionService suggestions = mock(MealSuggestionService.class);
     private final ArticleImageFetcher fetcher = mock(ArticleImageFetcher.class);
     private final AiRetryProducer producer = mock(AiRetryProducer.class);
 
     private FoodInferenceRunner runner(List<Long> delays) throws Exception {
         when(fetcher.fetch(anyString())).thenAnswer(i -> Files.createTempFile("food-", ".jpg"));
-        return new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 2, delays);
+        return new FoodInferenceRunner(ai, save, suggestions, fetcher, Optional.of(producer), 2, delays);
     }
 
     private static InferenceResultDto food(String code) {
@@ -61,7 +64,7 @@ class FoodInferenceRunnerTest {
     void unknownResultIsNotSavedAndTempFileIsDeleted() throws Exception {
         AtomicReference<Path> tmp = new AtomicReference<>();
         when(fetcher.fetch(anyString())).thenAnswer(i -> { Path p = Files.createTempFile("food-", ".jpg"); tmp.set(p); return p; });
-        var r = new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 1, List.of());
+        var r = new FoodInferenceRunner(ai, save, suggestions, fetcher, Optional.of(producer), 1, List.of());
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food(InferenceResultDto.UNKNOWN_CODE));
 
         r.inferAndSave(1L, 7L, URL, MEAL);
@@ -102,7 +105,7 @@ class FoodInferenceRunnerTest {
 
     @Test
     void rejectedImageIsNotRetried() throws Exception {
-        var r = new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 1, List.of(10L));
+        var r = new FoodInferenceRunner(ai, save, suggestions, fetcher, Optional.of(producer), 1, List.of(10L));
         when(fetcher.fetch(anyString())).thenThrow(new AiImageFiles.RejectedImageException("not allowed"));
 
         r.submit(1L, 7L, "http://10.0.0.1/x", MEAL);
@@ -132,5 +135,42 @@ class FoodInferenceRunnerTest {
         var r = runner(List.of());
         r.shutdown();
         assertDoesNotThrow(() -> r.submit(1L, 7L, URL, MEAL));
+    }
+
+    @Test
+    void candidatesAreKeptEvenWhenNothingIsDecided() throws Exception {
+        var r = runner(List.of());
+        var cands = List.of(new FoodCandidate("04017001", "된장찌개", 0.3), new FoodCandidate("01011001", "쌀밥", 0.2));
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(
+                InferenceResultDto.of(InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9)), cands));
+
+        r.inferAndSave(1L, 7L, URL, MEAL);
+
+        verify(suggestions).recordCandidates(1L, cands);
+        verify(save, never()).upsertMealLog(anyLong(), any());
+    }
+
+    @Test
+    void decidedFoodSavesSuggestionAndMealLog() throws Exception {
+        var r = runner(List.of());
+        var cands = List.of(new FoodCandidate("01011001", "라벨", 0.9));
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(
+                InferenceResultDto.of("01011001", "라벨", 0.9, OffsetDateTime.now(ZoneOffset.ofHours(9)), cands));
+
+        r.inferAndSave(1L, 7L, URL, MEAL);
+
+        verify(suggestions).recordCandidates(1L, cands);
+        verify(save).upsertMealLog(eq(1L), any());
+    }
+
+    @Test
+    void reInferenceDoesNotOverwriteAuthorsChoice() throws Exception {
+        var r = runner(List.of());
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        when(suggestions.recordCandidates(eq(1L), any())).thenReturn(true); // 글쓴이가 이미 고름
+
+        r.inferAndSave(1L, 7L, URL, MEAL);
+
+        verify(save, never()).upsertMealLog(anyLong(), any());
     }
 }

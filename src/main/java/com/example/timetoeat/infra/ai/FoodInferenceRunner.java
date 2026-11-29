@@ -2,6 +2,7 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
 import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import jakarta.annotation.PreDestroy;
@@ -36,6 +37,7 @@ public class FoodInferenceRunner {
 
     private final AiGateway aiGateway;
     private final ArticleAiCommandService articleAiCommandService;
+    private final MealSuggestionService mealSuggestionService;
     private final ArticleImageFetcher imageFetcher;
     private final Optional<AiRetryProducer> aiRetryProducer;
     private final ScheduledThreadPoolExecutor executor;
@@ -45,21 +47,24 @@ public class FoodInferenceRunner {
     @org.springframework.beans.factory.annotation.Autowired
     public FoodInferenceRunner(AiGateway aiGateway,
                                ArticleAiCommandService articleAiCommandService,
+                               MealSuggestionService mealSuggestionService,
                                ArticleImageFetcher imageFetcher,
                                Optional<AiRetryProducer> aiRetryProducer,
                                AiProperties props,
                                @org.springframework.beans.factory.annotation.Value("${app.ai.food-retry-delays-millis:5000,30000}") List<Long> retryDelays) {
-        this(aiGateway, articleAiCommandService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), retryDelays);
+        this(aiGateway, articleAiCommandService, mealSuggestionService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), retryDelays);
     }
 
     FoodInferenceRunner(AiGateway aiGateway,
                         ArticleAiCommandService articleAiCommandService,
+                        MealSuggestionService mealSuggestionService,
                         ArticleImageFetcher imageFetcher,
                         Optional<AiRetryProducer> aiRetryProducer,
                         int concurrency,
                         List<Long> retryDelays) {
         this.aiGateway = aiGateway;
         this.articleAiCommandService = articleAiCommandService;
+        this.mealSuggestionService = mealSuggestionService;
         this.imageFetcher = imageFetcher;
         this.aiRetryProducer = aiRetryProducer;
         this.retryDelays = retryDelays;
@@ -121,12 +126,18 @@ public class FoodInferenceRunner {
 
     /**
      * 사진을 내려받아 추론하고, 음식으로 판정됐을 때만 식사 기록을 남긴다. 임시 파일은 항상 지운다.
+     * 후보가 있으면 decided 가 없어도 글쓴이가 고를 수 있게 남긴다. 글쓴이가 이미 고르거나 거절한 글이면
+     * 식사 기록도 덮어쓰지 않는다(재시도 큐가 늦게 다시 추론하는 경우).
      * 재시도 큐 소비자도 이 메서드를 쓴다.
      */
     public void inferAndSave(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst) throws Exception {
         Path image = imageFetcher.fetch(imageUrl);
         try {
             var result = aiGateway.inferFoodSync(articleId, authorId, image.toString(), mealAtKst);
+            if (result != null && mealSuggestionService.recordCandidates(articleId, result.getCandidates())) {
+                log.info("Author already chose the menu, keep it. articleId={}", articleId);
+                return;
+            }
             if (result == null || !result.isFood()) {
                 log.info("AI found no food it is sure about, skip meal_log. articleId={}", articleId);
                 return;
