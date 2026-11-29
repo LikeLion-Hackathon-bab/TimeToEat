@@ -2,7 +2,7 @@
 
 메뉴 사진을 보고 메뉴 코드를 돌려주는 서버입니다. 예전 `gosua/food-ai:1.3.4`(YOLOv3) 자리에 그대로 끼웁니다. 주소, 요청, 응답 형식이 같아서 Spring은 바꾸지 않습니다.
 
-- 모델: `google/siglip-base-patch16-256-multilingual` (Apache-2.0), 리비전 고정(`data/meta.json`)
+- 모델: `google/siglip-base-patch16-256-multilingual` (Apache-2.0), 리비전 고정(`data/meta.json`). 라이선스와 파생물 고지는 `NOTICE`, `LICENSE-MODEL-APACHE-2.0.txt`
 - 방식: 제로샷. 메뉴 399개마다 한국어 이름과 영어 설명으로 문장을 만들어 미리 임베딩해 두고(`data/text_emb.npy`), 사진 임베딩과 가장 가까운 메뉴를 고릅니다. 학습은 하지 않습니다.
 - 결정: 1등 확률이 0.5 이상일 때만 `decided`를 채웁니다. Spring은 `decided`만 식사 기록에 저장합니다.
 - 서버에는 이미지 쪽 가중치(약 370MB)만 들어갑니다. CPU 2개로 1장 약 0.24초, 메모리 약 400MiB.
