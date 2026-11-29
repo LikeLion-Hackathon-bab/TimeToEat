@@ -74,7 +74,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import({TimeConfig.class, TxAuditReproTest.Hooks.class,
         ArticleCommandService.class, MealStatusService.class, com.example.timetoeat.domain.meal.service.MealStatusRowCreator.class, com.example.timetoeat.domain.meal.service.ShortLockWait.class, MealStatusOnArticleCreatedListener.class,
         JwtService.class, JwtProvider.class, RefreshRotationGrace.class, MemberService.class,
-        com.example.timetoeat.domain.friend.service.FriendDirectory.class})
+        com.example.timetoeat.domain.friend.service.FriendDirectory.class,
+        com.example.timetoeat.domain.block.service.BlockQueryService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // 서비스가 스스로 커밋하게 한다
 class TxAuditReproTest {
 
