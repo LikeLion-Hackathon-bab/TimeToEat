@@ -15,9 +15,10 @@ import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
-    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순
+    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순. from·to 둘 다 포함한다.
+    // to(지금)보다 뒤에 만든 글은 뺀다. 서버 시계가 어긋나 미래 시각으로 저장된 글이 맨 위에 뜨지 않게 한다.
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdInAndCreatedAtGreaterThanEqual(Collection<Long> authorIds, LocalDateTime threshold, Pageable pageable);
+    Page<Article> findByAuthor_IdInAndCreatedAtBetween(Collection<Long> authorIds, LocalDateTime from, LocalDateTime to, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
