@@ -16,7 +16,7 @@ import java.util.Optional;
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순.
-    // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347).
+    // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347). 내가 숨긴 글은 뺀다(#348).
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
@@ -24,6 +24,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
               and a.createdAt >= :threshold
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+              and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
             """,
             countQuery = """
             select count(a) from Article a
@@ -31,6 +32,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
               and a.createdAt >= :threshold
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+              and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
             """)
     Page<Article> findHomeFeed(@Param("meId") Long meId, @Param("authorIds") Collection<Long> authorIds,
                                @Param("threshold") LocalDateTime threshold, Pageable pageable);

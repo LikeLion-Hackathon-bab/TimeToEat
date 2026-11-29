@@ -39,6 +39,7 @@ public class ArticleCommandService {
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
     private final ArticleAccess articleAccess;
+    private final ArticleFeedHideRepository feedHideRepository;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
@@ -108,6 +109,20 @@ public class ArticleCommandService {
         if (article.getVisibility() == visibility) return;
         // 이미 단 태그는 남긴다. 태그된 친구의 식사 기록이 이 태그에 기대기 때문이다. 나만 보기면 그 친구도 글을 못 본다.
         articleRepository.updateVisibility(articleId, requesterId, visibility);
+    }
+
+    // 내 홈 피드에서 숨기기. 볼 수 있는 남의 글만. 여러 번 보내도 결과가 같고, 글쓴이에게 알리지 않는다.
+    public void hideFromMyFeed(Long articleId, Long memberId) {
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(memberId, article);
+        if (article.isAuthoredBy(memberId)) throw new CustomException(ArticleErrorCode.CANNOT_HIDE_OWN_ARTICLE);
+        feedHideRepository.insertIfAbsent(memberId, articleId, LocalDateTime.now(clock));
+    }
+
+    // 숨기기 취소. 숨긴 적 없거나 이제 볼 수 없는 글이어도 204(내 숨김 행만 지운다).
+    public void unhideFromMyFeed(Long articleId, Long memberId) {
+        feedHideRepository.deleteByMemberAndArticle(memberId, articleId);
     }
 
     // 게시글 삭제 (작성자만)

@@ -10,6 +10,7 @@ public enum ArticleErrorCode implements BaseError {
     ARTICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "게시글을 찾을 수 없습니다."),
     INVALID_PLACE(HttpStatus.BAD_REQUEST, "장소 정보가 올바르지 않습니다."),
     TAG_NOT_FRIEND(HttpStatus.BAD_REQUEST, "친구만 태그할 수 있습니다."),
+    CANNOT_HIDE_OWN_ARTICLE(HttpStatus.BAD_REQUEST, "내 글은 숨길 수 없습니다."),
     TAG_NOT_ALLOWED_PRIVATE(HttpStatus.BAD_REQUEST, "나만 보기 글에는 친구를 태그할 수 없습니다."),
     NOT_OWNED_IMAGE(HttpStatus.FORBIDDEN, "작성자의 이미지가 아닙니다."),
     INVALID_IMAGE_URL(HttpStatus.BAD_REQUEST, "허용하지 않는 사진 주소입니다."),
