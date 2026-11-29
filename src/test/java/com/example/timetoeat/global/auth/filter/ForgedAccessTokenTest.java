@@ -1,6 +1,8 @@
 package com.example.timetoeat.global.auth.filter;
 
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
+import com.example.timetoeat.global.auth.model.CustomOauth2User;
+import com.example.timetoeat.global.auth.model.Role;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.FilterChain;
@@ -67,10 +69,14 @@ class ForgedAccessTokenTest {
     }
 
     private void assertRejected(String token) throws Exception {
+        assertRejected(token, "REQUEST_010");
+    }
+
+    private void assertRejected(String token, String code) throws Exception {
         AtomicBoolean reached = new AtomicBoolean(false);
         MockHttpServletResponse response = call(token, reached);
         assertThat(response.getStatus()).isEqualTo(401);
-        assertThat(response.getContentAsString()).contains("REQUEST_010");
+        assertThat(response.getContentAsString()).contains(code);
         assertThat(reached).isFalse();
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
@@ -81,6 +87,55 @@ class ForgedAccessTokenTest {
         MockHttpServletResponse response = call(access(KEY, "1"), reached);
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(reached).isTrue();
+        CustomOauth2User user = (CustomOauth2User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        assertThat(user.getRole()).isEqualTo(Role.ROLE_MEMBER);
+        assertThat(user.getMemberId()).isEqualTo(1L);
+        assertThat(user.getName()).isEqualTo("친구1");
+        assertThat(user.getEmail()).isEqualTo("a@example.com");
+    }
+
+    /** 서버 키로 서명했지만 내용이 access 토큰 규칙에 맞지 않는 토큰을 만든다. */
+    private static String signed(java.util.function.UnaryOperator<io.jsonwebtoken.JwtBuilder> body) {
+        return body.apply(Jwts.builder()).signWith(KEY).compact();
+    }
+
+    private static Date in(long ms) {
+        return new Date(System.currentTimeMillis() + ms);
+    }
+
+    @Test
+    void 만료된_토큰은_401과_만료_코드() throws Exception {
+        assertRejected(signed(b -> b.subject("1").expiration(in(-60_000)).claim("role", "ROLE_MEMBER")), "REQUEST_012");
+    }
+
+    @Test
+    void 빈_Bearer_값은_401() throws Exception {
+        assertRejected("");
+    }
+
+    @Test
+    void 회원_번호가_숫자가_아니면_401() throws Exception {
+        assertRejected(signed(b -> b.subject("abc").expiration(in(60_000)).claim("role", "ROLE_MEMBER")));
+    }
+
+    @Test
+    void 모르는_역할이면_401() throws Exception {
+        assertRejected(signed(b -> b.subject("1").expiration(in(60_000)).claim("role", "MEMBER")));
+    }
+
+    @Test
+    void 만료_시각이_없는_토큰은_401() throws Exception {
+        assertRejected(signed(b -> b.subject("1").claim("role", "ROLE_MEMBER")));
+    }
+
+    @Test
+    void typ가_붙은_토큰은_대소문자와_상관없이_401() throws Exception {
+        assertRejected(signed(b -> b.subject("1").expiration(in(60_000)).claim("role", "ROLE_MEMBER").claim("typ", "REFRESH")));
+    }
+
+    @Test
+    void 문자열_클레임에_숫자가_오면_401과_같은_코드() throws Exception {
+        assertRejected(signed(b -> b.subject("1").expiration(in(60_000)).claim("role", "ROLE_MEMBER").claim("email", 123)));
     }
 
     @Test
