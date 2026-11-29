@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -139,22 +140,40 @@ class ArticleIdempotencyKeyIT extends QaIntegrationSupport {
                 .andExpect(status().isOk());
     }
 
-    /** 운영(ddl-auto=validate)용 db/article_idempotency_key.sql 이 엔티티가 만드는 열·유일 키와 같은 모양이고 다시 실행해도 된다. */
+    /**
+     * 운영(ddl-auto=validate)용 db/article_idempotency_key.sql 이 엔티티가 만드는 열·유일 키와 같은 모양이고 다시 실행해도 된다.
+     * 시험 DB 는 엔티티로 만들어져 이미 열이 있으므로, 먼저 지운 뒤 스크립트를 두 번 돌린다(첫 번은 ALTER, 두 번째는 건너뜀).
+     * 세션 변수(@has_col 등)를 쓰므로 한 연결에서 실행한다.
+     */
     @Test
     void migrationMatchesTheEntityAndIsRerunnable() throws Exception {
-        var col = jdbc.queryForMap("select data_type, character_maximum_length len, is_nullable from information_schema.columns"
-                + " where table_schema = database() and table_name = 'article' and column_name = 'idempotency_key'");
-        assertEquals("varchar", col.get("data_type").toString().toLowerCase());
-        assertEquals(64L, ((Number) col.get("len")).longValue());
-        assertEquals("YES", col.get("is_nullable"));
-        String cols = "select group_concat(column_name order by seq_in_index) from information_schema.statistics"
+        String colQuery = "select data_type, character_maximum_length len, is_nullable from information_schema.columns"
+                + " where table_schema = database() and table_name = 'article' and column_name = 'idempotency_key'";
+        String ukQuery = "select group_concat(column_name order by seq_in_index) from information_schema.statistics"
                 + " where table_schema = database() and table_name = 'article' and index_name = 'uk_article_author_idempotency_key' and non_unique = 0";
-        assertEquals("author_id,idempotency_key", jdbc.queryForObject(cols, String.class));
+        var entityCol = jdbc.queryForMap(colQuery);
+        assertEquals("author_id,idempotency_key", jdbc.queryForObject(ukQuery, String.class));
+
+        // 엔티티가 만든 열과 키를 지운다. 유일 키가 author_id 외래 키의 인덱스로 쓰이고 있을 수 있어 일반 인덱스를 먼저 둔다.
+        jdbc.execute("create index idx_tmp_article_author on article (author_id)");
+        jdbc.execute("alter table article drop index uk_article_author_idempotency_key");
+        jdbc.execute("alter table article drop column idempotency_key");
+        assertEquals(0, jdbc.queryForList(colQuery).size());
+        assertNull(jdbc.queryForObject(ukQuery, String.class));
 
         String sql = Files.readString(Path.of("db/article_idempotency_key.sql"));
-        for (String stmt : sql.replaceAll("(?m)^--.*$", "").split(";")) {
-            if (!stmt.isBlank()) jdbc.execute(stmt.trim());
+        List<String> statements = java.util.Arrays.stream(sql.replaceAll("(?m)^--.*$", "").split(";"))
+                .map(String::trim).filter(st -> !st.isEmpty()).toList();
+        for (int run = 0; run < 2; run++) {
+            jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) con -> {
+                try (var st = con.createStatement()) {
+                    for (String stmt : statements) st.execute(stmt);
+                }
+                return null;
+            });
+            assertEquals(entityCol, jdbc.queryForMap(colQuery), "열 모양이 엔티티와 같다 (실행 " + (run + 1) + ")");
+            assertEquals("author_id,idempotency_key", jdbc.queryForObject(ukQuery, String.class), "유일 키 (실행 " + (run + 1) + ")");
         }
-        assertEquals("author_id,idempotency_key", jdbc.queryForObject(cols, String.class));
+        jdbc.execute("alter table article drop index idx_tmp_article_author");
     }
 }
