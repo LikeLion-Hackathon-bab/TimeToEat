@@ -22,6 +22,7 @@ public class MealStatusRowCreator {
 
     private final MemberMealStatusRepository repo;
     private final MemberJpaRepository memberRepo;
+    private final ShortLockWait shortLockWait;
     @Qualifier("kstClock")
     private final Clock clock;
 
@@ -30,6 +31,10 @@ public class MealStatusRowCreator {
     public void ensureRow(Long memberId) {
         if (repo.existsByMember_Id(memberId) || !memberRepo.existsById(memberId)) return;
         // 짧은 트랜잭션이 바로 커밋해서, 중복 처리 때 남는 기본 키 끝 갭 잠금도 곧 풀린다.
-        repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
+        // 다른 요청의 커밋 안 된 insert 와 겹치면 기다린다. 요청 스레드라 기본 50초 대신 짧게 기다린다.
+        shortLockWait.run(MealStatusService.LISTENER_LOCK_WAIT_SECONDS, () -> {
+            repo.insertIfAbsent(memberId, LocalDateTime.now(clock));
+            return null;
+        });
     }
 }
