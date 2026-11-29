@@ -314,6 +314,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         comment(id, fan, null, "좋아요");
         await(author.getId(), "COMMENT_CREATED", 1);
+        await(author.getId(), "POST_LIKED", 1); // 좋아요 알림도 따로 만들어진다. 기다리지 않으면 개수가 1로 나올 수 있다
         long otherArticle = article(other, List.of());
         mvc.perform(post("/api/v1/articles/" + otherArticle + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         await(other.getId(), "POST_LIKED", 1);
