@@ -23,7 +23,9 @@ public class PostLockManager implements PostLock {
         try {
             boolean available = lock.tryLock(4, 30, TimeUnit.SECONDS);
             if (!available) {
-                throw new IllegalStateException("락을 획득할 수 없습니다.");
+                // 같은 공고에 참여가 몰려 4초 안에 차례가 오지 않음. 다시 누르면 되므로 500 이 아니라 409(#243)
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "참여 요청이 몰리고 있습니다. 잠시 후 다시 시도해 주세요.");
             }
             lockHolder.set(lock);
         } catch (InterruptedException e) {

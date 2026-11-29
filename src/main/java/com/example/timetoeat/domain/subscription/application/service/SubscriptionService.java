@@ -19,7 +19,9 @@ public class SubscriptionService implements SubscriptionUseCase {
     @Override
     public void subscribe(MemberId memberId, PostId postId) {
         if (saveSubscription.exists(memberId, postId)) {
-            throw new IllegalStateException("이미 알림을 구독한 공고입니다.");
+            // 두 번 누르는 건 사용자 동작이라 500 이 아니라 409(#243)
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "이미 알림을 구독한 공고입니다.");
         }
         Subscription subscription = new Subscription(memberId, postId);
         saveSubscription.save(subscription);
