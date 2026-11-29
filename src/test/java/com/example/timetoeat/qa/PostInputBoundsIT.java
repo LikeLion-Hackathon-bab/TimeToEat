@@ -1,0 +1,71 @@
+package com.example.timetoeat.qa;
+
+import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
+import com.example.timetoeat.global.auth.model.CustomOauth2User;
+import com.example.timetoeat.global.auth.model.Role;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** 공고 작성 입력 검증: 빠진 값·열 크기 초과는 500(DB 오류) 대신 400, 공고도 저장되지 않는다. "제한 없음" 인원은 그대로 된다. */
+@AutoConfigureMockMvc
+class PostInputBoundsIT extends QaIntegrationSupport {
+    @Autowired MockMvc mvc;
+
+    private RequestPostProcessor as(long memberId) {
+        var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(memberId, "qa", "qa@qa.test", Role.ROLE_MEMBER));
+        return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+    }
+
+    private static String meetingAt() {
+        return LocalDateTime.now().plusDays(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"));
+    }
+
+    private ResultActions create(long me, String json) throws Exception {
+        return mvc.perform(post("/api/v1/posts").with(as(me)).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private int postsOf(long me) {
+        return jdbc.queryForObject("select count(*) from post where member_id=?", Integer.class, me);
+    }
+
+    @Test
+    void invalidBodiesAre400AndStoreNothing() throws Exception {
+        long me = member("공고작성").getId();
+        String at = meetingAt();
+        String[] bad = {
+                "{\"targetCount\":2,\"location\":\"강남역\",\"message\":\"점심\"}",                                    // meetingAt 없음
+                "{\"targetCount\":2,\"meetingAt\":\"" + at + "\",\"location\":\"" + "가".repeat(256) + "\",\"message\":\"점심\"}",
+                "{\"targetCount\":2,\"meetingAt\":\"" + at + "\",\"location\":\" \",\"message\":\"점심\"}",
+                "{\"targetCount\":2,\"meetingAt\":\"" + at + "\",\"location\":\"강남역\",\"message\":\"" + "가".repeat(101) + "\"}",
+                "{\"targetCount\":0,\"meetingAt\":\"" + at + "\",\"location\":\"강남역\",\"message\":\"점심\"}",
+        };
+        for (String body : bad) {
+            create(me, body).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("REQUEST_001"));
+        }
+        assertEquals(0, postsOf(me));
+    }
+
+    @Test
+    void boundaryAndUnlimitedTargetCountAreAccepted() throws Exception {
+        long me = member("경계값").getId();
+        create(me, "{\"targetCount\":2147483647,\"meetingAt\":\"" + meetingAt() + "\",\"location\":\"" + "가".repeat(255)
+                + "\",\"message\":\"" + "가".repeat(100) + "\"}")
+                .andExpect(status().isCreated());
+        assertEquals(1, postsOf(me));
+    }
+}

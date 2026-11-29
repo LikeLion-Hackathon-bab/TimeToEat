@@ -10,6 +10,7 @@ import com.example.timetoeat.domain.post.application.port.dto.response.PostRes;
 import com.example.timetoeat.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -31,7 +32,7 @@ public class PostController {
     @Operation(summary = "공지 작성 API")
     public ApiResponse<Object> createPost(
             @AuthenticationPrincipal(expression = "memberId") Long memberId,
-            @RequestBody PostReq postReq
+            @Valid @RequestBody PostReq postReq
     ) {
         if (memberId == null) {
             throw new IllegalStateException("로그인이 필요한 서비스입니다.");
