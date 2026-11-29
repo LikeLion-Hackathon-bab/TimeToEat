@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.friend.service;
 
+import com.example.timetoeat.domain.friend.repository.FriendUnlinkRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.referral.repository.ReferralCodeRepository;
@@ -19,7 +20,8 @@ import java.util.stream.IntStream;
  * 친구 = 추천 코드 수령 관계(양방향, 미수령 코드 제외), 최대 {@value #LIMIT}명.
  * 전에는 빈자리를 최근 가입 회원으로 채워서 모르는 사람의 글이 홈 피드에 보였다. 이제 채우지 않는다.
  * 시연 회원(시연 로그인 5명)끼리는 추천 관계 없이도 서로 친구로 본다. 시연에서 친구 기능을 보여 주기 위해서다.
- * 나 자신과 실제 회원이 아닌 id(0 이하)는 들어가지 않는다.
+ * 나 자신과 실제 회원이 아닌 id(0 이하), ACTIVE 가 아닌 회원(탈퇴·정지)은 들어가지 않는다.
+ * 친구를 끊은 쌍(friend_unlink)은 추천 관계나 시연 회원이어도 뺀다. 30명 제한은 뺀 뒤에 센다.
  */
 @Component
 @RequiredArgsConstructor
@@ -31,36 +33,73 @@ public class FriendDirectory {
 
     private final MemberJpaRepository memberRepo;
     private final ReferralCodeRepository referralRepo;
+    private final FriendUnlinkRepository unlinkRepo;
 
     /** 친구 회원(추천 관계는 최근 친구부터, 그다음 시연 회원끼리). */
     public List<MemberEntity> friendsOf(Long memberId) {
-        // 추천 관계는 최근 친구(큰 id)부터. 30명을 넘으면 거기서 자른다.
-        List<Long> referralIds = referralRepo.findFriendIds(memberId).stream()
+        // 추천 관계는 최근 친구(큰 id)부터.
+        List<Long> candidates = new ArrayList<>(referralRepo.findFriendIds(memberId).stream()
                 .filter(id -> id != null && id > 0)
                 .sorted(Comparator.reverseOrder())
-                .limit(LIMIT)
-                .toList();
+                .toList());
 
-        Map<Long, MemberEntity> byId = new HashMap<>();
-        if (!referralIds.isEmpty()) memberRepo.findAllById(referralIds).forEach(m -> byId.put(m.getId(), m));
-
-        LinkedHashMap<Long, MemberEntity> result = new LinkedHashMap<>();
-        for (Long id : referralIds) {
-            MemberEntity m = byId.get(id);
-            if (m != null) result.put(id, m);
-        }
-        if (result.size() < LIMIT && isDemoMember(memberId)) {
+        Map<Long, MemberEntity> demoById = new HashMap<>();
+        if (isDemoMember(memberId)) {
             for (MemberEntity m : memberRepo.findByEmailIn(DEMO_EMAILS)) {
-                if (result.size() >= LIMIT) break;
-                if (m.getId() != null && m.getId() > 0 && !m.getId().equals(memberId)) result.putIfAbsent(m.getId(), m);
+                Long id = m.getId();
+                if (id != null && id > 0 && !id.equals(memberId) && m.isActive() && !candidates.contains(id)) {
+                    demoById.put(id, m);
+                    candidates.add(id);
+                }
             }
         }
-        return List.copyOf(result.values());
+
+        // 빼는 규칙은 한 줄씩. 30명 제한은 다 뺀 뒤에 적용한다.
+        candidates = excludeUnlinked(memberId, candidates);
+
+        Map<Long, MemberEntity> byId = new HashMap<>(demoById);
+        List<Long> toLoad = candidates.stream().filter(id -> !byId.containsKey(id)).toList();
+        if (!toLoad.isEmpty()) memberRepo.findAllById(toLoad).forEach(m -> byId.put(m.getId(), m));
+
+        // 없는 회원·탈퇴·정지 회원을 뺀 뒤 30명에서 자른다
+        List<MemberEntity> result = new ArrayList<>(LIMIT);
+        for (Long id : candidates) {
+            if (result.size() >= LIMIT) break;
+            MemberEntity m = byId.get(id);
+            // 탈퇴·정지 회원은 친구 목록·피드·태그 후보·초대 대상에서 빠진다
+            if (m != null && m.isActive()) result.add(m);
+        }
+        return List.copyOf(result);
     }
 
     /** 친구 id(순서는 {@link #friendsOf}와 같음). */
     public List<Long> friendIdsOf(Long memberId) {
         return friendsOf(memberId).stream().map(MemberEntity::getId).toList();
+    }
+
+    /**
+     * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천 관계 또는 시연 회원끼리, 끊은 쌍 제외)이지만 30명에서 자르지 않는다.
+     * 권한 확인처럼 정확해야 하는 곳에서 쓴다.
+     */
+    public boolean areFriends(Long a, Long b) {
+        if (a == null || b == null || a <= 0 || b <= 0 || a.equals(b)) return false;
+        if (unlinkRepo.isUnlinked(a, b)) return false;
+        if (!memberRepo.findById(b).map(MemberEntity::isActive).orElse(false)) return false;
+        if (referralRepo.findFriendIds(a).contains(b)) return true;
+        return isDemoMember(a) && isDemoMember(b);
+    }
+
+    /** 추천 관계 없이 시연 회원끼리라서만 친구인 쌍인지. */
+    public boolean isDemoPairOnly(Long a, Long b) {
+        return !referralRepo.findFriendIds(a).contains(b) && isDemoMember(a) && isDemoMember(b);
+    }
+
+    /** 친구를 끊은 상대를 뺀다(friend_unlink, 양쪽 방향). */
+    private List<Long> excludeUnlinked(Long memberId, List<Long> ids) {
+        if (ids.isEmpty()) return ids;
+        Set<Long> unlinked = new HashSet<>(unlinkRepo.findUnlinkedIds(memberId));
+        if (unlinked.isEmpty()) return ids;
+        return ids.stream().filter(id -> !unlinked.contains(id)).toList();
     }
 
     private boolean isDemoMember(Long memberId) {
