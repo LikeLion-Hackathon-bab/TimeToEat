@@ -38,6 +38,7 @@ public class ArticleCommandService {
     private final ArticleTagRepository tagRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
     private final EntityManager entityManager;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
@@ -110,6 +111,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(memberId, article);
 
         Long authorId = article.getAuthor().getId();
         // 개수는 원자 UPDATE, 좋아요 행은 insert ignore / 조건 delete 로 바꾼다(TX-2·TX-3).
@@ -138,6 +140,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(memberId, article);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
         if (like && !present) {
@@ -162,6 +165,7 @@ public class ArticleCommandService {
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(memberId, article);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
         ArticleComment parent = null;

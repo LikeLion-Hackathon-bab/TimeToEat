@@ -32,6 +32,7 @@ public class ArticleQueryService {
     private final ArticleTagRepository tagRepository;
     private final ArticleCommentRepository articleCommentRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
 
     // 로그인 필수
     private static Long requireLogin(Long meId) {
@@ -59,6 +60,7 @@ public class ArticleQueryService {
     public Page<ArticleSummaryResponse> getUserFeed(Long targetMemberId, Long meId, Pageable pageable) {
 
         Long loginId = requireLogin(meId);
+        articleAccess.requireViewAuthor(loginId, targetMemberId);
 
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
@@ -103,17 +105,19 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, a);
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
         return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId));
     }
 
-    public List<CommentResponse> getCommentsFlat(Long articleId) {
+    public List<CommentResponse> getCommentsFlat(Long articleId, Long meId) {
 
-        if (!articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
+        Long loginId = requireLogin(meId);
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireView(loginId, article);
 
         // 루트 댓글 한 번에
         List<ArticleComment> roots =
