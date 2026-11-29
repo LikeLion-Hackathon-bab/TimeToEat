@@ -24,7 +24,7 @@ public class ReportController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<ReportResponse> create(@AuthenticationPrincipal(expression = "memberId") Long meId,
                                               @Valid @RequestBody CreateReportRequest req) {
-        return ApiResponse.success(reportService.create(meId, req), "신고를 접수했어요.");
+        return ApiResponse.success(reportService.create(meId, req), "신고를 접수했습니다.");
     }
 
     @GetMapping("/me")
