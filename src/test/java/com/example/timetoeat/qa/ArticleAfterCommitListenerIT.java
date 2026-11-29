@@ -43,7 +43,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     private CreateArticleRequest request(List<Long> tagged) {
         return CreateArticleRequest.builder()
                 .imageUrl("https://cdn.example.com/articles/qa-sushi.jpg")
-                .mealTime(LocalTime.of(12, 30))
+                // 식사 시각은 지금을 넘지 않게 저장된다(#300). 언제 돌려도 지난 시각이 되도록 00:00을 쓴다
+                .mealTime(LocalTime.MIDNIGHT)
                 .taggedMemberIds(tagged)
                 .method(com.example.timetoeat.domain.article.entity.UploadMethod.CAMERA)
                 .build();
@@ -57,7 +58,6 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
                 .thenReturn(InferenceResultDto.of("01011001", "초밥", 0.93, OffsetDateTime.now(ZoneOffset.ofHours(9))));
 
-        var startedKst = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
         Long articleId = articles.createArticle(request(List.of(friend.getId())), author.getId());
 
         // 추론은 글 작성 응답과 떨어져 뒤에서 돈다(FoodInferenceRunner). 저장될 때까지 기다린다.
@@ -70,21 +70,14 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
                 logs.stream().map(r -> ((Number) r.get("member_id")).longValue()).toList());
         assertTrue(logs.stream().allMatch(r -> "초밥".equals(r.get("label")) && "01011001".equals(r.get("code"))));
 
-        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.of(12, 30));
+        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.MIDNIGHT);
         for (var m : List.of(author, friend)) {
             var rows = jdbc.queryForList("select last_meal_at, manual_fasting_since from member_meal_status where member_id=?", m.getId());
             assertEquals(1, rows.size(), "member_meal_status 행(member " + m.getId() + "): " + rows);
             assertNull(rows.get(0).get("manual_fasting_since"));
             // 시각 값은 앱 매핑으로 읽는다(JDBC 원시 읽기는 serverTimezone 변환이 섞인다)
             var saved = mealStatuses.findByMember_Id(m.getId()).orElseThrow();
-            if (expectedMealAt.isBefore(startedKst)) {
-                assertEquals(expectedMealAt, saved.getLastMealAt());
-            } else {
-                // 12:30 전에 돌리면 식사 시각이 미래라 지금으로 당긴다(ArticleAiCommandService.notAfterNow)
-                var last = saved.getLastMealAt();
-                assertFalse(last.isBefore(startedKst.minusSeconds(1)) || last.isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))),
-                        "미래 식사 시각은 저장 시각으로 당긴다: " + last);
-            }
+            assertEquals(expectedMealAt, saved.getLastMealAt());
         }
     }
 
