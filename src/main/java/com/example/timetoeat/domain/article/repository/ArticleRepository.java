@@ -17,11 +17,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdInAndCreatedAtGreaterThanEqual(Collection<Long> authorIds, LocalDateTime threshold, Pageable pageable);
+    Page<Article> findByAuthor_IdInAndCreatedAtGreaterThanEqualAndHiddenAtIsNull(Collection<Long> authorIds, LocalDateTime threshold, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
+    Page<Article> findByAuthor_IdAndHiddenAtIsNull(Long authorId, Pageable pageable);
 
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
@@ -64,7 +64,8 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("select a from Article a where a.id = :id")
     Optional<Article> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("select a.author.id from Article a where a.id = :id")
+    /** 숨기지 않은 글의 작성자 id. 숨긴 글은 없는 글처럼 비어 있다. */
+    @Query("select a.author.id from Article a where a.id = :id and a.hiddenAt is null")
     Optional<Long> findAuthorIdById(@Param("id") Long id);
 
     @Query("select a.likeCount from Article a where a.id = :id")

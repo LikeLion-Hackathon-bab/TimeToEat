@@ -64,6 +64,10 @@ public class Article extends BaseTimeEntity {
     @Column(nullable = false)
     private int commentCount = 0;
 
+    /** 관리자가 숨긴 시각. 숨긴 글은 피드·프로필·상세에서 빠진다(TimeToEat#334). */
+    @Column(name = "hidden_at")
+    private java.time.LocalDateTime hiddenAt;
+
     @Version
     private Long version;
 
@@ -93,4 +97,9 @@ public class Article extends BaseTimeEntity {
     public boolean isExpiredForHome(LocalDateTime now) {
         return getExpiresAt().isBefore(now);
     }
+
+    public boolean isHidden() { return hiddenAt != null; }
+
+    /** 관리자 숨김·복구. */
+    public void setHidden(boolean hidden, java.time.LocalDateTime now) { this.hiddenAt = hidden ? now : null; }
 }

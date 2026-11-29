@@ -53,7 +53,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqual(authors, threshold, sorted);
+        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqualAndHiddenAtIsNull(authors, threshold, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -69,7 +69,7 @@ public class ArticleQueryService {
         if (blockQuery.isBlockedEitherWay(loginId, targetMemberId)) {
             return new PageImpl<>(List.of(), sorted, 0);
         }
-        Page<Article> page = articleRepository.findByAuthor_Id(targetMemberId, sorted);
+        Page<Article> page = articleRepository.findByAuthor_IdAndHiddenAtIsNull(targetMemberId, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -109,8 +109,8 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (blockQuery.isBlockedEitherWay(loginId, a.getAuthor().getId())) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 차단 관계면 글이 없는 것처럼
+        if (a.isHidden() || blockQuery.isBlockedEitherWay(loginId, a.getAuthor().getId())) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글, 차단 관계면 글이 없는 것처럼
         }
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
@@ -131,7 +131,7 @@ public class ArticleQueryService {
         // 루트 댓글 한 번에
         List<ArticleComment> roots =
                 articleCommentRepository.findByArticle_IdAndParentCommentIsNullOrderByIdAsc(articleId).stream()
-                        .filter(c -> !blocked.contains(c.getAuthor().getId()))
+                        .filter(c -> !c.isHidden() && !blocked.contains(c.getAuthor().getId()))
                         .toList();
         if (roots.isEmpty()) return List.of();
 
@@ -143,7 +143,7 @@ public class ArticleQueryService {
         // parentId -> 대댓글들 맵 구성
         Map<Long, List<ArticleComment>> repliesByParent = new HashMap<>();
         for (ArticleComment r : replies) {
-            if (blocked.contains(r.getAuthor().getId())) continue;
+            if (r.isHidden() || blocked.contains(r.getAuthor().getId())) continue;
             Long pid = r.getParentComment().getId();
             repliesByParent.computeIfAbsent(pid, k -> new ArrayList<>()).add(r);
         }

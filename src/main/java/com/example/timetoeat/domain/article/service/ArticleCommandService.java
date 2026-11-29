@@ -112,6 +112,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
 
         Long authorId = article.getAuthor().getId();
@@ -141,6 +142,7 @@ public class ArticleCommandService {
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
@@ -166,6 +168,7 @@ public class ArticleCommandService {
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
@@ -173,6 +176,7 @@ public class ArticleCommandService {
         if (req.getParentCommentId() != null) {
             parent = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
+            if (parent.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
             rejectIfBlocked(parent.getAuthor().getId(), memberId);
             // 부모 댓글이 같은 글인지 확인
             if (!parent.getArticle().getId().equals(article.getId())) {
