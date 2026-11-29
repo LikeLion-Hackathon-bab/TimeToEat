@@ -49,7 +49,7 @@ class CommentDeleteLockIT extends QaIntegrationSupport {
             pool.shutdownNow();
 
             int count = jdbc.queryForObject("select comment_count from article where id=?", Integer.class, a.getId());
-            int rows = jdbc.queryForObject("select count(*) from article_comment where article_id=?", Integer.class, a.getId());
+            int rows = jdbc.queryForObject("select count(*) from article_comment where article_id=? and deleted_at is null", Integer.class, a.getId());
             if (count != rows) drift++;
         }
         assertEquals(0, drift, "comment_count가 실제 댓글 수와 다른 회차 수");
