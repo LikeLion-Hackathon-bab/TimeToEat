@@ -44,7 +44,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     private CreateArticleRequest request(List<Long> tagged) {
         return CreateArticleRequest.builder()
                 .imageUrl("https://cdn.example.com/articles/qa-sushi.jpg")
-                .mealTime(LocalTime.of(12, 30))
+                // 식사 시각은 지금을 넘지 않게 저장된다(#300). 언제 돌려도 지난 시각이 되도록 00:00을 쓴다
+                .mealTime(LocalTime.MIDNIGHT)
                 .taggedMemberIds(tagged)
                 .method(com.example.timetoeat.domain.article.entity.UploadMethod.CAMERA)
                 .build();
@@ -77,7 +78,7 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
                 logs.stream().map(r -> ((Number) r.get("member_id")).longValue()).toList());
         assertTrue(logs.stream().allMatch(r -> "초밥".equals(r.get("label")) && "01011001".equals(r.get("code"))));
 
-        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.of(12, 30));
+        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.MIDNIGHT);
         for (var m : List.of(author, friend)) {
             var rows = jdbc.queryForList("select last_meal_at, manual_fasting_since from member_meal_status where member_id=?", m.getId());
             assertEquals(1, rows.size(), "member_meal_status 행(member " + m.getId() + "): " + rows);

@@ -51,6 +51,8 @@ public class RefreshToken extends BaseTimeEntity {
 
     public boolean isExpired() { return Instant.now().isAfter(expiredAt.toInstant()); }
 
+    public boolean isRevoked() { return revoked; }
+
     public void revoke() { this.revoked = true; }
 
     public void refresh(String token, Date expiredAt) {

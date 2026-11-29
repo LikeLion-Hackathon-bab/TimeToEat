@@ -51,7 +51,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqual(authors, threshold, sorted);
+        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtBetween(authors, threshold, now, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -115,31 +115,28 @@ public class ArticleQueryService {
             throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         }
 
-        // 루트 댓글 한 번에
-        List<ArticleComment> roots =
-                articleCommentRepository.findByArticle_IdAndParentCommentIsNullOrderByIdAsc(articleId);
-        if (roots.isEmpty()) return List.of();
+        // 한 번에 읽어 원댓글별로 묶는다. 답글의 답글처럼 깊게 저장된 글도 원댓글 아래에 넣는다.
+        List<ArticleComment> all = articleCommentRepository.findByArticle_IdOrderByIdAsc(articleId);
+        if (all.isEmpty()) return List.of();
 
-        // 루트들의 id 모아 대댓글을 한 번에
-        List<Long> parentIds = roots.stream().map(ArticleComment::getId).toList();
-        List<ArticleComment> replies =
-                articleCommentRepository.findByParentComment_IdInOrderByIdAsc(parentIds);
-
-        // parentId -> 대댓글들 맵 구성
-        Map<Long, List<ArticleComment>> repliesByParent = new HashMap<>();
-        for (ArticleComment r : replies) {
-            Long pid = r.getParentComment().getId();
-            repliesByParent.computeIfAbsent(pid, k -> new ArrayList<>()).add(r);
+        Map<Long, Long> parentOf = new HashMap<>();
+        for (ArticleComment c : all) {
+            if (c.getParentComment() != null) parentOf.put(c.getId(), c.getParentComment().getId());
+        }
+        List<ArticleComment> roots = new ArrayList<>();
+        Map<Long, List<ArticleComment>> repliesByRoot = new HashMap<>();
+        for (ArticleComment c : all) {
+            Long rootId = c.getId();
+            for (int hop = 0; parentOf.containsKey(rootId) && hop < all.size(); hop++) rootId = parentOf.get(rootId);
+            if (rootId.equals(c.getId())) roots.add(c);
+            else repliesByRoot.computeIfAbsent(rootId, k -> new ArrayList<>()).add(c);
         }
 
-        List<CommentResponse> result = new ArrayList<>(roots.size() + replies.size());
+        List<CommentResponse> result = new ArrayList<>(all.size());
         for (ArticleComment root : roots) {
-            result.add(CommentResponse.from(root));
-            List<ArticleComment> children = repliesByParent.get(root.getId());
-            if (children != null) {
-                for (ArticleComment child : children) {
-                    result.add(CommentResponse.from(child));
-                }
+            result.add(CommentResponse.from(root, null));
+            for (ArticleComment child : repliesByRoot.getOrDefault(root.getId(), List.of())) {
+                result.add(CommentResponse.from(child, root.getId()));
             }
         }
         return result;

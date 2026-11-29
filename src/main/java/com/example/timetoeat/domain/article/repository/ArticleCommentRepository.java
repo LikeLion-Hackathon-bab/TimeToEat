@@ -8,19 +8,14 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import jakarta.persistence.LockModeType;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
 public interface ArticleCommentRepository extends JpaRepository<ArticleComment, Long> {
 
-    // 댓글 (대댓글 X) 오름차순, 루트 댓글 한 번에
-    @EntityGraph(attributePaths = {"author","parentComment"})
-    List<ArticleComment> findByArticle_IdAndParentCommentIsNullOrderByIdAsc(Long articleId);
-
-    // 여러 parentId에 대한 대댓글을 한 번에
-    @EntityGraph(attributePaths = {"author","parentComment"})
-    List<ArticleComment> findByParentComment_IdInOrderByIdAsc(Collection<Long> parentIds);
+    // 글의 댓글·답글 전부를 쓴 순서로 한 번에
+    @EntityGraph(attributePaths = {"author"})
+    List<ArticleComment> findByArticle_IdOrderByIdAsc(Long articleId);
 
     // 특정 댓글의 대댓글 오름차순
     List<ArticleComment> findByParentComment_IdOrderByIdAsc(Long parentCommentId);
@@ -38,8 +33,4 @@ public interface ArticleCommentRepository extends JpaRepository<ArticleComment, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from ArticleComment c where c.id = :id")
     Optional<ArticleComment> findByIdForUpdate(@Param("id") Long id);
-
-    /** 잠금 읽기로 센다. 일반 count 는 트랜잭션 첫 조회 때의 스냅숏이라 방금 달린 답글을 못 본다. */
-    @Query(value = "select count(*) from article_comment where parent_id = :id for update", nativeQuery = true)
-    long countRepliesForUpdate(@Param("id") Long id);
 }
