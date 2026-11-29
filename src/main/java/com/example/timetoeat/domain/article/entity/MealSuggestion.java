@@ -16,8 +16,8 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 사진 인식이 내놓은 상위 후보(최대 3개)와 글쓴이의 선택. 글 하나에 한 행.
- * 운영 DB 표는 db/meal_suggestion.sql 로 만든다(ddl-auto=validate).
+ * 사진 인식이 내놓은 상위 후보(최대 3개), 인식 작업 상태, 글쓴이의 선택. 글 하나에 한 행.
+ * 운영 DB 표는 db/meal_suggestion.sql 로 만들고 db/meal_suggestion_manual.sql 로 열을 더한다(ddl-auto=validate).
  */
 @Getter
 @Entity
@@ -51,19 +51,47 @@ public class MealSuggestion extends BaseTimeEntity {
     @Column(name = "chosen_code", length = 16)
     private String chosenCode;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "analysis_status", nullable = false, length = 16)
+    private MealAnalysisStatus analysisStatus;
+
+    /** 글쓴이가 고르거나 "다 아니에요"를 누를 때마다 1씩 오른다. 다른 기기에서 먼저 바꿨는지 알 때 쓴다. */
+    @Column(name = "revision", nullable = false)
+    private int revision;
+
     // 행 잠금(MealSuggestionRepository.lockByArticleId)을 거치지 않은 쓰기가 남의 선택을 덮지 못하게 한다
     @Version
     @Column(name = "version", nullable = false)
     private long version;
 
-    private MealSuggestion(Article article, List<FoodCandidate> candidates) {
+    private MealSuggestion(Article article, List<FoodCandidate> candidates, MealAnalysisStatus analysisStatus) {
         this.article = Objects.requireNonNull(article);
         this.candidates = List.copyOf(candidates);
         this.status = MealSuggestionStatus.PENDING;
+        this.analysisStatus = Objects.requireNonNull(analysisStatus);
     }
 
+    /** 인식이 끝나 후보가 나왔다(없을 수도 있다). */
     public static MealSuggestion pending(Article article, List<FoodCandidate> candidates) {
-        return new MealSuggestion(article, candidates);
+        return new MealSuggestion(article, candidates, MealAnalysisStatus.SUCCEEDED);
+    }
+
+    /** 인식 작업을 막 시작하거나 기다리는 중. 후보는 아직 없다. */
+    public static MealSuggestion analyzing(Article article, MealAnalysisStatus analysisStatus) {
+        return new MealSuggestion(article, List.of(), analysisStatus);
+    }
+
+    /** 인식 기록이 없는 글(예전 글, 인식 꺼짐)에 글쓴이가 직접 고를 때. */
+    public static MealSuggestion manual(Article article) {
+        return new MealSuggestion(article, List.of(), MealAnalysisStatus.SKIPPED);
+    }
+
+    /** 작업 상태를 바꾼다. 이미 끝난(SUCCEEDED) 작업은 늦게 온 중간 상태로 되돌리지 않는다. */
+    public boolean moveAnalysis(MealAnalysisStatus next) {
+        if (!analysisStatus.canMoveTo(next)) return false;
+        this.analysisStatus = next;
+        return true;
     }
 
     /** 글쓴이가 이미 고르거나 거절했으면 true. 이때는 다시 추론해도 바꾸지 않는다. */
@@ -81,13 +109,16 @@ public class MealSuggestion extends BaseTimeEntity {
         return candidates.stream().filter(c -> c.code().equals(code)).findFirst();
     }
 
+    /** 후보에서 골랐든 메뉴 목록에서 직접 골랐든 같다. */
     public void confirm(String code) {
         this.status = MealSuggestionStatus.CONFIRMED;
         this.chosenCode = code;
+        this.revision++;
     }
 
     public void dismiss() {
         this.status = MealSuggestionStatus.DISMISSED;
         this.chosenCode = null;
+        this.revision++;
     }
 }
