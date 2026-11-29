@@ -378,6 +378,7 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
         assertEquals("DECLINED", tagStatus(tag));
         // 끝난 태그로는 더 열 수 없다
         mvc.perform(get("/api/v1/articles/" + article).with(as(b.getId()))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/articles/" + article + "/tags").with(as(b.getId()))).andExpect(status().isNotFound());
     }
 
     /** 운영(ddl-auto=validate)용 db/article_tag_status.sql 이 엔티티 열과 같은 모양이고, 다시 돌려도 된다. */
