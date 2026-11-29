@@ -25,6 +25,7 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
     private final InvitationRepository invitationRepository;
     private final MemberJpaRepository memberJpaRepository;
     private final InvitationMapper mapper;
+    private final java.time.Clock clock;
 
     @Override
     public Invitation save(Invitation invitation) {
@@ -45,7 +46,15 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
                         com.example.timetoeat.domain.invitation.exception.InvitationErrorCode.ALREADY_PENDING);
             }
         }
-        if (invitationRepository.resolvePending(invitation.invitationId().id(), invitation.status()) != 1) {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
+        if (invitationRepository.resolvePending(invitation.invitationId().id(), invitation.status(), now) != 1) {
+            // 마감 시각에 딱 걸린 경우(서비스 확인 뒤 마감이 지남)도 마감으로 알린다.
+            boolean expired = invitationRepository.findById(invitation.invitationId().id())
+                    .map(e -> e.getStatus() == com.example.timetoeat.domain.invitation.domain.InvitationStatus.PENDING
+                            && e.getExpiresAt() != null && !now.isBefore(e.getExpiresAt()))
+                    .orElse(false);
+            if (expired) throw new com.example.timetoeat.global.error.exception.CustomException(
+                    com.example.timetoeat.domain.invitation.exception.InvitationErrorCode.EXPIRED);
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
         }
@@ -53,9 +62,29 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
     }
 
     @Override
+    public Optional<Invitation> findForUpdate(InvitationId invitationId) {
+        return invitationRepository.findForUpdate(invitationId.id()).map(mapper::toDomain);
+    }
+
+    @Override
+    public boolean cancelPending(InvitationId invitationId, MemberId inviterId, java.time.LocalDateTime now) {
+        return invitationRepository.cancelPending(invitationId.id(), inviterId.getId(), now) == 1;
+    }
+
+    @Override
+    public int expireDuePair(MemberId inviterId, MemberId inviteeId, java.time.LocalDateTime now) {
+        return invitationRepository.expireDuePair(inviterId.getId(), inviteeId.getId(), now);
+    }
+
+    @Override
     public void lockPair(MemberId first, MemberId second) {
         long a = first.getId(), b = second.getId();
         invitationRepository.lockMembersInIdOrder(Math.min(a, b), Math.max(a, b));
+    }
+
+    @Override
+    public long countSentSince(MemberId inviterId, MemberId inviteeId, java.time.LocalDateTime since) {
+        return invitationRepository.countSentSince(inviterId.getId(), inviteeId.getId(), since);
     }
 
     @Override
@@ -71,11 +100,24 @@ public class InvitationAdap implements LoadInvitation, SaveInvitation, LoadInvit
 
 
     @Override
-    public List<InvitationListData> findInvitationListById(MemberId inviteeId) {
-        List<InvitationEntity> inviters = invitationRepository.findInviterByInvitee(inviteeId.getId());
+    public List<InvitationListData> findInvitationListById(MemberId inviteeId, java.time.LocalDateTime now) {
+        List<InvitationEntity> inviters = invitationRepository.findInviterByInvitee(inviteeId.getId(), now);
         return inviters.stream()
                 .map(mapper::toInvitationListData)
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<com.example.timetoeat.domain.invitation.adap.in.data.SentInvitationData> findSent(
+            MemberId inviterId, java.time.LocalDateTime since, int limit) {
+        return invitationRepository.findSentByInviter(inviterId.getId(), since,
+                        org.springframework.data.domain.PageRequest.of(0, limit))
+                .stream().map(mapper::toSentData).toList();
+    }
+
+    @Override
+    public Optional<com.example.timetoeat.domain.invitation.adap.in.data.InvitationDetailData> findDetail(InvitationId invitationId) {
+        return invitationRepository.findWithMembers(invitationId.id()).map(mapper::toDetailData);
     }
 
     @Override
