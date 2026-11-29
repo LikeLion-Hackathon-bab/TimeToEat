@@ -403,7 +403,9 @@ class FriendRequestIT extends QaIntegrationSupport {
 
     @Test
     void twoLetterSearchMatchesOnlyTheStart() throws Exception {
-        String two = UUID.randomUUID().toString().substring(0, 2).replace("-", "x");
+        // 공유 시험 DB 에 같은 앞 두 글자 회원이 쌓이지 않게 한글 음절 두 개를 무작위로 고른다
+        var rnd = java.util.concurrent.ThreadLocalRandom.current();
+        String two = new String(new char[]{(char) (0xAC00 + rnd.nextInt(11172)), (char) (0xAC00 + rnd.nextInt(11172))});
         var me = member(uniq("두글자나"));
         var starts = member(two + "시작" + UUID.randomUUID().toString().substring(0, 4));
         var middle = member("가" + two + "가운데" + UUID.randomUUID().toString().substring(0, 4));
@@ -419,9 +421,9 @@ class FriendRequestIT extends QaIntegrationSupport {
         var a = member(uniq("하루가"));
         var c = member(uniq("하루나"));
         jdbc.update("insert into friend_request (requester_id, receiver_id, status, created_at) "
-                + "select ?, ?, 'CANCELED', now() from information_schema.columns limit 50", a.getId(), c.getId());
+                + "select ?, ?, 'CANCELED', ? from information_schema.columns limit 50", a.getId(), c.getId(), java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")));
         send(a, c).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("FRIEND_REQUEST_TOO_MANY"));
-        jdbc.update("update friend_request set created_at = now() - interval 25 hour where requester_id=?", a.getId());
+        jdbc.update("update friend_request set created_at = ? where requester_id=?", java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")).minusHours(25), a.getId());
         sendOk(a, c);
     }
 

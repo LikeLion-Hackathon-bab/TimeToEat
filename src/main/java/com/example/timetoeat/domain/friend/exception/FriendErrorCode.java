@@ -12,7 +12,7 @@ public enum FriendErrorCode implements BaseError {
     NOT_FRIEND(HttpStatus.NOT_FOUND, "FRIEND_NOT_FOUND", "친구가 아닙니다."),
 
     // 회원 검색·친구 요청(#352)
-    SEARCH_TOO_FAST(HttpStatus.TOO_MANY_REQUESTS, "MEMBER_SEARCH_TOO_FAST", "검색을 너무 자주 했습니다. 잠시 뒤 다시 시도해 주세요."),
+    SEARCH_TOO_FAST(HttpStatus.TOO_MANY_REQUESTS, "MEMBER_SEARCH_TOO_FAST", "검색을 너무 자주 했습니다. 잠시 뒤에 다시 시도해 주세요. 하루 한도를 넘었다면 내일 다시 시도해 주세요."),
     SEARCH_QUERY_INVALID(HttpStatus.BAD_REQUEST, "MEMBER_SEARCH_QUERY_INVALID", "검색어는 2자 이상 20자 이하로 입력해 주세요."),
     REQUEST_INVALID_TARGET(HttpStatus.BAD_REQUEST, "FRIEND_REQUEST_INVALID_TARGET", "친구 요청을 보낼 회원이 올바르지 않습니다."),
     /** 없는 회원과 차단 관계(어느 쪽이든)를 같은 답으로 돌려 차단 여부를 드러내지 않는다. */
