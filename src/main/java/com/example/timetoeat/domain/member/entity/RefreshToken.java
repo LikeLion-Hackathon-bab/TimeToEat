@@ -13,7 +13,8 @@ import java.util.Date;
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Table(name = "refresh_token")
+// 회원 한 명이 여러 기기(휴대폰·PC, 시연 계정을 여러 심사위원이 함께 씀)에서 로그인할 수 있게 기기마다 한 행을 둔다.
+@Table(name = "refresh_token", indexes = @Index(name = "idx_refresh_token_member", columnList = "member_id"))
 @Entity
 public class RefreshToken extends BaseTimeEntity {
 
@@ -21,7 +22,7 @@ public class RefreshToken extends BaseTimeEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(name = "member_id", nullable = false)
     private Long memberId;
 
     @Column(nullable = false, unique = true, length = 512)
@@ -41,6 +42,10 @@ public class RefreshToken extends BaseTimeEntity {
                 .revoked(false)
                 .build();
     }
+
+    public Long getId() { return id; }
+
+    public Long getMemberId() { return memberId; }
 
     public String getToken() { return token; }
 

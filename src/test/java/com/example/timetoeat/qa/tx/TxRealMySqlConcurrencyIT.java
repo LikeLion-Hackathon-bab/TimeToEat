@@ -95,7 +95,24 @@ class TxRealMySqlConcurrencyIT extends QaIntegrationSupport {
         int rows = jdbc.queryForObject("select count(*) from refresh_token where member_id=?", Integer.class, m.getId());
         System.out.println("REVIEW login: errors=" + errs.size() + " " + summary(errs) + " rows=" + rows);
         assertTrue(errs.isEmpty(), summary(errs));
-        assertEquals(1, rows);
+        assertEquals(4, rows, "기기마다 한 행");
+    }
+
+    /** #208 리뷰: refresh 행 없는 회원에 로그인 4건 동시. 회원 행 잠금 전에는 갭 잠금 교착으로 한 건이 실패했다. */
+    @org.junit.jupiter.api.RepeatedTest(5) void firstLoginRaceNoDeadlock() throws Exception {
+        var m = member("첫로그인반복");
+        var errs = race(4, k -> jwt.issueForMember(m.getId()));
+        assertTrue(errs.isEmpty(), summary(errs));
+        assertEquals(4, jdbc.queryForObject("select count(*) from refresh_token where member_id=?", Integer.class, m.getId()));
+    }
+
+    /** 동시 로그인이 많아도 기기 상한(10)을 넘지 않는다. 앞 로그인이 넣은 행을 잠금 읽기로 보고 정리한다. */
+    @Test void concurrentLoginsKeepSessionCap() throws Exception {
+        var m = member("상한");
+        for (int i = 0; i < 8; i++) jwt.issueForMember(m.getId());
+        var errs = race(6, k -> jwt.issueForMember(m.getId()));
+        assertTrue(errs.isEmpty(), summary(errs));
+        assertEquals(10, jdbc.queryForObject("select count(*) from refresh_token where member_id=?", Integer.class, m.getId()));
     }
 
     @Test void mealStatusFirstCreateRace() throws Exception {
