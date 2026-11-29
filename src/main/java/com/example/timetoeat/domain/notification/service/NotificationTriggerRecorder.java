@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -225,11 +226,28 @@ public class NotificationTriggerRecorder {
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
     }
 
+    // 친구 요청 받음(#352). 취소 뒤 다시 보내도 하루에 한 번만 알린다
+    public void onFriendRequested(FriendRequested e) {
+        notifications.notify(e.receiverId(), NotificationType.FRIEND_REQUEST_RECEIVED,
+                "친구 요청이 왔어요",
+                nameOf(e.requesterId()) + "님이 친구 요청을 보냈어요.",
+                "/friends/requests",
+                "FRIEND_REQUEST_RECEIVED:" + e.requesterId() + ":" + e.receiverId() + ":" + LocalDate.now(clock));
+    }
+
+    // 친구 요청 수락됨(#352). 거절·취소는 알리지 않는다
+    public void onFriendAccepted(FriendRequestAccepted e) {
+        notifications.notify(e.requesterId(), NotificationType.FRIEND_REQUEST_ACCEPTED,
+                "친구가 됐어요",
+                nameOf(e.receiverId()) + "님이 친구 요청을 수락했어요.",
+                "/friend-profile?memberId=" + e.receiverId(),
+                "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
+    }
+
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
     public void onChallengeProgress(Long memberId) {
         LocalDate today = LocalDate.now(clock);
-        int streak = 0;
-        for (LocalDate d = today; streak <= 400 && postedOn(memberId, d); d = d.minusDays(1)) streak++;
+        int streak = ChallengeQueryService.streak(ChallengeQueryService.postedDays(articles, memberId, today), today);
         if (streak >= 7 && streak % 7 == 0) {
             notifications.notify(memberId, NotificationType.CHALLENGE_ACHIEVED,
                     "주간 챌린지를 달성했어요",
@@ -294,11 +312,6 @@ public class NotificationTriggerRecorder {
         if (rows.isEmpty()) return List.of();
         var row = rows.get(0);
         return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
-    }
-
-    private boolean postedOn(Long memberId, LocalDate date) {
-        LocalDateTime start = date.atStartOfDay();
-        return articles.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(memberId, start, start.plusDays(1)) > 0;
     }
 
     private static LocalDateTime toLocal(Object v) {
