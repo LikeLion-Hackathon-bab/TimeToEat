@@ -126,9 +126,13 @@ public class ArticleCommandService {
         return true;
     }
 
-    /** 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다. */
+    /**
+     * 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다.
+     * 저장소는 %61 같은 글자를 풀어서 파일을 찾으므로 회원 번호는 푼 경로에서 본다.
+     * %2e·%2f·%5c 는 앞에서 막았으니 풀어도 / 나 . 이 새로 생기지 않는다.
+     */
     static Long uploaderIdOf(java.net.URI imageUri) {
-        String path = imageUri.getRawPath();
+        String path = imageUri.getPath();
         if (path == null) return null;
         var m = UPLOAD_PATH.matcher(path);
         return m.find() ? Long.valueOf(m.group(1)) : null;
