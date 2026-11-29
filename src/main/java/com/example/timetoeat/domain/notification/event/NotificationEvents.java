@@ -22,6 +22,15 @@ public final class NotificationEvents {
     public record AnnouncementJoined(Long postId, Long ownerId, Long joinerId, String location,
                                      int currentCount, int targetCount, LocalDateTime expiredAt) {}
 
+    /**
+     * 작성자가 공고의 시간·장소를 바꿔 참여자의 참여가 풀림. released 는 풀린 참여자 id.
+     * version 은 바뀐 뒤 공고 버전(같은 수정 알림 중복 방지 키).
+     */
+    public record AnnouncementUpdated(Long postId, Long ownerId, java.util.List<Long> released, String location, long version) {}
+
+    /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
+    public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
+
     public enum RoomKind { ANNOUNCEMENT, INVITATION }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
