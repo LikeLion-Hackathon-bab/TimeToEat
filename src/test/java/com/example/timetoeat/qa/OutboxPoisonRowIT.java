@@ -9,9 +9,9 @@ import com.example.timetoeat.global.event.AfterCommitPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -35,7 +35,7 @@ import static com.example.timetoeat.global.config.RabbitMqConfig.DOMAIN_EVENTS_E
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.*;
 
 /**
  * #402: outbox 다시 보내기가 첫 실패에서 멈춰, 계속 실패하는 행 하나가 뒤의 모든 이벤트를 막았다.
@@ -51,16 +51,17 @@ import static org.mockito.Mockito.doThrow;
 class OutboxPoisonRowIT extends QaIntegrationSupport {
     private static final String POISON = "invitation.event.qa-poison";
     private static final String DOWN = "invitation.event.qa-down";
-    private static final String OK = "invitation.event.rejected";
+    // 묶인 큐가 없는 키. invitation.event.* 로 보내면 notification-queue 에 들어가, 캐시된 다른 시험 컨텍스트의
+    // 소비자가 먼저 가져가거나(이 시험은 못 받음) 그 컨텍스트 DB 에 엉뚱한 알림을 만든다. 보낸 것은 spy 로 확인한다.
+    private static final String OK = "qa.outbox.ok";
 
     @Autowired AfterCommitPublisher publisher;
     @MockitoSpyBean RabbitTemplate rabbit;
-    @Autowired AmqpAdmin admin;
 
     @BeforeEach
     void clean() {
         jdbc.update("delete from domain_event_outbox");
-        admin.purgeQueue("notification-queue", false);
+        clearInvocations(rabbit);
         doThrow(new AmqpException("qa: 이 메시지만 실패")).when(rabbit).send(eq(DOMAIN_EVENTS_EXCHANGE), eq(POISON), any(Message.class));
         doThrow(new AmqpConnectException(new ConnectException("qa: broker down")))
                 .when(rabbit).send(eq(DOMAIN_EVENTS_EXCHANGE), eq(DOWN), any(Message.class));
@@ -83,11 +84,12 @@ class OutboxPoisonRowIT extends QaIntegrationSupport {
         return jdbc.queryForObject("select attempts from domain_event_outbox where id=?", Integer.class, id);
     }
 
-    private Set<Long> received(int max) {
+    /** 브로커에 실제로 보낸(send 를 부른) OK 메시지의 초대 id. */
+    private Set<Long> sent() {
+        var captor = ArgumentCaptor.forClass(Message.class);
+        verify(rabbit, atLeast(0)).send(eq(DOMAIN_EVENTS_EXCHANGE), eq(OK), captor.capture());
         Set<Long> ids = new HashSet<>();
-        for (int i = 0; i < max; i++) {
-            Message m = rabbit.receive("notification-queue", 3_000);
-            if (m == null) break;
+        for (Message m : captor.getAllValues()) {
             ids.add(((InvitationRejectedEvent) rabbit.getMessageConverter().fromMessage(m)).invitation().invitationId().id());
         }
         return ids;
@@ -108,7 +110,7 @@ class OutboxPoisonRowIT extends QaIntegrationSupport {
         until(() -> rows(OK) == 0, 10_000);
 
         assertEquals(0, rows(OK), "실패하는 앞 행 때문에 뒤 행이 막혔다");
-        assertEquals(Set.of(81L, 82L), received(5));
+        assertEquals(Set.of(81L, 82L), sent());
         assertEquals(1, attempts(poison), "실패한 행은 남고 시도 수가 늘어야 한다");
     }
 
@@ -122,7 +124,7 @@ class OutboxPoisonRowIT extends QaIntegrationSupport {
         until(() -> rows(OK) == 0, 20_000);
 
         assertEquals(0, rows(OK), "한 번에 읽는 100행이 모두 실패 행이면 뒤 행을 영영 못 보냈다");
-        assertEquals(Set.of(90L), received(3));
+        assertEquals(Set.of(90L), sent());
         until(() -> attempts(poison.get(100)) == 1, 5_000);
         for (long id : poison) assertEquals(1, attempts(id), "행마다 한 번만 시도해야 한다(같은 묶음을 되풀이하지 않음) #" + id);
     }
