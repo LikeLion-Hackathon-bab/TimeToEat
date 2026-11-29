@@ -12,6 +12,9 @@ spring:
     # show-sql 은 로거를 거치지 않고 표준 출력에 바로 찍어, 아래 org.hibernate.SQL 로그와 같은 쿼리가 두 번 남았다.
     # SQL 은 로거로만 본다. 로컬에서 보려면 SQL_LOG_LEVEL=debug.
     show-sql: false
+    # 기본값(true)은 요청이 끝날 때까지 DB 연결을 잡는다. 외부 호출이 느리면 연결 풀이 빨리 바닥난다.
+    # 연관 엔티티는 서비스 트랜잭션 안에서 DTO로 바꾼다. 컨트롤러·JSON 변환에서는 지연 로딩이 안 된다.
+    open-in-view: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
