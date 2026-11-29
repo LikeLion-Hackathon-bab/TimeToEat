@@ -123,7 +123,9 @@ class FoodInferenceRunnerTest {
         Thread.sleep(300);
 
         verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
-        verifyNoInteractions(producer, save);
+        verifyNoInteractions(producer);
+        verify(suggestions, never()).saveInference(anyLong(), any());
+        verify(suggestions).markAnalysis(1L, MealAnalysisStatus.FAILED); // 화면은 기다리지 않고 직접 고르기를 보인다
     }
 
     @Test
