@@ -21,7 +21,10 @@ import java.util.Objects;
         indexes = {
                 @Index(name = "idx_article_created_at", columnList = "created_at"),
                 @Index(name = "idx_article_author_created_at", columnList = "author_id, created_at")
-        }
+        },
+        // 같은 글쓴이의 같은 작성 요청(Idempotency-Key)은 한 번만 저장한다. 키가 없는 글(NULL)은 여러 건이어도 된다.
+        uniqueConstraints = @UniqueConstraint(name = "uk_article_author_idempotency_key",
+                columnNames = {"author_id", "idempotency_key"})
 )@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Article extends BaseTimeEntity {
 
@@ -58,6 +61,10 @@ public class Article extends BaseTimeEntity {
     @Column(name = "upload_method", length = 16)
     private UploadMethod method;
 
+    // 작성 요청의 Idempotency-Key. 응답을 못 받은 앱이 같은 요청을 다시 보내도 글이 하나만 생기게 한다. 없으면 NULL.
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
     @Column(nullable = false)
     private int likeCount = 0;
 
@@ -69,13 +76,14 @@ public class Article extends BaseTimeEntity {
 
     @Builder
     private Article(MemberEntity author, String imageUrl, LocalDate mealDate, LocalTime mealTime, RestaurantSnapshot restaurant,
-                    UploadMethod method) {
+                    UploadMethod method, String idempotencyKey) {
         this.author = Objects.requireNonNull(author, "author must not be null");
         this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
         this.mealDate = Objects.requireNonNull(mealDate, "mealDate must not be null");
         this.mealTime = Objects.requireNonNull(mealTime, "mealTime must not be null");
         this.restaurant = restaurant; // 선택값
         this.method = method;         // 선택값(요청에서는 필수)
+        this.idempotencyKey = idempotencyKey; // 선택값
     }
 
     // 권한 체크
