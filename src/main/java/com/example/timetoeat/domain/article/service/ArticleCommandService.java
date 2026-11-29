@@ -175,7 +175,7 @@ public class ArticleCommandService {
             }
             // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
             parent = replied;
-            while (parent.getParentComment() != null) parent = parent.getParentComment();
+            for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
         }
 
         ArticleComment saved = commentRepository.save(
