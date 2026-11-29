@@ -22,7 +22,7 @@ public final class NotificationEvents {
     public record AnnouncementJoined(Long postId, Long ownerId, Long joinerId, String location,
                                      int currentCount, int targetCount, LocalDateTime expiredAt) {}
 
-    public enum RoomKind { ANNOUNCEMENT, INVITATION }
+    public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}
