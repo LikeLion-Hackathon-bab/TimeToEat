@@ -31,14 +31,18 @@ public class CreateArticleRequest {
     // mealDate는 이제 클라이언트 입력을 사용X -> 업로드 시각(now KST)의 LocalDate로 강제 설정
     private LocalDate mealDate;
     // 프론트에서 선택한 시간(예: 아침 -> "09:00:00")을 HH:mm:ss로 전달
-    @NotNull(message = "시간(mealTime)은 반드시 입력해야 합니다.")
+    @NotNull(message = "식사 시간을 입력해야 합니다.")
     @JsonFormat(pattern = "HH:mm:ss")
     private LocalTime mealTime;
 
     @Valid
     private RestaurantRequest restaurant;
 
+    // 친구는 최대 30명이다. 상한이 없으면 한 글에 수천 명을 태그해 태그 저장·알림·식사 상태 처리가 그만큼 늘어난다.
+    public static final int MAX_TAGS = 30;
+
     @JsonSetter(nulls = Nulls.AS_EMPTY)
+    @Size(max = MAX_TAGS, message = "태그는 " + MAX_TAGS + "명까지 할 수 있습니다.")
     private List<@NotNull Long> taggedMemberIds = new ArrayList<>();
 
     // <카메라로 직접 찍어서 업로드 or 앨범에서 업로드> 그대로 저장하고 응답에도 싣는다

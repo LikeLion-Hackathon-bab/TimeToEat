@@ -42,7 +42,7 @@ class MeetingIT extends QaIntegrationSupport {
     }
 
     private void record(long id, String restaurant, int expected) throws Exception {
-        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", "qa-room-key")
+        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", ROOM_KEY)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"" + restaurant + "\"}"))
                 .andExpect(status().is(expected));
     }
@@ -55,7 +55,7 @@ class MeetingIT extends QaIntegrationSupport {
         record(id, "초밥집", 204);
         record(id, "국밥집", 409);
         // 409 본문에 저장된 식당(Socket이 이 값으로 finish 진행)
-        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", "qa-room-key")
+        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", ROOM_KEY)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"국밥집\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("HTTP_409"))
@@ -73,7 +73,7 @@ class MeetingIT extends QaIntegrationSupport {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"x\"}")).andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/meetings/" + id + "/result")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"x\"}")).andExpect(status().isBadRequest());
-        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", "qa-room-key")
+        mvc.perform(post("/api/v1/meetings/" + id + "/result").header("X-Room-Key", ROOM_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\" \"}")).andExpect(status().isBadRequest());
     }
 

@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.notification.event.NotificationEvents.*;
 import com.example.timetoeat.domain.notification.service.NotificationTriggerRecorder;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -18,16 +19,29 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *
  * 실행기는 빈으로 등록하지 않는다(Executor 빈이 생기면 Spring Boot 기본 applicationTaskExecutor 가 빠진다).
  * 큐가 차면 알림을 버리고 경고만 남긴다(알림은 부가 기능이라 본 요청을 막지 않는다).
+ *
+ * DB 연결이 잠깐 끊기거나 잠금 대기가 넘치는 일시 오류면 0.5초·2초 뒤 두 번 더 해 본다(#236).
+ * 같은 알림은 dedupKey 로 한 번만 생기므로 다시 해도 겹치지 않는다. 그 밖의 오류는 다시 해도 같아서 경고만 남긴다.
+ * 서버가 재시작되면 다시 하던 것은 사라진다. 매칭 완료·초대처럼 꼭 가야 하는 알림은 RabbitMQ(outbox, 리스너 재시도)로 보낸다.
  */
 @Slf4j
 @Component
 public class NotificationTriggerListener {
 
+    static final long[] RETRY_DELAYS_MS = {500, 2_000};
+
     private final NotificationTriggerRecorder recorder;
     private final ThreadPoolTaskExecutor executor;
+    private final long[] retryDelaysMs;
 
+    @Autowired
     public NotificationTriggerListener(NotificationTriggerRecorder recorder) {
+        this(recorder, RETRY_DELAYS_MS);
+    }
+
+    NotificationTriggerListener(NotificationTriggerRecorder recorder, long[] retryDelaysMs) {
         this.recorder = recorder;
+        this.retryDelaysMs = retryDelaysMs.clone();
         var ex = new ThreadPoolTaskExecutor();
         ex.setThreadNamePrefix("noti-");
         ex.setCorePoolSize(2);
@@ -46,13 +60,29 @@ public class NotificationTriggerListener {
     }
 
     private void later(String what, Runnable task) {
-        executor.execute(() -> {
+        executor.execute(() -> runWithRetry(what, task));
+    }
+
+    private void runWithRetry(String what, Runnable task) {
+        for (int attempt = 0; ; attempt++) {
             try {
                 task.run();
+                return;
             } catch (RuntimeException ex) {
-                log.warn("notification trigger failed what={} msg={}", what, ex.getMessage());
+                if (attempt >= retryDelaysMs.length || !TransientDbFailure.is(ex)) {
+                    log.warn("notification trigger failed what={} attempts={} msg={}", what, attempt + 1, ex.getMessage());
+                    return;
+                }
+                log.info("notification trigger retry what={} in {}ms msg={}", what, retryDelaysMs[attempt], ex.getMessage());
+                try {
+                    Thread.sleep(retryDelaysMs[attempt]);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    log.warn("notification trigger interrupted what={}", what);
+                    return;
+                }
             }
-        });
+        }
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
