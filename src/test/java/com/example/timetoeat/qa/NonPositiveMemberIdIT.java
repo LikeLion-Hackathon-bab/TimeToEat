@@ -53,7 +53,24 @@ class NonPositiveMemberIdIT extends QaIntegrationSupport {
         }
         assertEquals(before, articles());
 
+        // 친구가 아닌 실제 회원은 400 TAG_NOT_FRIEND, 글도 저장되지 않는다
+        var stranger = member("모르는사람");
+        mvc.perform(post("/api/v1/articles").with(as(me.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(article(String.valueOf(stranger.getId()))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("TAG_NOT_FRIEND"));
+        assertEquals(before, articles());
+
+        // 태그 31명 이상은 검증 단계에서 400(친구 상한 30명)
+        String many = java.util.stream.LongStream.rangeClosed(1, 31).mapToObj(String::valueOf)
+                .collect(java.util.stream.Collectors.joining(","));
+        mvc.perform(post("/api/v1/articles").with(as(me.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(article(many)))
+                .andExpect(status().isBadRequest());
+        assertEquals(before, articles());
+
         var friend = member("친구");
+        befriend(me, friend);
         mvc.perform(post("/api/v1/articles").with(as(me.getId())).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(article(friend.getId() + "," + me.getId())))
                 .andExpect(status().isCreated());
