@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Size;
  */
 public record ResolveReportRequest(
         @NotNull(message = "조치를 골라 주세요.") Action action,
-        @Size(max = 500, message = "사유는 500자까지 쓸 수 있어요.") String note,
+        @Size(max = 500, message = "사유는 500자까지 쓸 수 있습니다.") String note,
         Long version
 ) {
     public enum Action { DISMISS, HIDE_CONTENT, SUSPEND_MEMBER }

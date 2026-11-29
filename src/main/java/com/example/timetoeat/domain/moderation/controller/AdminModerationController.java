@@ -38,7 +38,7 @@ public class AdminModerationController {
     public ApiResponse<AdminReportDetail> resolve(@AuthenticationPrincipal(expression = "memberId") Long meId,
                                                   @PathVariable Long reportId,
                                                   @Valid @RequestBody ResolveReportRequest req) {
-        return ApiResponse.success(service.resolve(meId, reportId, req), "처리했어요.");
+        return ApiResponse.success(service.resolve(meId, reportId, req), "처리했습니다.");
     }
 
     @PatchMapping("/members/{memberId}/status")
