@@ -118,13 +118,13 @@ class NotificationServicesTest {
 
     @Test
     void everyTypeHasTheDocumentedCategory() {
-        // §14.3 동네 소식 다섯 분류만 LOCAL_NEWS, 나머지(§14.2 일반 알림 15종)는 ALARM
+        // §14.3 동네 소식 다섯 분류만 LOCAL_NEWS, 나머지(§14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종)는 ALARM
         var news = EnumSet.of(NotificationType.SCHOOL_NEWS, NotificationType.AREA_NEWS, NotificationType.COMMERCIAL_NEWS,
                 NotificationType.DISCOUNT_NEWS, NotificationType.MEAL_NEWS);
         for (var t : NotificationType.values())
             assertEquals(news.contains(t) ? NotificationCategory.LOCAL_NEWS : NotificationCategory.ALARM, t.category(), t.name());
-        // §14.2 일반 알림 15종 + 공고 수정·취소(E2E-11) 2종 + 빈자리·참가 신청(E2E-12) 4종
-        assertEquals(21, NotificationType.values().length - news.size(), "§14.2 일반 알림 15종 + 공고 수정·취소 2종 + 빈자리·신청 4종");
+        // §14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종(E2E-11) + 빈자리·참가 신청 4종(E2E-12)
+        assertEquals(23, NotificationType.values().length - news.size(), "§14.2 일반 알림 15종 + #331 2종 + 공고 수정·취소 2종 + 빈자리·신청 4종");
     }
 
     @Test
