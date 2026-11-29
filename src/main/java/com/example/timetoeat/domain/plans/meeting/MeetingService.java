@@ -26,8 +26,9 @@ class MeetingService {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         return posts.findWaitingRooms(viewer).stream().map(p -> new Room(p.getId(), p.getLocation())).toList();
     }
-    record Person(long userId, String name) {
-        Person(MemberEntity member) { this(member.getId(), member.getUsername()); }
+    /** profileImageUrl: 내 밥약 목록·상세의 참여자 사진. 사진이 없는 회원은 null. 회원은 조회 쿼리에서 fetch join으로 이미 읽혀 있다. */
+    record Person(long userId, String name, String profileImageUrl) {
+        Person(MemberEntity member) { this(member.getId(), member.getUsername(), member.getProfileImageUrl()); }
     }
     record View(long id, List<Person> participants, String location, String time, String restaurant,
                 boolean isCompleted, String restaurantType, String type, String detailPath) {}
