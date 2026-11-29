@@ -239,4 +239,19 @@ class BlockReportIT extends QaIntegrationSupport {
         assertEquals(7, conflict);
         assertEquals(1, jdbc.queryForObject("select count(*) from report where reporter_id=?", Integer.class, r.getId()));
     }
+
+    @Test
+    void blockedPairCannotBecomeFriendsWithACode() throws Exception {
+        var a = member("차단코드A");
+        var b = member("차단코드B");
+        var res = mvc.perform(post("/api/v1/referrals").with(as(b))).andExpect(status().isOk()).andReturn();
+        String code = com.jayway.jsonpath.JsonPath.read(res.getResponse().getContentAsString(), "$.data.code");
+        mvc.perform(put("/api/v1/blocks/" + a.getId()).with(as(b))).andExpect(status().isNoContent());
+
+        // 차단당한 a가 b의 코드를 등록해도 거절. 코드와 a의 등록 기회는 쓰이지 않는다
+        mvc.perform(post("/api/v1/referrals/redeem").param("code", code).with(as(a)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFERRAL_UNLINKED_PAIR"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, a.getId()));
+    }
 }

@@ -29,6 +29,7 @@ public class ReferralCommandService {
     private final MemberJpaRepository memberRepo;
     private final CouponCommandService couponCommandService;
     private final FriendUnlinkService friendUnlinkService;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blockQuery;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -117,6 +118,9 @@ public class ReferralCommandService {
 
         // 친구를 끊은 쌍: 끊긴 쪽이 끊기 전 코드로 혼자 되돌리는 등록은 코드·등록 기회·쿠폰을 쓰기 전에 거절한다
         if (!friendUnlinkService.mayRelinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt()))
+            throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
+        // 차단 중인 쌍도 같은 이유로 거절한다. 차단 사실을 드러내지 않게 같은 오류를 쓴다.
+        if (blockQuery.isBlockedEitherWay(entity.getInviter().getId(), me.getId()))
             throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
 
         entity.markUsed(me, now);
