@@ -96,6 +96,12 @@ class BlockReportIT extends QaIntegrationSupport {
                 .content("{\"content\":\"hi\"}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/articles/by-author/" + b.getId()).with(as(a)))
                 .andExpect(status().isForbidden()); // 차단 관계는 친구가 아니라서 친구 아닌 회원과 같은 403
+        // b 글에 태그됐어도 내 식사 목록(태그된 글)에서 빠진다
+        jdbc.update("insert into article_tag (tagged_member_id, article_id) values (?, ?)", a.getId(), art);
+        mvc.perform(get("/api/v1/members/me/articles").param("type", "tagged").with(as(a)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.content", hasSize(0)));
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isNotFound()); // 태그돼도 차단이면 못 본다
+        jdbc.update("delete from article_tag where article_id=?", art); // 아래 확인은 태그 없이
         long aArt = article(a);
         mvc.perform(get("/api/v1/articles/" + aArt).with(as(b))).andExpect(status().isNotFound());
 

@@ -10,6 +10,9 @@ public enum PreferenceErrorCode implements BaseError {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     TOO_MANY_CUSTOM_ALLERGIES(HttpStatus.BAD_REQUEST, "직접 입력한 알레르기는 10개까지 저장할 수 있어요."),
     CUSTOM_ALLERGY_TOO_LONG(HttpStatus.BAD_REQUEST, "직접 입력한 알레르기는 20자까지 입력할 수 있어요."),
+    TOO_MANY_CUSTOM_FOODS(HttpStatus.BAD_REQUEST, "직접 입력한 음식은 칸마다 10개까지 저장할 수 있어요."),
+    CUSTOM_FOOD_TOO_LONG(HttpStatus.BAD_REQUEST, "직접 입력한 음식은 20자까지 입력할 수 있어요."),
+    PREFERENCE_REVISION_CONFLICT(HttpStatus.CONFLICT, "다른 기기에서 음식 취향이 먼저 바뀌었습니다. 최신 내용을 다시 불러와 저장해 주세요."),
     ;
 
     private final HttpStatus httpStatus;
