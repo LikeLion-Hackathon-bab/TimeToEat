@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.event.TransactionPhase;
 
-import java.util.List;
+import java.util.TreeSet;
 
 @Component
 @RequiredArgsConstructor
@@ -25,11 +25,10 @@ public class MealStatusOnArticleCreatedListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void handle(ArticleCreatedEvent e) {
-        // 1) 글쓴이 ON
-        mealStatusService.markAte(e.getAuthorId(), e.getMealAtKst());
-
-        // 2) 태그된 멤버도 ON
-        List<Long> taggedIds = tagRepository.findTaggedMemberIdsByArticleId(e.getArticleId());
-        taggedIds.forEach(id -> mealStatusService.markAte(id, e.getMealAtKst()));
+        // 글쓴이와 태그된 멤버 모두 ON. 회원 id 오름차순으로 잠근다.
+        // 글쓴이→태그 순이면, 서로를 태그한 두 친구가 동시에 올릴 때 서로의 행을 기다리며 교착이 났다.
+        var memberIds = new TreeSet<Long>(tagRepository.findTaggedMemberIdsByArticleId(e.getArticleId()));
+        memberIds.add(e.getAuthorId());
+        memberIds.forEach(id -> mealStatusService.markAte(id, e.getMealAtKst()));
     }
 }
