@@ -152,6 +152,17 @@ class PostEditCancelIT extends QaIntegrationSupport {
     }
 
     @Test
+    void sameLocationWithSpacesDoesNotReleaseParticipants() throws Exception {
+        var a = member("작성"); var b = member("참여");
+        var p = savePost(a, 3, Status.OPEN, seoulNow().plusHours(2), seoulNow().plusDays(1));
+        jdbc.update("update post set location=' 강남역 ' where id=?", p.getId());
+        join(p, b);
+        edit(a, p.getId(), "{\"location\":\"강남역\",\"message\":\"바꿈\",\"version\":0}").andExpect(status().isOk());
+        assertEquals(1, participationRows(p.getId()));
+        assertEquals(" 강남역 ", col("location", p.getId()));
+    }
+
+    @Test
     void staleVersionIsRejectedAndNothingChanges() throws Exception {
         var a = member("작성");
         var p = recruit(a, 2);

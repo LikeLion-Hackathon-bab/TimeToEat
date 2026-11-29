@@ -67,7 +67,9 @@ public class PostEditService implements EditPostUseCase {
             throw error(HttpStatus.CONFLICT, "다른 곳에서 공고가 먼저 수정되었습니다.");
 
         String message = c.message() == null ? post.getMessage() : c.message().trim();
-        String location = c.location() == null ? post.getLocation() : c.location().trim();
+        // 저장된 값에 앞뒤 공백이 있어도 같은 장소를 다시 보내면 바뀐 것으로 보지 않는다(참여가 풀리지 않게)
+        String location = c.location() == null || c.location().trim().equals(post.getLocation().trim())
+                ? post.getLocation() : c.location().trim();
         LocalDateTime meetingAt = c.meetingAt() == null ? post.getMeetingAt() : c.meetingAt();
         int targetCount = c.targetCount() == null ? post.getTargetCount() : c.targetCount();
         if (c.meetingAt() != null && !meetingAt.isAfter(now))
