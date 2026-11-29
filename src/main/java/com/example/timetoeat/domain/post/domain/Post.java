@@ -21,6 +21,8 @@ public class Post {
     @Getter private final String message;
     /** 마감 사유. OPEN이면 null. */
     @Getter private final CloseReason closeReason;
+    /** 공고 내용 버전. 수정·취소할 때마다 1씩 오른다. 수정 요청의 version 과 다르면 409(다른 곳에서 먼저 고침). */
+    @Getter private final long version;
 
     public static Post withoutId(
             MemberId memberId,
@@ -42,7 +44,8 @@ public class Post {
                 meetingAt,
                 location,
                 message,
-                null
+                null,
+                0L
         );
     }
 
@@ -58,18 +61,7 @@ public class Post {
             String message,
             CloseReason closeReason
     ) {
-        return new Post(
-                id,
-                memberId,
-                targetCount,
-                status,
-                createdAt,
-                expiredAt,
-                meetingAt,
-                location,
-                message,
-                closeReason
-        );
+        return new Post(id, memberId, targetCount, status, createdAt, expiredAt, meetingAt, location, message, closeReason, 0L);
     }
 
     public boolean isOwnedBy(MemberId memberId) {
@@ -94,7 +86,7 @@ public class Post {
         if (this.status != Status.OPEN) {
             throw new IllegalStateException("이미 마감된 공고입니다.");
         }
-        return Post.withId(
+        return new Post(
                 this.postId,
                 this.memberId,
                 this.targetCount,
@@ -104,7 +96,8 @@ public class Post {
                 this.meetingAt,
                 this.location,
                 this.message,
-                reason
+                reason,
+                this.version
         );
     }
 
@@ -112,7 +105,7 @@ public class Post {
         if (this.status != Status.OPEN) {
             return this;
         }
-        return Post.withId(
+        return new Post(
                 this.postId,
                 this.memberId,
                 this.targetCount,
@@ -122,7 +115,24 @@ public class Post {
                 this.meetingAt,
                 this.location,
                 this.message,
-                CloseReason.EXPIRED
+                CloseReason.EXPIRED,
+                this.version
         );
+    }
+
+    /**
+     * 작성자 수정. 모집 마감 시각은 늘리지 않고, 만날 시간이 마감보다 앞당겨지면 만날 시간에 맞춘다.
+     * 상태·권한·값 검사는 서비스(PostEditService)가 한다.
+     */
+    public Post edit(String message, LocalDateTime meetingAt, String location, int targetCount) {
+        LocalDateTime until = meetingAt.isBefore(this.expiredAt) ? meetingAt : this.expiredAt;
+        return new Post(this.postId, this.memberId, targetCount, this.status, this.createdAt, until,
+                meetingAt, location, message, this.closeReason, this.version + 1);
+    }
+
+    /** 작성자 취소. 마감 사유는 지운다(상태 CANCELED 가 이유다). */
+    public Post cancel() {
+        return new Post(this.postId, this.memberId, this.targetCount, Status.CANCELED, this.createdAt, this.expiredAt,
+                this.meetingAt, this.location, this.message, null, this.version + 1);
     }
 }
