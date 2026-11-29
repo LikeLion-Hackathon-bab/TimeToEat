@@ -60,11 +60,11 @@ class InvitationResultIT extends QaIntegrationSupport {
     @Test
     void resultIsStoredOnceInSeoulWallTimeAndConflictsOnOtherValues() throws Exception {
         long id = invitation(InvitationStatus.APPROVED);
-        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "초밥집"), "qa-room-key").andExpect(status().isNoContent());
+        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isNoContent());
         // 같은 순간을 UTC로 보낸 재전송도 같은 값
-        result(id, body("2026-12-01T04:00:00Z", "강남역", "초밥집"), "qa-room-key").andExpect(status().isNoContent());
-        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "국밥집"), "qa-room-key").andExpect(status().isConflict());
-        result(id, body("2026-12-01T14:00:00+09:00", "강남역", "초밥집"), "qa-room-key").andExpect(status().isConflict())
+        result(id, body("2026-12-01T04:00:00Z", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isNoContent());
+        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "국밥집"), ROOM_KEY).andExpect(status().isConflict());
+        result(id, body("2026-12-01T14:00:00+09:00", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("HTTP_409"))
                 .andExpect(jsonPath("$.data.meetingAt").value("2026-12-01T13:00:00+09:00"))
                 .andExpect(jsonPath("$.data.location").value("강남역"))
@@ -78,16 +78,16 @@ class InvitationResultIT extends QaIntegrationSupport {
     void errorContract() throws Exception {
         long pending = invitation(InvitationStatus.PENDING);
         String ok = body("2026-12-01T13:00:00+09:00", "강남역", "초밥집");
-        result(pending, ok, "qa-room-key").andExpect(status().isConflict());
-        result(987_654_321L, ok, "qa-room-key").andExpect(status().isNotFound());
+        result(pending, ok, ROOM_KEY).andExpect(status().isConflict());
+        result(987_654_321L, ok, ROOM_KEY).andExpect(status().isNotFound());
         long id = invitation(InvitationStatus.APPROVED);
         result(id, ok, null).andExpect(status().isBadRequest());
         result(id, ok, "wrong").andExpect(status().isForbidden());
-        result(id, body("2026-12-01T13:00:00", "강남역", "초밥집"), "qa-room-key").andExpect(status().isBadRequest());
-        result(id, body("2026-12-01T13:00:00+09:00", "강남역", " "), "qa-room-key").andExpect(status().isBadRequest());
-        result(id, body("2026-12-01T13:00:00+09:00", "", "초밥집"), "qa-room-key").andExpect(status().isBadRequest());
+        result(id, body("2026-12-01T13:00:00", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isBadRequest());
+        result(id, body("2026-12-01T13:00:00+09:00", "강남역", " "), ROOM_KEY).andExpect(status().isBadRequest());
+        result(id, body("2026-12-01T13:00:00+09:00", "", "초밥집"), ROOM_KEY).andExpect(status().isBadRequest());
         result(id, "{\"invitationId\":" + (id + 1) + ",\"meetingAt\":\"2026-12-01T13:00:00+09:00\",\"location\":\"a\",\"restaurant\":\"b\"}",
-                "qa-room-key").andExpect(status().isBadRequest());
+                ROOM_KEY).andExpect(status().isBadRequest());
         assertEquals(0, jdbc.queryForObject("select count(*) from confirmed_invitation_meeting where invitation_id in (?,?)",
                 Integer.class, id, pending));
     }
@@ -99,7 +99,7 @@ class InvitationResultIT extends QaIntegrationSupport {
         var post = savePost(inviter, 1, Status.CLOSED, LocalDateTime.now(), LocalDateTime.of(2026, 11, 30, 12, 0));
         participations.save(new ParticipationEntity(post, member("공고친구")));
         jdbc.update("insert into confirmed_meeting(post_id, restaurant) values (?, '공고식당')", post.getId());
-        result(id, body("2026-12-01T04:00:00Z", "강남역", "초밥집"), "qa-room-key").andExpect(status().isNoContent());
+        result(id, body("2026-12-01T04:00:00Z", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isNoContent());
 
         mvc.perform(get("/api/v1/meetings").with(as(invitee.getId())))
                 .andExpect(status().isOk())
@@ -134,7 +134,7 @@ class InvitationResultIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/invitations/" + id + "/enter").with(as(invitee.getId()))).andExpect(status().isNoContent());
         verify(socket, times(1)).ensureInvitation(any(), any(), any());
 
-        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "초밥집"), "qa-room-key").andExpect(status().isNoContent());
+        result(id, body("2026-12-01T13:00:00+09:00", "강남역", "초밥집"), ROOM_KEY).andExpect(status().isNoContent());
 
         mvc.perform(get("/api/v1/invitations/accepted").with(as(invitee.getId())))
                 .andExpect(jsonPath("$.data.length()").value(0));
