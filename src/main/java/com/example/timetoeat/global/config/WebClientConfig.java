@@ -45,9 +45,19 @@ public class WebClientConfig {
                 .build();
     }
 
+    /**
+     * Socket 서버 호출용(MatchingPostService). 이전에는 시간 제한이 없어, Socket 이 연결만 받고 답하지 않으면
+     * 비동기 호출(sendAnnouncement 등)이 연결을 무기한 붙잡았다. 동기 호출은 block(4초)로 끊기지만 연결은 남았다.
+     */
     @Bean
     @Primary
-    public WebClient defaultWebClient() {
-        return WebClient.builder().build();
+    public WebClient defaultWebClient(
+            @org.springframework.beans.factory.annotation.Value("${matching.socket-timeout-millis:5000}") int timeoutMillis) {
+        HttpClient httpClient = HttpClient.create()
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.min(timeoutMillis, 3000))
+                .responseTimeout(Duration.ofMillis(timeoutMillis));
+        return WebClient.builder()
+                .clientConnector(new ReactorClientHttpConnector(httpClient))
+                .build();
     }
 }
