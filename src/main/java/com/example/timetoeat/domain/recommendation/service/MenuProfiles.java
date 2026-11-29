@@ -29,12 +29,9 @@ public class MenuProfiles {
 
     private final Map<String, Profile> byCode;
 
+    // 생성자는 하나만 둔다. 둘이면 Spring 이 기본 생성자를 찾다가 빈을 만들지 못한다
     public MenuProfiles(ObjectMapper objectMapper) {
-        this(load(objectMapper));
-    }
-
-    MenuProfiles(Map<String, Profile> byCode) {
-        this.byCode = Map.copyOf(byCode);
+        this.byCode = Map.copyOf(load(objectMapper));
     }
 
     private static Map<String, Profile> load(ObjectMapper objectMapper) {
