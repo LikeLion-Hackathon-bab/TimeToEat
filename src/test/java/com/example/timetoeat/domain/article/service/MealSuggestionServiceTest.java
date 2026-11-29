@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.article.service;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.example.timetoeat.domain.article.entity.Article;
+import com.example.timetoeat.domain.article.entity.MealAnalysisStatus;
 import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.entity.MealSuggestion;
 import com.example.timetoeat.domain.article.entity.MealSuggestionStatus;
@@ -41,7 +42,7 @@ class MealSuggestionServiceTest {
     private final EntityManager em = mock(EntityManager.class);
     private final ArticleAiCommandService mealLogService =
             new ArticleAiCommandService(articles, logs, tags, em, Clock.fixed(NOW.toInstant(), KST));
-    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService);
+    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService, new MenuCatalog());
 
     private final List<FoodCandidate> cands = List.of(
             new FoodCandidate("04017001", "된장찌개", 0.45),
@@ -80,7 +81,7 @@ class MealSuggestionServiceTest {
     void 글쓴이가_아니면_403() {
         pending();
         assertEquals(ArticleErrorCode.NO_PERMISSION, errorOf(() -> service.get(ARTICLE, OTHER)));
-        assertEquals(ArticleErrorCode.NO_PERMISSION, errorOf(() -> service.choose(ARTICLE, OTHER, "01014004")));
+        assertEquals(ArticleErrorCode.NO_PERMISSION, errorOf(() -> service.choose(ARTICLE, OTHER, "01014004", null)));
         verify(logs, never()).save(any());
     }
 
@@ -91,10 +92,9 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 후보가_없으면_빈_값() {
+    void 인식_기록이_없으면_빈_값() {
         noSuggestion();
         assertTrue(service.get(ARTICLE, AUTHOR).isEmpty());
-        assertEquals(ArticleErrorCode.MEAL_SUGGESTION_NOT_FOUND, errorOf(() -> service.choose(ARTICLE, AUTHOR, null)));
     }
 
     @Test
@@ -120,10 +120,10 @@ class MealSuggestionServiceTest {
                 .confidence(0.45).tsUtc(kept).build();
         when(logs.findByArticle_IdAndMember_Id(ARTICLE, AUTHOR)).thenReturn(Optional.of(mine));
 
-        var res = service.choose(ARTICLE, AUTHOR, "01014004");
+        var res = service.choose(ARTICLE, AUTHOR, "01014004", null);
 
         assertEquals("01014004", mine.getCode());
-        assertEquals("김밥", mine.getLabel());
+        assertEquals("일반비빔밥", mine.getLabel()); // 이름은 서버 메뉴 목록에서
         assertEquals(1.0, mine.getConfidence());
         assertEquals(kept, mine.getTsUtc());
 
@@ -138,7 +138,7 @@ class MealSuggestionServiceTest {
         assertEquals(MealSuggestionStatus.CONFIRMED, s.getStatus());
         assertEquals("01014004", s.getChosenCode());
         assertEquals(MealSuggestionStatus.CONFIRMED, res.status());
-        assertEquals("김밥", res.current().label());
+        assertEquals("일반비빔밥", res.current().label());
         assertEquals(3, res.candidates().size());
     }
 
@@ -147,7 +147,7 @@ class MealSuggestionServiceTest {
         MealSuggestion s = pending();
         s.confirm("01014004"); // 고른 뒤 마음이 바뀜
 
-        var res = service.choose(ARTICLE, AUTHOR, null);
+        var res = service.choose(ARTICLE, AUTHOR, null, null);
 
         verify(logs).deleteByArticle_Id(ARTICLE);
         assertEquals(MealSuggestionStatus.DISMISSED, s.getStatus());
@@ -157,10 +157,11 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 후보에_없는_코드는_400() {
+    void 후보에도_메뉴_목록에도_없는_코드는_400() {
         MealSuggestion s = pending();
-        assertEquals(ArticleErrorCode.INVALID_MEAL_CANDIDATE, errorOf(() -> service.choose(ARTICLE, AUTHOR, "99999999")));
-        assertEquals(ArticleErrorCode.INVALID_MEAL_CANDIDATE, errorOf(() -> service.choose(ARTICLE, AUTHOR, "00000000")));
+        for (String bad : List.of("99999999", "00000000", "00000001", "spoon", "15011018", "")) {
+            assertEquals(ArticleErrorCode.INVALID_MEAL_CANDIDATE, errorOf(() -> service.choose(ARTICLE, AUTHOR, bad, null)), bad);
+        }
         assertEquals(MealSuggestionStatus.PENDING, s.getStatus());
         verify(logs, never()).save(any());
         verify(logs, never()).deleteByArticle_Id(anyLong());
@@ -199,10 +200,14 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 후보도_decided도_없으면_저장하지_않음() {
+    void 후보도_decided도_없으면_식사_기록_없이_인식만_끝난_행() {
         noSuggestion();
         assertFalse(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, List.of())));
-        verify(suggestions, never()).saveAndFlush(any());
+        ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(c.capture());
+        assertEquals(MealAnalysisStatus.SUCCEEDED, c.getValue().getAnalysisStatus());
+        assertEquals(MealSuggestionStatus.PENDING, c.getValue().getStatus());
+        assertTrue(c.getValue().getCandidates().isEmpty());
         verify(logs, never()).save(any());
     }
 
@@ -219,6 +224,7 @@ class MealSuggestionServiceTest {
         dismissed.dismiss();
         assertFalse(service.saveInference(ARTICLE, inferred("02011027", List.of())));
         assertEquals(MealSuggestionStatus.DISMISSED, dismissed.getStatus());
+        assertEquals(MealAnalysisStatus.SUCCEEDED, dismissed.getAnalysisStatus());
         verify(suggestions, never()).saveAndFlush(any());
         verify(logs, never()).save(any());
     }
@@ -226,7 +232,7 @@ class MealSuggestionServiceTest {
     @Test
     void 고르기는_먼저_행을_잠근다() {
         pending();
-        service.choose(ARTICLE, AUTHOR, "01014004");
+        service.choose(ARTICLE, AUTHOR, "01014004", null);
         var order = inOrder(suggestions, articles, logs);
         order.verify(suggestions).lockByArticleId(ARTICLE);
         order.verify(articles).findById(ARTICLE);
@@ -234,18 +240,138 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 신뢰도가_아주_낮은_후보는_버리고_남는_게_없으면_행을_만들지_않음() {
+    void 신뢰도가_아주_낮은_후보는_버린다() {
         noSuggestion();
         var junk = List.of(new FoodCandidate("04017001", "된장찌개", 0.01),
                 new FoodCandidate("01014004", "김밥", 0.0), new FoodCandidate("01011001", "쌀밥", 0.019));
         assertFalse(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, junk)));
-        verify(suggestions, never()).saveAndFlush(any());
+        ArgumentCaptor<MealSuggestion> j = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(j.capture());
+        assertTrue(j.getValue().getCandidates().isEmpty());
+        reset(suggestions);
+        noSuggestion();
 
         var mixed = List.of(new FoodCandidate("04017001", "된장찌개", 0.3), new FoodCandidate("01014004", "김밥", 0.01));
         assertTrue(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, mixed)));
         ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
         verify(suggestions).saveAndFlush(c.capture());
         assertEquals(List.of("04017001"), c.getValue().getCandidates().stream().map(FoodCandidate::code).toList());
+    }
+
+    @Test
+    void 후보에_없어도_메뉴_목록에_있으면_직접_고른다() {
+        MealSuggestion s = pending();
+        var res = service.choose(ARTICLE, AUTHOR, "02011027", null); // 자장면: 후보 3개에 없음
+
+        ArgumentCaptor<MealLog> c = ArgumentCaptor.forClass(MealLog.class);
+        verify(logs, times(2)).save(c.capture()); // 글쓴이 + 태그된 사용자
+        assertTrue(c.getAllValues().stream().allMatch(l -> "02011027".equals(l.getCode()) && "자장면".equals(l.getLabel())
+                && l.getConfidence() == 1.0));
+        assertEquals(MealSuggestionStatus.CONFIRMED, s.getStatus());
+        assertEquals("02011027", s.getChosenCode());
+        assertEquals("자장면", res.current().label());
+        assertEquals(1, res.revision());
+        assertEquals(cands, res.candidates()); // 후보는 그대로 둔다
+    }
+
+    @Test
+    void 인식_기록이_없는_글도_직접_고르면_행을_만든다() {
+        noSuggestion();
+        when(suggestions.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
+
+        var res = service.choose(ARTICLE, AUTHOR, "04017001", null);
+
+        ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(c.capture());
+        assertEquals(MealAnalysisStatus.SKIPPED, c.getValue().getAnalysisStatus());
+        assertEquals(MealSuggestionStatus.CONFIRMED, res.status());
+        assertEquals(MealAnalysisStatus.SKIPPED, res.analysis());
+        assertEquals("된장찌개", res.current().label());
+        assertEquals(1, res.revision());
+        assertTrue(res.candidates().isEmpty());
+    }
+
+    @Test
+    void 고를_때마다_revision이_오르고_예전_revision이면_409() {
+        MealSuggestion s = pending();
+        assertEquals(1, service.choose(ARTICLE, AUTHOR, "01014004", 0).revision());
+        assertEquals(2, service.choose(ARTICLE, AUTHOR, null, 1).revision());
+
+        clearInvocations(logs);
+        // 다른 기기는 아직 revision 1 을 들고 있다
+        assertEquals(ArticleErrorCode.MEAL_SUGGESTION_CONFLICT, errorOf(() -> service.choose(ARTICLE, AUTHOR, "02011027", 1)));
+        assertEquals(MealSuggestionStatus.DISMISSED, s.getStatus());
+        assertEquals(2, s.getRevision());
+        verify(logs, never()).save(any());
+        verify(logs, never()).deleteByArticle_Id(anyLong());
+
+        // revision 을 주지 않으면 검사하지 않는다(예전 화면)
+        assertEquals(3, service.choose(ARTICLE, AUTHOR, "02011027", null).revision());
+    }
+
+    @Test
+    void 행이_없는_글에_revision_0이_아니면_409() {
+        noSuggestion();
+        assertEquals(ArticleErrorCode.MEAL_SUGGESTION_CONFLICT, errorOf(() -> service.choose(ARTICLE, AUTHOR, "04017001", 2)));
+        verify(suggestions, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 직접_고친_뒤_늦게_온_인식_결과는_기록을_바꾸지_않는다() {
+        MealSuggestion s = MealSuggestion.analyzing(article, MealAnalysisStatus.PROCESSING);
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.of(s));
+        service.choose(ARTICLE, AUTHOR, "02011027", null);
+        clearInvocations(logs);
+
+        assertFalse(service.saveInference(ARTICLE, inferred("04017001", cands)));
+        assertEquals("02011027", s.getChosenCode());
+        assertTrue(s.getCandidates().isEmpty());
+        assertEquals(MealAnalysisStatus.SUCCEEDED, s.getAnalysisStatus());
+        verify(logs, never()).save(any());
+    }
+
+    @Test
+    void 작업_상태는_행이_없으면_만들고_끝난_뒤에는_되돌리지_않는다() {
+        noSuggestion();
+        service.markAnalysis(ARTICLE, MealAnalysisStatus.PENDING);
+        ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(c.capture());
+        MealSuggestion s = c.getValue();
+        assertEquals(MealAnalysisStatus.PENDING, s.getAnalysisStatus());
+        assertEquals(MealSuggestionStatus.PENDING, s.getStatus());
+
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.of(s));
+        service.markAnalysis(ARTICLE, MealAnalysisStatus.PROCESSING);
+        assertEquals(MealAnalysisStatus.PROCESSING, s.getAnalysisStatus());
+        service.markAnalysis(ARTICLE, MealAnalysisStatus.FAILED);
+        assertEquals(MealAnalysisStatus.FAILED, s.getAnalysisStatus());
+        // 재시도 큐에서 성공
+        service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, cands));
+        assertEquals(MealAnalysisStatus.SUCCEEDED, s.getAnalysisStatus());
+        assertEquals(cands, s.getCandidates());
+        // 같은 작업이 두 번 와서 늦게 PROCESSING·FAILED 를 남기려 해도 그대로
+        service.markAnalysis(ARTICLE, MealAnalysisStatus.PROCESSING);
+        service.markAnalysis(ARTICLE, MealAnalysisStatus.FAILED);
+        assertEquals(MealAnalysisStatus.SUCCEEDED, s.getAnalysisStatus());
+    }
+
+    @Test
+    void 글이_지워졌으면_작업_상태를_남기지_않는다() {
+        noSuggestion();
+        when(articles.findById(ARTICLE)).thenReturn(Optional.empty());
+        assertDoesNotThrow(() -> service.markAnalysis(ARTICLE, MealAnalysisStatus.PROCESSING));
+        verify(suggestions, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void 메뉴_목록은_401개이고_식별불가와_시험용_코드가_없다() {
+        var catalog = new MenuCatalog();
+        assertEquals(401, catalog.size());
+        assertEquals("된장찌개", catalog.labelOf("04017001").orElseThrow());
+        for (String bad : List.of("00000000", "00000001", "00000002", "spoon", "15011018", "15011019")) {
+            assertTrue(catalog.labelOf(bad).isEmpty(), bad);
+        }
+        assertTrue(catalog.labelOf(null).isEmpty());
     }
 
     @Test
