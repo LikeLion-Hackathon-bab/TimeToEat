@@ -128,7 +128,8 @@ public class MealStatusService {
      * 늦게 수락한 옛 글 때문에 더 최근 식사 시각이나 수동 공복 설정이 덮이지 않게 한다.
      */
     public void markAteIfLater(Long memberId, LocalDateTime when) {
-        var status = repo.findByMemberIdForUpdate(memberId).orElseGet(() -> getOrCreate(memberId));
+        // 없는 행에 잠금 읽기를 먼저 하면 갭 잠금 뒤 insert 로 교착이 난다(#221). 있는지 보고 만든 뒤 잠근다.
+        var status = getOrCreate(memberId);
         LocalDateTime last = status.getLastMealAt();
         LocalDateTime fasting = status.getManualFastingSince();
         if (last != null && !when.isAfter(last)) return;
