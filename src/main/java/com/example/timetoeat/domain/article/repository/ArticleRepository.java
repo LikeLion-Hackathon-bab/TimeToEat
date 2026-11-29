@@ -25,6 +25,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             select a from Article a
             where a.author.id in :authorIds
               and a.createdAt between :from and :to
+              and a.hiddenAt is null
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
               and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
@@ -33,6 +34,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             select count(a) from Article a
             where a.author.id in :authorIds
               and a.createdAt between :from and :to
+              and a.hiddenAt is null
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
               and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
@@ -42,11 +44,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
+    Page<Article> findByAuthor_IdAndHiddenAtIsNull(Long authorId, Pageable pageable);
 
     // 친구가 보는 밥그릇: 나만 보기 글은 뺀다(#347)
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdAndVisibility(Long authorId, com.example.timetoeat.domain.article.entity.ArticleVisibility visibility,
+    Page<Article> findByAuthor_IdAndVisibilityAndHiddenAtIsNull(Long authorId, com.example.timetoeat.domain.article.entity.ArticleVisibility visibility,
                                                Pageable pageable);
 
     /** 공개 범위만 바꾼다. 좋아요·댓글 수와 @Version 을 건드리지 않는다. 글쓴이 글이 아니면 0. */
@@ -54,15 +56,17 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("update Article a set a.visibility = :visibility where a.id = :id and a.author.id = :authorId")
     int updateVisibility(@Param("id") Long id, @Param("authorId") Long authorId,
                          @Param("visibility") com.example.timetoeat.domain.article.entity.ArticleVisibility visibility);
+
     // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+    Page<Article> findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
     // 내가 태그를 수락한 남의 글(#357, 수락 전·거절은 빠짐). from/to 가 null 이면 기간 제한 없음. 나만 보기 글(#347)과 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
+              and a.hiddenAt is null
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
@@ -74,6 +78,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             countQuery = """
             select count(a) from Article a
             where a.author.id <> :memberId
+              and a.hiddenAt is null
               and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
@@ -118,6 +123,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
                                     @Param("to") LocalDateTime toExclusive);
 
     // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
+    /** 관리자 숨김·복구. 이 칸만 바꿔 좋아요·댓글 수를 덮어쓰지 않는다. */
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.hiddenAt = :at where a.id = :id")
+    int updateHiddenAt(@Param("id") Long id, @Param("at") java.time.LocalDateTime at);
+
     @Modifying(flushAutomatically = true)
     @Query("update Article a set a.likeCount = a.likeCount + 1 where a.id = :id")
     int increaseLikeCount(@Param("id") Long id);

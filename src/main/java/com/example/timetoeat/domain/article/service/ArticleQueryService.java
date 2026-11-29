@@ -71,10 +71,10 @@ public class ArticleQueryService {
         var sorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
-        // 내 밥그릇은 모든 글, 친구 밥그릇은 친구 공개 글만(#347)
+        // 내 밥그릇은 모든 글, 친구 밥그릇은 친구 공개 글만(#347). 관리자가 숨긴 글은 둘 다 뺀다
         Page<Article> page = loginId.equals(targetMemberId)
-                ? articleRepository.findByAuthor_Id(targetMemberId, sorted)
-                : articleRepository.findByAuthor_IdAndVisibility(targetMemberId, ArticleVisibility.FRIENDS, sorted);
+                ? articleRepository.findByAuthor_IdAndHiddenAtIsNull(targetMemberId, sorted)
+                : articleRepository.findByAuthor_IdAndVisibilityAndHiddenAtIsNull(targetMemberId, ArticleVisibility.FRIENDS, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
@@ -94,9 +94,9 @@ public class ArticleQueryService {
         if (tagged) {
             page = articleRepository.findTaggedArticles(loginId, from, to, sorted);
         } else if (from == null) {
-            page = articleRepository.findByAuthor_Id(loginId, sorted);
+            page = articleRepository.findByAuthor_IdAndHiddenAtIsNull(loginId, sorted); // 숨긴 글은 내 목록에서도 뺀다
         } else {
-            page = articleRepository.findByAuthor_IdAndMealDateBetween(loginId, from, to, sorted);
+            page = articleRepository.findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(loginId, from, to, sorted);
         }
 
         return mapToSummaryPage(loginId, page);
@@ -137,6 +137,9 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (a.isHidden()) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
+        }
         articleAccess.requireView(loginId, a); // 친구·태그 여부와 차단 관계를 함께 본다
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
@@ -152,6 +155,9 @@ public class ArticleQueryService {
         Long loginId = requireLogin(meId);
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
+        }
         articleAccess.requireView(loginId, article); // 친구·태그 여부와 차단 관계를 함께 본다
         Set<Long> blocked = blockQuery.blockedEitherWay(loginId);
 
@@ -165,10 +171,10 @@ public class ArticleQueryService {
         }
         List<ArticleComment> roots = new ArrayList<>();
         Map<Long, List<ArticleComment>> repliesByRoot = new HashMap<>();
-        // 차단 관계인 회원이 쓴 댓글과, 그 댓글 아래(어느 깊이든)에 달린 답글은 뺀다
+        // 관리자가 숨긴 댓글, 차단 관계인 회원이 쓴 댓글과, 그 댓글 아래(어느 깊이든)에 달린 답글은 뺀다
         Set<Long> hiddenIds = new HashSet<>();
         for (ArticleComment c : all) {
-            if (blocked.contains(c.getAuthor().getId())) hiddenIds.add(c.getId());
+            if (c.isHidden() || blocked.contains(c.getAuthor().getId())) hiddenIds.add(c.getId());
         }
         for (ArticleComment c : all) {
             Long rootId = c.getId();
