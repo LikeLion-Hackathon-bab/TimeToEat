@@ -46,6 +46,21 @@ public class ArticleCommandService {
 
     // 게시글 작성
     public Long createArticle(CreateArticleRequest req, Long authorId) {
+        return createArticle(req, authorId, null);
+    }
+
+    /**
+     * idempotencyKey 가 있으면 같은 글쓴이의 같은 키로는 글을 한 번만 만든다(#301).
+     * 이미 만든 글이 있으면 그 id 를 돌려주고 태그·알림·음식 인식은 다시 하지 않는다.
+     * 두 요청이 동시에 오면 늦은 쪽 INSERT 가 유일 키에 걸린다. 그 경우는 컨트롤러가 먼저 저장된 글을 찾아 돌려준다.
+     */
+    public Long createArticle(CreateArticleRequest req, Long authorId, String idempotencyKey) {
+        if (idempotencyKey != null) {
+            var existing = articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
         // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
         if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
@@ -71,7 +86,7 @@ public class ArticleCommandService {
         // mealTime은 프론트가 보낸 HH:mm:ss를 그대로 사용(없으면 now 기준으로 폴백)
         var resolvedTime = (req.getMealTime() != null) ? req.getMealTime() : nowKst.toLocalTime();
 
-        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime);
+        Article article = req.toEntity(authorRef, resolvedDate, resolvedTime, idempotencyKey);
         articleRepository.save(article);
 
         // 태그 저장 (자기 자신 제거 + 중복 제거, 위에서 검증)
@@ -92,6 +107,12 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    /** 같은 키로 먼저 저장된 글의 id. 동시에 온 같은 요청이 유일 키에 걸린 뒤 컨트롤러가 부른다. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
+        return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
     }
 
     // 게시글 삭제 (작성자만)

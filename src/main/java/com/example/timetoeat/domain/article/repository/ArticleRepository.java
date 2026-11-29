@@ -26,6 +26,10 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
 
+    // 같은 작성 요청(Idempotency-Key)으로 이미 만든 글의 id
+    @Query("select a.id from Article a where a.author.id = :authorId and a.idempotencyKey = :key")
+    Optional<Long> findIdByAuthorIdAndIdempotencyKey(@Param("authorId") Long authorId, @Param("key") String key);
+
     // 삭제 권한 확인 (글 작성자인지)
     boolean existsByIdAndAuthor_Id(Long articleId, Long authorId);
 

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.Nulls;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -49,6 +50,13 @@ public class CreateArticleRequest {
     @NotNull
     private UploadMethod method;
 
+    // 작성 한 번마다 앱이 만드는 값(선택). Idempotency-Key 헤더와 같은 뜻이고, 헤더가 있으면 헤더를 쓴다.
+    // 헤더는 CORS 허용 목록에 있어야 브라우저가 보낼 수 있어서, 서버 배포 순서와 상관없이 보낼 수 있는 본문 값도 받는다.
+    public static final String IDEMPOTENCY_KEY_PATTERN = "^[A-Za-z0-9_-]{8,64}$";
+
+    @Pattern(regexp = IDEMPOTENCY_KEY_PATTERN, message = "idempotencyKey 형식이 올바르지 않습니다.")
+    private String idempotencyKey;
+
     @Builder
     private CreateArticleRequest(String imageUrl, LocalDate mealDate, LocalTime mealTime,
                                  RestaurantRequest restaurant, List<Long> taggedMemberIds, UploadMethod method) {
@@ -61,7 +69,7 @@ public class CreateArticleRequest {
         this.method = method;
     }
 
-    public Article toEntity(MemberEntity author, LocalDate resolvedDate, LocalTime resolvedTime) {
+    public Article toEntity(MemberEntity author, LocalDate resolvedDate, LocalTime resolvedTime, String idempotencyKey) {
         return Article.builder()
                 .author(author)
                 .imageUrl(imageUrl)
@@ -69,6 +77,7 @@ public class CreateArticleRequest {
                 .mealTime(resolvedTime)  // 프론트 전달 시간
                 .restaurant(restaurant != null ? restaurant.toSnapshot() : null)
                 .method(method)
+                .idempotencyKey(idempotencyKey)
                 .build();
     }
 
