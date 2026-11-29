@@ -61,6 +61,12 @@ public class ReferralRewardService {
         if (ref == null || ref.getUsedBy() == null) return null;
         LocalDateTime now = LocalDateTime.now(clock);
 
+        // 가입한 사람이 탈퇴·정지됐으면 보상하지 않는다(기다리던 것은 EXPIRED 로 끝낸다)
+        if (!ref.getUsedBy().isActive()) {
+            if (ref.getRewardStatus() == ReferralRewardStatus.PENDING
+                    || ref.getRewardStatus() == ReferralRewardStatus.QUALIFIED) ref.markExpired();
+            return ref.getRewardStatus();
+        }
         if (ref.getRewardStatus() == ReferralRewardStatus.PENDING) {
             LocalDateTime deadline = deadlineOf(ref);
             boolean posted = articles.existsByAuthor_IdAndCreatedAtBetween(
@@ -83,11 +89,12 @@ public class ReferralRewardService {
         Long inviteeId = ref.getUsedBy().getId();
         Long inviterId = ref.getInviter().getId();
         // 한 초대한 사람의 추천 여러 건이 동시에 보상될 때 상한 확인을 한 줄로 세운다
-        members.findByIdForUpdate(inviterId);
+        boolean inviterActive = members.findByIdForUpdate(inviterId).map(m -> m.isActive()).orElse(false);
 
         Long inviteeCoupon = coupons.issueRewardCoupon(inviteeId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITEE").getCouponId();
         Long inviterCoupon = null;
-        if (referrals.countByInviter_IdAndInviterCouponIdIsNotNull(inviterId) < inviterRewardLimit) {
+        // 초대한 사람이 탈퇴·정지됐으면 가입한 사람만 받는다
+        if (inviterActive && referrals.countByInviter_IdAndInviterCouponIdIsNotNull(inviterId) < inviterRewardLimit) {
             inviterCoupon = coupons.issueRewardCoupon(inviterId, "INVITE", "REFERRAL:" + ref.getId() + ":INVITER").getCouponId();
         } else {
             log.info("referral inviter reward limit reached inviterId={} referralId={}", inviterId, ref.getId());

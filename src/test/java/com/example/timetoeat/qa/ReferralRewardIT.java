@@ -179,4 +179,20 @@ class ReferralRewardIT extends QaIntegrationSupport {
         assertEquals("EXPIRED", status(m[1]));
         assertEquals(0, inviteCoupons(m[0]) + inviteCoupons(m[1]));
     }
+
+    @Test
+    void withdrawnInviteeIsNotRewardedAndWithdrawnInviterGetsNothing() {
+        var m = joined("6");
+        jdbc.update("update member set status='WITHDRAWN' where id=?", m[1].getId());
+        post(m[1]);
+        assertEquals("EXPIRED", status(m[1]));
+        assertEquals(0, inviteCoupons(m[0]) + inviteCoupons(m[1]));
+
+        var n = joined("7");
+        jdbc.update("update member set status='WITHDRAWN' where id=?", n[0].getId());
+        post(n[1]);
+        assertEquals("REWARDED", status(n[1]));
+        assertEquals(1, inviteCoupons(n[1]), "가입한 사람은 받음");
+        assertEquals(0, inviteCoupons(n[0]), "탈퇴한 초대한 사람은 없음");
+    }
 }
