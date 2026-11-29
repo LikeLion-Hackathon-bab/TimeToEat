@@ -47,8 +47,15 @@ public class ArticleCommandService {
     // 게시글 작성
     public Long createArticle(CreateArticleRequest req, Long authorId) {
         // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
-        if (!imageUrlPolicy.isAllowed(req.getImageUrl())) {
+        java.net.URI imageUri = imageUrlPolicy.parseAllowed(req.getImageUrl());
+        if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
+        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        Long uploaderId = uploaderIdOf(imageUri);
+        if (uploaderId != null && !uploaderId.equals(authorId)) {
+            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
@@ -92,6 +99,17 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("^/articles/(\\d{1,18})/");
+
+    /** 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. */
+    static Long uploaderIdOf(java.net.URI imageUri) {
+        // 경로를 정규화해 /articles/2/../1/a.jpg 같은 주소도 실제로 가리키는 경로로 본다
+        String path = imageUri.normalize().getPath();
+        if (path == null) return null;
+        var m = UPLOAD_PATH.matcher(path);
+        return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
     // 게시글 삭제 (작성자만)
