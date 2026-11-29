@@ -268,9 +268,17 @@ public class ArticleCommandService {
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
                 article.getId(), article.getAuthor().getId(), saved.getId(), memberId,
-                replied == null ? null : replied.getId(), replied == null ? null : replied.getAuthor().getId(),
+                replied == null ? null : replied.getId(), replyNoticeTarget(replied, article),
                 req.getContent()));
         return saved.getId();
+    }
+
+    // 답글 알림을 받을 사람. 그 사람이 이 글을 볼 수 없으면(나만 보기로 바뀐 글, 끊은 친구) 보내지 않는다.
+    // 알림에 답글 내용이 들어가므로 볼 수 없는 글의 내용이 알림으로 새지 않게 한다.
+    private Long replyNoticeTarget(ArticleComment replied, Article article) {
+        if (replied == null || replied.getAuthor() == null) return null;
+        Long target = replied.getAuthor().getId();
+        return articleAccess.canView(target, article) ? target : null;
     }
 
     // 댓글 삭제 (글 소유자: 모든 댓글 / 댓글 작성자: 본인 댓글만)
