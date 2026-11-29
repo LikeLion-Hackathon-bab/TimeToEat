@@ -61,7 +61,8 @@ class BlockReportIT extends QaIntegrationSupport {
         var b = member("최서연");
         var c = member("박지윤");
         befriend(a, b);
-        befriend(a, c);
+        befriend(c, a); // 받은 쪽은 한 번만 쓸 수 있어 방향을 나눈다
+        befriend(b, c); // 댓글은 글쓴이의 친구만 단다
         invitations.sendInvitation(new MemberId(b.getId()), new SendInvitationCommand(new MemberId(a.getId()), "밥"));
         long art = article(b);
         long cArt = article(c);
@@ -94,7 +95,7 @@ class BlockReportIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"hi\"}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/articles/by-author/" + b.getId()).with(as(a)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(0)));
+                .andExpect(status().isForbidden()); // 차단 관계는 친구가 아니라서 친구 아닌 회원과 같은 403
         long aArt = article(a);
         mvc.perform(get("/api/v1/articles/" + aArt).with(as(b))).andExpect(status().isNotFound());
 

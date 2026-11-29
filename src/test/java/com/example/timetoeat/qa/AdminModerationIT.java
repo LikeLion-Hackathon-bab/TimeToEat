@@ -201,6 +201,7 @@ class AdminModerationIT extends QaIntegrationSupport {
         var adm = admin("관리자3");
         var a = member("윤서준");
         var b = member("한지민");
+        befriend(a, b); // 댓글은 글쓴이의 친구만 단다
         long art = article(a);
         mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(b)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"욕설\"}")).andExpect(status().is2xxSuccessful());

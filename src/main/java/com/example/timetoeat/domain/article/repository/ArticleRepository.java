@@ -75,10 +75,6 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("select a from Article a where a.id = :id")
     Optional<Article> findByIdForUpdate(@Param("id") Long id);
 
-    /** 숨기지 않은 글의 작성자 id. 숨긴 글은 없는 글처럼 비어 있다. */
-    @Query("select a.author.id from Article a where a.id = :id and a.hiddenAt is null")
-    Optional<Long> findAuthorIdById(@Param("id") Long id);
-
     @Query("select a.likeCount from Article a where a.id = :id")
     Optional<Integer> findLikeCount(@Param("id") Long id);
 }

@@ -3,6 +3,7 @@ package com.example.timetoeat.global.auth.service;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.entity.SocialAccount;
 import com.example.timetoeat.global.auth.model.Role;
+import com.example.timetoeat.global.auth.model.provider.KakaoUser;
 import com.example.timetoeat.global.auth.model.provider.Oauth2Provider;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.member.repository.SocialAccountRepository;
@@ -30,6 +31,18 @@ public class MemberService {
         memberJpaRepository.save(memberEntity);
         SocialAccount socialAccount = SocialAccount.from(oauth2Provider, memberEntity);
         return socialAccountRepository.save(socialAccount);
+    }
+
+    /**
+     * 이미 가입한 회원이 다시 로그인할 때 카카오 사진을 반영한다.
+     * 사진이 비어 있거나(예전 온보딩이 지운 경우 포함) 예전 카카오 사진이면 새 주소로 바꾼다.
+     */
+    @Transactional
+    public void refreshProviderImage(SocialAccount socialAccount, Oauth2Provider oauth2Provider) {
+        String fresh = oauth2Provider.getProfileUrl();
+        if (fresh == null) return;
+        memberJpaRepository.findById(socialAccount.getMemberEntity().getId())
+                .ifPresent(m -> m.refreshProviderImage(fresh, KakaoUser.isKakaoImage(m.getProfileImageUrl())));
     }
 
     private Role GenerateRole() {
