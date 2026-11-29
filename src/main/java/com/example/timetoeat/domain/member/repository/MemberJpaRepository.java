@@ -26,4 +26,8 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     /** 두 회원 행을 작은 id부터 잠근다. 차단·초대·코드 등록이 같은 순서로 잠가 교착 없이 한 줄로 선다. */
     @Query(value = "select id from member where id in (:low, :high) order by id for update", nativeQuery = true)
     List<Long> lockPairInIdOrder(@Param("low") Long low, @Param("high") Long high);
+
+    /** 회원 상태만 읽는다(토큰 필터가 요청마다 부름). 회원이 없으면 비어 있다. */
+    @Query("select m.status from MemberEntity m where m.id = :id")
+    Optional<com.example.timetoeat.domain.member.entity.MemberStatus> findStatusById(@Param("id") Long id);
 }
