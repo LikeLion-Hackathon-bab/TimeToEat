@@ -13,6 +13,7 @@ import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -43,6 +44,9 @@ public class MealSuggestionService {
      *
      * @return 무엇이든 저장했으면 true
      */
+    // 읽기 확정(READ COMMITTED): 후보 행이 없을 때 아래 글 조회가 잠금 전 평범한 조회라, 반복 읽기면 그 시점 스냅숏으로
+    // 태그 상태를 봐서 그사이 수락된 사람 기록을 빠뜨린다(#350). 호출부(FoodInferenceRunner)는 바깥 트랜잭션이 없다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveInference(Long articleId, InferenceResultDto result) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
         if (existing.isPresent() && existing.get().isSettledByAuthor()) {

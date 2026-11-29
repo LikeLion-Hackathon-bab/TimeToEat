@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ArticleTagAcceptIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired ArticleAiCommandService ai;
+    @Autowired com.example.timetoeat.domain.article.service.MealSuggestionService suggestions;
     @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     org.springframework.transaction.support.TransactionTemplate tx;
 
@@ -182,6 +183,44 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
         }
         assertEquals("ACCEPTED", tagStatus(tag));
         assertEquals(1, mealLogs(article, b.getId()), "수락됐는데 기록이 없다");
+    }
+
+    /**
+     * 첫 AI 저장(후보 행 없음)이 글을 평범하게 읽은 뒤 글 행 잠금을 기다리는 사이 수락이 끝나도,
+     * AI 저장이 수락된 사람 기록을 만든다. 반복 읽기라면 잠금 전 조회로 스냅숏이 고정돼 대기로 보였다(재리뷰 지적).
+     */
+    @Test
+    void firstInferenceWaitingOnAcceptStillLogsAcceptedMember() throws Exception {
+        MemberEntity a = member("글쓴이"), b = member("태그된친구");
+        befriend(a, b);
+        long article = create(a.getId(), b.getId());
+        long tag = tagId(article, b.getId());
+        var result = com.example.timetoeat.domain.article.dto.ai.InferenceResultDto.of("11015001", "잡채", 0.9,
+                OffsetDateTime.now().minusMinutes(1),
+                List.of(new com.example.timetoeat.domain.article.dto.ai.FoodCandidate("11015001", "잡채", 0.9)));
+        CountDownLatch acceptHolding = new CountDownLatch(1), release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // 수락 쪽: 글 행을 잠근 채 버틴다
+            Future<?> acceptTx = pool.submit(() -> tx.executeWithoutResult(s -> {
+                jdbc.queryForObject("select id from article where id=? for update", Long.class, article);
+                acceptHolding.countDown();
+                try { release.await(30, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new RuntimeException(e); }
+                jdbc.update("update article_tag set status='ACCEPTED', responded_at=now(6) where id=?", tag);
+            }));
+            assertTrue(acceptHolding.await(30, TimeUnit.SECONDS));
+            Future<Boolean> infer = pool.submit(() -> suggestions.saveInference(article, result));
+            Thread.sleep(700); // AI 저장이 후보 행을 넣고 글 행 잠금을 기다리게 둔다
+            assertFalse(infer.isDone(), "AI 저장이 글 행 잠금을 기다려야 한다");
+            release.countDown();
+            acceptTx.get(30, TimeUnit.SECONDS);
+            assertTrue(infer.get(30, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals(1, mealLogs(article, a.getId()));
+        assertEquals(1, mealLogs(article, b.getId()), "수락됐는데 AI 저장이 기록을 안 만들었다");
     }
 
     /** TC-D028·E2E-07-E01: 거절하면 끝. 늦은 수락은 409, AI 저장도 B 기록을 만들지 않는다. */
