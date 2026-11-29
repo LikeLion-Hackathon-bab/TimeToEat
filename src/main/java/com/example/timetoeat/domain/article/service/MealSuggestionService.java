@@ -30,28 +30,6 @@ public class MealSuggestionService {
     private final ArticleAiCommandService mealLogService;
 
     /**
-     * 추론 뒤에 부른다. 후보가 있으면 PENDING 으로 저장하거나 덮어쓴다.
-     * 글쓴이가 이미 고르거나 거절했으면 아무것도 바꾸지 않고 true 를 돌려준다. 이때 호출부는 식사 기록도 덮어쓰지 않는다.
-     */
-    public boolean recordCandidates(Long articleId, List<FoodCandidate> candidates) {
-        Optional<MealSuggestion> existing = suggestionRepository.findByArticle_Id(articleId);
-        if (existing.isPresent() && existing.get().isSettledByAuthor()) {
-            return true;
-        }
-        if (candidates == null || candidates.isEmpty()) {
-            return false;
-        }
-        if (existing.isPresent()) {
-            existing.get().refreshCandidates(candidates);
-        } else {
-            Article article = articleRepository.findById(articleId)
-                    .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-            suggestionRepository.save(MealSuggestion.pending(article, candidates));
-        }
-        return false;
-    }
-
-    /**
      * 추론 결과를 한 트랜잭션에 저장한다: 후보(PENDING) + decided 가 있으면 식사 기록.
      * 먼저 이 글의 후보 행을 잠가, 글쓴이의 고르기(choose)와 섞이지 않게 한다.
      * 글쓴이가 이미 고르거나 거절했으면 후보도 식사 기록도 바꾸지 않는다.
