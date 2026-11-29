@@ -101,13 +101,24 @@ public class MealStatusService {
     public void markAteAll(java.util.SortedSet<Long> memberIds, LocalDateTime when) {
         // 잠금 대기는 짧게(LISTENER_LOCK_WAIT_SECONDS). 리스너는 요청 스레드에서 돌아 기본 50초를 다 기다리면 응답이 늦는다.
         shortLockWait.run(LISTENER_LOCK_WAIT_SECONDS, () -> {
-            for (Long id : memberIds) {
-                var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
-                status.ate(when);
-            }
+            for (Long id : memberIds) ateLocked(id, when);
             em.flush(); // 대기 제한을 되돌리기 전에 UPDATE까지 보낸다
             return null;
         });
+    }
+
+    /** 한 회원만 짧은 트랜잭션으로 처리한다. 잠금 대기 초과 때 리스너가 회원마다 다시 할 때 쓴다(한 행만 잠가 교착이 없다). */
+    public void markAteOne(Long memberId, LocalDateTime when) {
+        shortLockWait.run(LISTENER_LOCK_WAIT_SECONDS, () -> {
+            ateLocked(memberId, when);
+            em.flush();
+            return null;
+        });
+    }
+
+    private void ateLocked(Long id, LocalDateTime when) {
+        var status = repo.findByMemberIdForUpdate(id).orElseGet(() -> getOrCreate(id));
+        status.ate(when);
     }
 
     static final int LISTENER_LOCK_WAIT_SECONDS = 5;

@@ -5,6 +5,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.sql.SQLException;
 import java.util.function.Supplier;
@@ -22,15 +23,28 @@ public class ShortLockWait {
     private volatile Boolean mysql;
 
     public <T> T run(int seconds, Supplier<T> work) {
+        // 트랜잭션 밖이면 set 과 되돌리기가 풀의 서로 다른 연결로 갈 수 있다. 트랜잭션 안에서만 쓴다.
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("ShortLockWait.run 은 트랜잭션 안에서만 부른다");
+        }
         if (!isMySql()) return work.get();
         Integer previous = jdbc.queryForObject("select @@session.innodb_lock_wait_timeout", Integer.class);
         jdbc.execute("set session innodb_lock_wait_timeout = " + seconds);
+        T result;
         try {
-            return work.get();
-        } finally {
-            // 연결은 풀로 돌아가 다른 요청이 쓰므로 반드시 되돌린다.
-            jdbc.execute("set session innodb_lock_wait_timeout = " + previous);
+            result = work.get();
+        } catch (RuntimeException | Error e) {
+            // 되돌리기가 실패해도(연결이 끊긴 경우 등) 원래 예외를 가리지 않는다. 끊긴 연결은 풀이 버린다.
+            try { restore(previous); } catch (RuntimeException restoreFailure) { e.addSuppressed(restoreFailure); }
+            throw e;
         }
+        // 연결은 풀로 돌아가 다른 요청이 쓰므로 반드시 되돌린다.
+        restore(previous);
+        return result;
+    }
+
+    private void restore(Integer previous) {
+        jdbc.execute("set session innodb_lock_wait_timeout = " + previous);
     }
 
     private boolean isMySql() {
