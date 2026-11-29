@@ -6,7 +6,8 @@ import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
@@ -24,6 +25,9 @@ import java.util.Map;
  * 취소된 약속, 아직 시각이 안 된 약속, 기간이 지난 약속은 409.
  *
  * 잠금은 쓰지 않는다. 사람마다 다른 줄이고 같은 사람의 재전송은 유일 키로 한 줄이 된다.
+ * 같은 사람의 첫 기록이 동시에 여러 번 오면 MySQL이 insert … on duplicate key 끼리 교착을 낼 수 있어,
+ * 교착·잠금 시간 초과는 새 트랜잭션으로 두 번까지 다시 한다(TransactionTemplate).
+ * 응답의 attendedCount 는 이 트랜잭션이 본 값이라 거의 같은 순간 다른 사람의 확인이 빠질 수 있다. 화면은 저장 뒤 상세를 다시 읽는다.
  * 취소·빠지기는 약속 시각 전에만 되고 참석 확인은 시각 뒤에만 되어 서로 겹치지 않는다.
  */
 @Service
@@ -39,13 +43,28 @@ public class MeetingAttendanceService {
     private final ConfirmedInvitationRepository invitationResults;
     private final MeetingAttendanceRepository attendance;
     private final Clock clock;
+    private final TransactionTemplate tx;
+    private static final int ATTEMPTS = 3;
+
+    private Result retrying(java.util.function.Supplier<Result> work) {
+        for (int i = 1; ; i++) {
+            try {
+                return tx.execute(status -> work.get());
+            } catch (PessimisticLockingFailureException e) {
+                if (i >= ATTEMPTS) throw e;
+            }
+        }
+    }
 
     /** myAttendance: ATTENDED | ABSENT. completion: AttendancePolicy.Completion. */
     public record Result(String myAttendance, String completion, int attendedCount) {}
 
-    @Transactional
     public Result confirmAnnouncement(Long viewer, long postId, boolean attended) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return retrying(() -> announcement(viewer, postId, attended));
+    }
+
+    private Result announcement(long viewer, long postId, boolean attended) {
         var meeting = meetings.findById(postId).orElseThrow(MeetingAttendanceService::notFound);
         var post = posts.findById(postId).orElseThrow(MeetingAttendanceService::notFound);
         var members = new LinkedHashSet<Long>();
@@ -55,9 +74,12 @@ public class MeetingAttendanceService {
         return confirm(ANNOUNCEMENT, postId, viewer, attended, meeting.isCancelled(), post.getMeetingAt(), members);
     }
 
-    @Transactional
     public Result confirmInvitation(Long viewer, long invitationId, boolean attended) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return retrying(() -> invitation(viewer, invitationId, attended));
+    }
+
+    private Result invitation(long viewer, long invitationId, boolean attended) {
         var inv = invitations.findById(invitationId)
                 .filter(i -> i.getInviter().getId().equals(viewer) || i.getInvitee().getId().equals(viewer))
                 .orElseThrow(MeetingAttendanceService::notFound);
