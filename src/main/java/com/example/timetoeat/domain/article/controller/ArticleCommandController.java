@@ -65,6 +65,25 @@ public class ArticleCommandController {
         articleCommandService.changeVisibility(articleId, meId, changeVisibilityRequest.getVisibility());
     }
 
+    // 내 홈 피드에서 숨기기 / 되돌리기
+    @PostMapping("/{articleId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.hideFromMyFeed(articleId, meId);
+    }
+
+    @DeleteMapping("/{articleId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unhide(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.unhideFromMyFeed(articleId, meId);
+    }
+
     // 게시글 삭제 (작성자만)
     @DeleteMapping("/{articleId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
