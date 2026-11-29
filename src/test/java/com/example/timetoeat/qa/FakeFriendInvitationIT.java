@@ -7,7 +7,6 @@ import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.global.error.exception.CustomException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -39,9 +38,15 @@ class FakeFriendInvitationIT extends QaIntegrationSupport {
         var bad = assertThrows(CustomException.class, () ->
                 invitations.sendInvitation(new MemberId(me.getId()), new SendInvitationCommand(new MemberId(-3L), "밥")));
         assertEquals(400, bad.getBaseError().getHttpStatus().value());
-        var e = assertThrows(ResponseStatusException.class, () ->
+        // 없는 회원도 친구가 아니므로 400 INVITATION_NOT_FRIEND(회원 존재 여부를 드러내지 않음)
+        var e = assertThrows(CustomException.class, () ->
                 invitations.sendInvitation(new MemberId(me.getId()), new SendInvitationCommand(new MemberId(Long.MAX_VALUE), "밥")));
-        assertEquals(404, e.getStatusCode().value());
+        assertEquals("INVITATION_NOT_FRIEND", e.getBaseError().getCode());
+        // 실제 회원이어도 친구가 아니면 400, 저장되지 않는다
+        var stranger = member("모르는사람");
+        var e2 = assertThrows(CustomException.class, () ->
+                invitations.sendInvitation(new MemberId(me.getId()), new SendInvitationCommand(new MemberId(stranger.getId()), "밥")));
+        assertEquals(400, e2.getBaseError().getHttpStatus().value());
         assertEquals(before, jdbc.queryForObject("select count(*) from invitation", Integer.class));
         assertThrows(IllegalArgumentException.class, () -> // CustomExceptionHandler에서 400
                 invitations.sendInvitation(new MemberId(me.getId()), new SendInvitationCommand(new MemberId(me.getId()), "밥")));
