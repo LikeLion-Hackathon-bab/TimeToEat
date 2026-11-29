@@ -72,7 +72,8 @@ public class PostQueryService implements GetPostUseCase {
                 data.expiredAt(),
                 effectiveStatus(data).name(),
                 effectiveReason(data) == null ? null : effectiveReason(data).name(),
-                viewerId != null && participantInfoList.stream().anyMatch(p -> viewerId.equals(p.authorId()))
+                viewerId != null && participantInfoList.stream().anyMatch(p -> viewerId.equals(p.authorId())),
+                data.version()
         );
     }
 

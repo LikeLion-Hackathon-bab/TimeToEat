@@ -41,7 +41,8 @@ public class MemberService {
     public void refreshProviderImage(SocialAccount socialAccount, Oauth2Provider oauth2Provider) {
         String fresh = oauth2Provider.getProfileUrl();
         if (fresh == null) return;
-        memberJpaRepository.findById(socialAccount.getMemberEntity().getId())
+        // 내 정보 저장(MemberProfileCommandService)과 같은 행 잠금. 둘이 겹쳐도 한쪽 쓰기가 다른 쪽을 덮지 않는다.
+        memberJpaRepository.findByIdForUpdate(socialAccount.getMemberEntity().getId())
                 .ifPresent(m -> m.refreshProviderImage(fresh, KakaoUser.isKakaoImage(m.getProfileImageUrl())));
     }
 
