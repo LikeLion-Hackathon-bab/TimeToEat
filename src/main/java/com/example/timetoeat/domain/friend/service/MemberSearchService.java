@@ -1,0 +1,112 @@
+package com.example.timetoeat.domain.friend.service;
+
+import com.example.timetoeat.domain.block.service.BlockQueryService;
+import com.example.timetoeat.domain.friend.dto.response.FriendRelation;
+import com.example.timetoeat.domain.friend.dto.response.MemberCardResponse;
+import com.example.timetoeat.domain.friend.entity.FriendRequest;
+import com.example.timetoeat.domain.friend.exception.FriendErrorCode;
+import com.example.timetoeat.domain.friend.repository.FriendRequestRepository;
+import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.global.error.exception.CustomException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 회원 검색과 친구 추천(#352). 나와 차단 관계(어느 쪽이든)인 회원은 보이지 않는다.
+ * 결과마다 관계(친구·요청 보냄·요청 받음·없음)와 함께 아는 친구 수를 붙여, 동명이인을 화면에서 구분하게 한다.
+ */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class MemberSearchService {
+
+    static final int MIN_QUERY = 2;
+    static final int MAX_QUERY = 20;
+    static final int SEARCH_LIMIT = 20;
+    static final int SUGGESTION_LIMIT = 10;
+
+    private final MemberJpaRepository members;
+    private final FriendDirectory directory;
+    private final FriendRequestRepository requests;
+    private final BlockQueryService blockQuery;
+    private final FriendRequestService requestService;
+
+    public List<MemberCardResponse> search(Long me, String rawQuery) {
+        String q = rawQuery == null ? "" : rawQuery.strip();
+        int len = q.codePointCount(0, q.length());
+        if (len < MIN_QUERY || len > MAX_QUERY) throw new CustomException(FriendErrorCode.SEARCH_QUERY_INVALID);
+        String escaped = escapeLike(q);
+        Set<Long> blocked = blockQuery.blockedEitherWay(me);
+        // 차단 관계를 뺀 뒤에도 20명이 차도록 넉넉히 읽는다
+        List<MemberEntity> found = members.searchByUsername(me, q, escaped + "%", "%" + escaped + "%",
+                PageRequest.of(0, SEARCH_LIMIT + Math.min(blocked.size(), 50)));
+        List<MemberEntity> visible = found.stream().filter(m -> !blocked.contains(m.getId())).limit(SEARCH_LIMIT).toList();
+        return cards(me, visible);
+    }
+
+    /** 함께 아는 친구가 1명 이상인 비친구. 많은 순, 같으면 최근 가입(큰 id) 순, 최대 10명. */
+    public List<MemberCardResponse> suggestions(Long me) {
+        List<Long> myFriends = directory.friendIdsOf(me);
+        if (myFriends.isEmpty()) return List.of();
+        Set<Long> mine = new HashSet<>(myFriends);
+        Set<Long> blocked = blockQuery.blockedEitherWay(me);
+        Map<Long, Integer> mutualCount = new HashMap<>();
+        for (Long f : myFriends) {
+            for (Long c : directory.friendIdsOf(f)) {
+                if (c.equals(me) || mine.contains(c) || blocked.contains(c)) continue;
+                mutualCount.merge(c, 1, Integer::sum);
+            }
+        }
+        List<Long> top = mutualCount.entrySet().stream()
+                .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey(Comparator.reverseOrder())))
+                .limit(SUGGESTION_LIMIT).map(Map.Entry::getKey).toList();
+        if (top.isEmpty()) return List.of();
+        Map<Long, MemberEntity> byId = members.findAllById(top).stream().collect(Collectors.toMap(MemberEntity::getId, Function.identity()));
+        Map<Long, FriendRequest> pending = pendingByOther(me);
+        List<MemberCardResponse> out = new ArrayList<>();
+        for (Long id : top) {
+            MemberEntity m = byId.get(id);
+            if (m == null) continue;
+            out.add(card(me, m, false, pending.get(id), mutualCount.get(id)));
+        }
+        return out;
+    }
+
+    private List<MemberCardResponse> cards(Long me, List<MemberEntity> list) {
+        if (list.isEmpty()) return List.of();
+        Set<Long> mine = new HashSet<>(directory.friendIdsOf(me));
+        Map<Long, FriendRequest> pending = pendingByOther(me);
+        List<MemberCardResponse> out = new ArrayList<>(list.size());
+        for (MemberEntity m : list) {
+            // 30명에서 잘린 친구도 친구로 보이게 정확한 확인을 한 번 더 한다
+            boolean friend = mine.contains(m.getId()) || directory.areFriends(me, m.getId());
+            out.add(card(me, m, friend, pending.get(m.getId()), requestService.mutual(mine, m.getId())));
+        }
+        return out;
+    }
+
+    private MemberCardResponse card(Long me, MemberEntity m, boolean friend, FriendRequest pending, int mutual) {
+        FriendRelation rel = friend ? FriendRelation.FRIEND
+                : pending == null ? FriendRelation.NONE
+                : pending.getRequesterId().equals(me) ? FriendRelation.SENT : FriendRelation.RECEIVED;
+        Long requestId = (rel == FriendRelation.SENT || rel == FriendRelation.RECEIVED) ? pending.getId() : null;
+        return new MemberCardResponse(m.getId(), m.getUsername(), m.getProfileImageUrl(), rel, requestId, mutual);
+    }
+
+    private Map<Long, FriendRequest> pendingByOther(Long me) {
+        Map<Long, FriendRequest> map = new HashMap<>();
+        for (FriendRequest r : requests.findPendingInvolving(me)) map.put(r.otherThan(me), r);
+        return map;
+    }
+
+    static String escapeLike(String s) {
+        return s.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+}
