@@ -42,8 +42,16 @@ public class JwtProvider {
                 .build();
     }
 
+    /** access 토큰의 세션 번호 클레임 이름. 이 클레임이 없는 옛 토큰은 0 으로 본다. */
+    public static final String SESSION_VERSION_CLAIM = "sv";
+
     public TokenDto issueToken(MemberEntity memberEntity, Date now) {
-        String accessToken = generateAccessToken(memberEntity, now);
+        return issueToken(memberEntity, now, memberEntity.getSessionVersion());
+    }
+
+    /** 세션 번호를 따로 받아 발급한다. 로그인은 잠금 읽기로 얻은 번호를 넘긴다. */
+    public TokenDto issueToken(MemberEntity memberEntity, Date now, int sessionVersion) {
+        String accessToken = generateAccessToken(memberEntity, now, sessionVersion);
         String refreshToken = generateRefreshToken(memberEntity, now);
 
         return TokenDto.builder()
@@ -58,6 +66,10 @@ public class JwtProvider {
     }
 
     public String generateAccessToken(MemberEntity memberEntity, Date now) {
+        return generateAccessToken(memberEntity, now, memberEntity.getSessionVersion());
+    }
+
+    String generateAccessToken(MemberEntity memberEntity, Date now, int sessionVersion) {
         String roleKey = memberEntity.getRole().getKey();
         return Jwts.builder()
                 .subject(String.valueOf(memberEntity.getId()))
@@ -66,6 +78,8 @@ public class JwtProvider {
                 .claim("username", memberEntity.getUsername())
                 .claim("email", memberEntity.getEmail())
                 .claim("role", roleKey)
+                // 세션 번호. 모든 기기 로그아웃 뒤에는 회원의 번호가 올라가 이 토큰이 막힌다.
+                .claim(SESSION_VERSION_CLAIM, sessionVersion)
                 .signWith(secretKey)
                 .compact();
     }
