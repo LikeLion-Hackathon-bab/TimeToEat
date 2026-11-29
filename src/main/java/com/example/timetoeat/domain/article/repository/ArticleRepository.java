@@ -56,7 +56,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     /** 댓글 수를 실제 행 수로 맞춘다. 글 행을 잠근 뒤에 부른다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id) where a.id = :id", nativeQuery = true)
+    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id and c.deleted_at is null) where a.id = :id", nativeQuery = true)
     int syncCommentCount(@Param("id") Long id);
 
     // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로

@@ -84,7 +84,7 @@ class NestedReplyIT extends QaIntegrationSupport {
     }
 
     @Test
-    void deletingRootWithDeepRepliesKeepsCountEqualToRows() {
+    void deletingRootWithDeepRepliesKeepsCountEqualToLiveRows() {
         var owner = member("글쓴이");
         var friend = member("친구");
         Article a = article(owner);
@@ -96,9 +96,10 @@ class NestedReplyIT extends QaIntegrationSupport {
 
         cmd.deleteComment(root, friend.getId());
 
-        int rows = count("select count(*) from article_comment where article_id=?", a.getId());
-        assertEquals(1, rows, "원댓글과 그 아래 글이 모두 지워짐");
-        assertEquals(rows, count("select comment_count from article where id=?", a.getId()));
+        // 답글이 있는 원댓글은 자리만 남고(#346) 아래 글은 그대로다. 개수는 살아 있는 댓글만 센다.
+        int live = count("select count(*) from article_comment where article_id=? and deleted_at is null", a.getId());
+        assertEquals(3, live, "답글 둘과 다른 댓글이 남음");
+        assertEquals(live, count("select comment_count from article where id=?", a.getId()));
     }
 
     @Test
