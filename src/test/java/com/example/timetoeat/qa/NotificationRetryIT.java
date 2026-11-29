@@ -86,6 +86,30 @@ class NotificationRetryIT extends QaIntegrationSupport {
         assertEquals(0, waitMatched(postId, 1, 500));
     }
 
+    @Test
+    void inProcessNotificationIsRetriedAfterTransientFailure() throws Exception {
+        // 공고 참여 알림은 브로커를 거치지 않고 앱 안 알림 스레드에서 만든다. 첫 저장만 DB 일시 오류로 실패한다
+        AtomicInteger failures = new AtomicInteger();
+        doAnswer(inv -> {
+            if (failures.getAndIncrement() == 0) throw new TransientDataAccessResourceException("db connection lost");
+            return inv.callRealMethod();
+        }).when(notifications).notify(any(), eq(NotificationType.ANNOUNCEMENT_JOINED), any(), any(), any(), any());
+
+        var owner = member("모집자");
+        var p = openPost(owner, 3);
+        participation.apply(new MemberId(member("첫친구").getId()), new PostId(p.getId()));
+
+        long deadline = System.currentTimeMillis() + 10_000;
+        int n = 0;
+        while (n == 0 && System.currentTimeMillis() < deadline) {
+            n = jdbc.queryForObject("select count(*) from notification where type='ANNOUNCEMENT_JOINED' and receiver_id=?",
+                    Integer.class, owner.getId());
+            Thread.sleep(200);
+        }
+        System.out.println("QA #236 in-process joined notification after transient failure = " + n + ", attempts = " + failures.get());
+        assertEquals(1, n, "일시 오류 뒤 다시 시도해서 모집자가 참여 알림을 받아야 한다");
+    }
+
     /** 2자리 공고를 마감시켜 매칭 완료 이벤트를 발행한다. */
     private long closePost() {
         var owner = member("모집자");
