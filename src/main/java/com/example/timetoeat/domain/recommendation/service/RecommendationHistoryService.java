@@ -1,0 +1,247 @@
+package com.example.timetoeat.domain.recommendation.service;
+
+import com.example.timetoeat.domain.preference.service.PreferenceRevision;
+import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
+import com.example.timetoeat.domain.recommendation.dto.RecommendationDetailResponse;
+import com.example.timetoeat.domain.recommendation.dto.RecommendationHistoryItem;
+import com.example.timetoeat.domain.recommendation.dto.RecommendationResponse;
+import com.example.timetoeat.domain.recommendation.entity.FeedbackType;
+import com.example.timetoeat.domain.recommendation.entity.MenuRecommendation;
+import com.example.timetoeat.domain.recommendation.entity.MenuRecommendationFeedback;
+import com.example.timetoeat.domain.recommendation.entity.RecentMode;
+import com.example.timetoeat.domain.recommendation.exception.RecommendationErrorCode;
+import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationFeedbackRepository;
+import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationRepository;
+import com.example.timetoeat.global.error.exception.CustomException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * 추천 기록(#356). 추천 한 번 = menu_recommendation 한 행.
+ * 같은 회원·같은 요청 해시는 10분 동안 앞 결과를 다시 주고, 동시 요청은 회원+해시로 한 번만 추천 서버를 부른다.
+ * 추천 서버 호출은 트랜잭션 밖에서 한다(DB 연결을 쥔 채 기다리지 않게).
+ */
+@Slf4j
+@Service
+public class RecommendationHistoryService {
+
+    static final Duration CACHE_TTL = Duration.ofMinutes(10);
+    static final Duration NOT_INTERESTED_TTL = Duration.ofDays(7);
+    private static final int MAX_PAGE_SIZE = 50;
+    private static final TypeReference<List<RecommendedItem>> ITEMS = new TypeReference<>() {
+    };
+    private static final TypeReference<List<String>> CODES = new TypeReference<>() {
+    };
+
+    private final MenuRecommendationService menus;
+    private final MenuRecommendationRepository recommendations;
+    private final MenuRecommendationFeedbackRepository feedbacks;
+    private final PreferenceRevision preferenceRevision;
+    private final ObjectMapper json;
+    private final Clock clock;
+    private final TransactionTemplate tx;
+    private final SingleFlight<String, RecommendationResponse> flight = new SingleFlight<>(Duration.ofSeconds(30));
+
+    public RecommendationHistoryService(MenuRecommendationService menus, MenuRecommendationRepository recommendations,
+                                        MenuRecommendationFeedbackRepository feedbacks, PreferenceRevision preferenceRevision,
+                                        ObjectMapper json, Clock clock, PlatformTransactionManager txManager) {
+        this.menus = menus;
+        this.recommendations = recommendations;
+        this.feedbacks = feedbacks;
+        this.preferenceRevision = preferenceRevision;
+        this.json = json;
+        this.clock = clock;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    public RecommendationResponse recommend(Long meId, int topK, RecentMode recentMode, boolean refresh) {
+        int k = MenuRecommendationService.clampTopK(topK);
+        RecentMode mode = recentMode == null ? RecentMode.EXCLUDE : recentMode;
+        List<String> recent = sorted(menus.recentCodes(meId));
+        List<String> notInterested = sorted(feedbacks.findCodesSince(meId, FeedbackType.NOT_INTERESTED, now().minus(NOT_INTERESTED_TTL)));
+        String hash = RecommendationRequestHash.of(k, mode, recent, notInterested, preferenceRevision.of(meId));
+
+        if (!refresh) {
+            Optional<RecommendationResponse> hit = cached(meId, hash);
+            if (hit.isPresent()) return hit.get();
+        }
+        try {
+            // refresh 는 캐시를 돌려줄 수 있는 일반 요청과 합치지 않는다
+            var outcome = flight.run(meId + ":" + hash + (refresh ? ":r" : ""), () -> {
+                // 앞 호출이 방금 저장하고 끝났을 수 있다
+                if (!refresh) {
+                    Optional<RecommendationResponse> hit = cached(meId, hash);
+                    if (hit.isPresent()) return hit.get();
+                }
+                return callAndRecord(meId, k, mode, hash, recent, notInterested);
+            });
+            return outcome.shared() ? outcome.value().asCached() : outcome.value();
+        } catch (SingleFlight.WaitTimeoutException e) {
+            throw MenuRecommendationService.unavailable();
+        }
+    }
+
+    private Optional<RecommendationResponse> cached(Long meId, String hash) {
+        return recommendations.findFirstByMemberIdAndRequestHashAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, hash, now().minus(CACHE_TTL))
+                .map(r -> toResponse(r, true));
+    }
+
+    private RecommendationResponse callAndRecord(Long meId, int k, RecentMode mode, String hash,
+                                                 List<String> recent, List<String> notInterested) {
+        // EXCLUDE: 최근 3일 + 관심 없음을 뺀다. PENALIZE: 관심 없음만 빼고 최근 것은 뒤로 보낸다.
+        List<String> exclude = mode == RecentMode.EXCLUDE
+                ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
+                : notInterested;
+        MenuRecommendationResponse answer = menus.fetch(meId, k, exclude); // 실패하면 503, 행 없음
+        List<MenuRecommendationResponse.Item> raw = answer == null || answer.items() == null ? List.of() : answer.items();
+        List<String> excluded = answer == null || answer.excludedCodes() == null ? exclude : answer.excludedCodes();
+        List<RecommendedItem> items = RecommendedItem.rank(raw, recent, mode);
+        // 빈 추천도 노출 기록으로 남긴다
+        MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, hash, mode, write(items), write(excluded)));
+        return toResponse(saved, false);
+    }
+
+    public RecommendationDetailResponse detail(Long meId, Long id) {
+        return toDetail(owned(meId, id));
+    }
+
+    /** 다시 고르면 바뀐다. 식사 기록(meal_log)은 만들지 않는다. */
+    public RecommendationDetailResponse select(Long meId, Long id, String code) {
+        tx.executeWithoutResult(s -> {
+            MenuRecommendation r = lockedOwned(meId, id);
+            RecommendedItem item = itemOf(r, code);
+            r.select(item.code(), item.label(), now());
+        });
+        return detail(meId, id);
+    }
+
+    /** 같은 피드백을 다시 보내도 한 행. GOOD·BAD 는 하나만 남는다. 추천 행을 잠가 같은 추천의 피드백을 차례로 처리한다. */
+    public RecommendationDetailResponse addFeedback(Long meId, Long id, FeedbackType type, String code) {
+        tx.executeWithoutResult(s -> {
+            MenuRecommendation r = lockedOwned(meId, id);
+            if (type == FeedbackType.NOT_INTERESTED) {
+                RecommendedItem item = itemOf(r, code);
+                if (feedbacks.findByRecommendationIdAndTypeAndCode(id, type, item.code()).isEmpty()) {
+                    feedbacks.save(new MenuRecommendationFeedback(id, meId, type, item.code(), item.label()));
+                }
+            } else if (feedbacks.findByRecommendationIdAndTypeAndCode(id, type, "").isEmpty()) {
+                feedbacks.deleteByRecommendationAndTypes(id, List.of(FeedbackType.GOOD, FeedbackType.BAD));
+                feedbacks.save(new MenuRecommendationFeedback(id, meId, type, "", null));
+            }
+        });
+        return detail(meId, id);
+    }
+
+    /** 되돌리기. 없는 것을 지워도 성공. */
+    public RecommendationDetailResponse removeFeedback(Long meId, Long id, FeedbackType type, String code) {
+        tx.executeWithoutResult(s -> {
+            lockedOwned(meId, id);
+            if (type == FeedbackType.NOT_INTERESTED) {
+                if (code == null || code.isBlank()) throw new CustomException(RecommendationErrorCode.INVALID_RECOMMENDATION_ITEM);
+                feedbacks.deleteOne(id, type, code.trim());
+            } else {
+                feedbacks.deleteOne(id, type, "");
+            }
+        });
+        return detail(meId, id);
+    }
+
+    public Page<RecommendationHistoryItem> history(Long meId, int page, int size) {
+        var rows = recommendations.findByMemberIdOrderByCreatedAtDescIdDesc(meId,
+                PageRequest.of(Math.max(page, 0), Math.max(1, Math.min(size, MAX_PAGE_SIZE))));
+        Map<Long, FeedbackType> ratings = rows.isEmpty() ? Map.of()
+                : feedbacks.findByRecommendationIdInAndTypeIn(rows.map(MenuRecommendation::getId).toList(),
+                        List.of(FeedbackType.GOOD, FeedbackType.BAD)).stream()
+                .collect(Collectors.toMap(MenuRecommendationFeedback::getRecommendationId, MenuRecommendationFeedback::getType,
+                        (a, b) -> b));
+        return rows.map(r -> {
+            List<RecommendedItem> items = readItems(r);
+            return new RecommendationHistoryItem(r.getId(), r.getCreatedAt(), r.getRecentMode(),
+                    items.isEmpty() ? null : items.get(0).label(), items.size(),
+                    r.getSelectedCode() == null ? null : new RecommendationHistoryItem.SelectedMenu(r.getSelectedCode(), r.getSelectedLabel()),
+                    ratings.get(r.getId()));
+        });
+    }
+
+    private MenuRecommendation owned(Long meId, Long id) {
+        return recommendations.findByIdAndMemberId(id, meId)
+                .orElseThrow(() -> new CustomException(RecommendationErrorCode.RECOMMENDATION_NOT_FOUND));
+    }
+
+    private MenuRecommendation lockedOwned(Long meId, Long id) {
+        return recommendations.findForUpdateByIdAndMemberId(id, meId)
+                .orElseThrow(() -> new CustomException(RecommendationErrorCode.RECOMMENDATION_NOT_FOUND));
+    }
+
+    private RecommendedItem itemOf(MenuRecommendation r, String code) {
+        String c = code == null ? "" : code.trim();
+        return readItems(r).stream().filter(i -> c.equals(i.code())).findFirst()
+                .orElseThrow(() -> new CustomException(RecommendationErrorCode.INVALID_RECOMMENDATION_ITEM));
+    }
+
+    private RecommendationResponse toResponse(MenuRecommendation r, boolean cached) {
+        return new RecommendationResponse(r.getId(), r.getRecentMode(), cached, r.getCreatedAt(),
+                readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r));
+    }
+
+    private RecommendationDetailResponse toDetail(MenuRecommendation r) {
+        List<MenuRecommendationFeedback> fb = feedbacks.findByRecommendationIdOrderByIdAsc(r.getId());
+        List<String> notInterested = fb.stream().filter(f -> f.getType() == FeedbackType.NOT_INTERESTED)
+                .map(MenuRecommendationFeedback::getCode).toList();
+        FeedbackType rating = fb.stream().map(MenuRecommendationFeedback::getType).filter(FeedbackType::isRating)
+                .reduce((a, b) -> b).orElse(null);
+        var selected = r.getSelectedCode() == null ? null
+                : new RecommendationDetailResponse.Selected(r.getSelectedCode(), r.getSelectedLabel(), r.getSelectedAt());
+        return new RecommendationDetailResponse(r.getId(), r.getRecentMode(), false, r.getCreatedAt(),
+                readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r),
+                selected, new RecommendationDetailResponse.Feedback(notInterested, rating));
+    }
+
+    private List<RecommendedItem> readItems(MenuRecommendation r) {
+        return read(r.getItemsJson(), ITEMS);
+    }
+
+    private List<String> readCodes(MenuRecommendation r) {
+        return read(r.getExcludedCodesJson(), CODES);
+    }
+
+    private <T> List<T> read(String value, TypeReference<List<T>> type) {
+        try {
+            return value == null || value.isBlank() ? List.of() : json.readValue(value, type);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("menu_recommendation json", e);
+        }
+    }
+
+    private String write(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("menu_recommendation json", e);
+        }
+    }
+
+    /** created_at 은 JPA auditing(시스템 시간대 LocalDateTime.now())이 채우므로 같은 시간대로 맞춘다. */
+    private LocalDateTime now() {
+        return LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault());
+    }
+
+    private static List<String> sorted(Collection<String> codes) {
+        return codes == null ? List.of() : codes.stream().filter(Objects::nonNull).distinct().sorted().toList();
+    }
+}

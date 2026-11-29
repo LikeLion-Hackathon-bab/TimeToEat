@@ -3,7 +3,9 @@ package com.example.timetoeat.domain.recommendation.repository;
 import com.example.timetoeat.domain.recommendation.entity.MenuRecommendation;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,6 +20,10 @@ public interface MenuRecommendationRepository extends JpaRepository<MenuRecommen
             Long memberId, String requestHash, LocalDateTime since);
 
     Optional<MenuRecommendation> findByIdAndMemberId(Long id, Long memberId);
+
+    /** 같은 추천의 선택·피드백을 차례로 처리한다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<MenuRecommendation> findForUpdateByIdAndMemberId(Long id, Long memberId);
 
     Page<MenuRecommendation> findByMemberIdOrderByCreatedAtDescIdDesc(Long memberId, Pageable pageable);
 
