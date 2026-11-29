@@ -113,6 +113,18 @@ class FoodInferenceRunnerTest {
     }
 
     @Test
+    void requestRejectedByAiIsNotRetriedOrQueued() throws Exception {
+        var r = runner(List.of(10L, 10L));
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenThrow(new AiRequestRejectedException("422"));
+
+        r.submit(1L, 7L, URL, MEAL);
+        Thread.sleep(300);
+
+        verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
+        verifyNoInteractions(producer, save);
+    }
+
+    @Test
     void businessErrorIsNotRetried() throws Exception {
         var r = runner(List.of(10L));
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
