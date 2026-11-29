@@ -67,14 +67,28 @@ public class WithdrawalDataEraser {
         return counts;
     }
 
-    private final java.util.concurrent.ConcurrentHashMap<String, Boolean> tables = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 있는 표만 기억한다. 없는 표는 앱이 떠 있는 동안 마이그레이션으로 생길 수 있어 매번 다시 본다. */
+    private final java.util.Set<String> tables = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    private boolean tableExists(String table) {
-        return tables.computeIfAbsent(table, t -> {
-            Number n = (Number) em.createNativeQuery(
-                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t")
-                    .setParameter("t", t).getSingleResult();
-            return n.longValue() > 0;
-        });
+    public boolean tableExists(String table) {
+        if (tables.contains(table)) return true;
+        Number n = (Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t")
+                .setParameter("t", table).getSingleResult();
+        if (n.longValue() == 0) return false;
+        tables.add(table);
+        return true;
+    }
+
+    /**
+     * 탈퇴 커밋 전에 이미 회원 행을 읽어 둔 요청이 뒤늦게 저장해 이름 등을 되돌린 경우를 바로잡는다.
+     * 정리 재실행({@link WithdrawalSweeper})에서 부른다. 여러 번 해도 같다.
+     */
+    public int reapplyAnonymization(Long memberId) {
+        return em.createNativeQuery("UPDATE member SET status = 'WITHDRAWN', username = :name, "
+                        + "email = CONCAT('withdrawn-', id, '@deleted.invalid'), profile_image_url = NULL, bio = NULL, age = 0, "
+                        + "preferred_menus = NULL, disliked_menus = NULL WHERE id = :id")
+                .setParameter("name", com.example.timetoeat.domain.member.entity.MemberEntity.WITHDRAWN_NAME)
+                .setParameter("id", memberId).executeUpdate();
     }
 }

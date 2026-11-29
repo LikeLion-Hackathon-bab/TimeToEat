@@ -46,9 +46,12 @@ public class KakaoUnlinkClient {
                     .retrieve().toBodilessEntity();
             return Result.UNLINKED;
         } catch (RestClientResponseException e) {
-            // 이미 끊긴 사용자(-101 등)는 400 으로 온다. 다시 해도 같으므로 끝난 것으로 본다.
-            if (e.getStatusCode().value() == 400) return Result.ALREADY_GONE;
-            log.warn("카카오 연결 끊기 실패 status={}", e.getStatusCode().value());
+            // 이미 끊긴 사용자는 400 + code -101 로 온다. 다시 해도 같으므로 끝난 것으로 본다.
+            // 다른 400(-2 파라미터 오류 등)과 401(어드민 키 오류)은 실패로 두고 다시 시도한다.
+            int status = e.getStatusCode().value();
+            if (status == 400 && e.getResponseBodyAsString().matches("(?s).*\"code\"\\s*:\\s*-101\\b.*")) return Result.ALREADY_GONE;
+            if (status == 401) log.warn("카카오 연결 끊기 실패: 어드민 키를 확인하세요 status=401");
+            else log.warn("카카오 연결 끊기 실패 status={}", status);
             return Result.FAILED;
         } catch (RuntimeException e) {
             log.warn("카카오 연결 끊기 실패 {}", e.getClass().getSimpleName());

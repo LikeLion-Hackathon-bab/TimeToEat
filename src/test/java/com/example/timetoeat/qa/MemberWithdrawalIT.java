@@ -142,9 +142,8 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         assertThat(count("select count(*) from participation where post_id=? and member_id=?", bPost.getId(), a.getId())).isZero();
         assertThat(count("select count(*) from invitation where invitee_id=? and status='PENDING'", a.getId())).isZero();
         assertThat(count("select count(*) from participation where post_id=? and member_id=?", confirmed.getId(), a.getId())).isEqualTo(1);
-        assertThat(jdbc.queryForObject("select cleanup_done_at is not null from member_withdrawal where member_id=?", Boolean.class, a.getId())).isTrue();
-        // 카카오 어드민 키가 없는 시험 환경: 회원번호를 들고 있지 않는다
-        assertThat(jdbc.queryForObject("select kakao_user_id from member_withdrawal where member_id=?", String.class, a.getId())).isNull();
+        // 정리 완료는 늦게 저장된 쓰기를 다시 지우는 재실행(SETTLE 뒤)에서 적는다
+        assertThat(jdbc.queryForObject("select cleanup_done_at is null from member_withdrawal where member_id=?", Boolean.class, a.getId())).isTrue();
 
         // b 의 친구 목록에서 빠진다
         var bl = login(b, 1);
@@ -155,6 +154,66 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
         // 다시 돌려도 같은 결과
         sweeper.process(a.getId());
         assertThat(jdbc.queryForObject("select status from post where id=?", String.class, myPost.getId())).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void lateWriteAfterWithdrawIsErasedOnSettledRun() throws Exception {
+        var a = member("늦은쓰기");
+        withdraw(login(a, 1), "{\"confirmed\":true}").andExpect(status().isNoContent());
+        // 탈퇴 직전에 토큰 검사를 통과한 요청이 커밋 뒤에 저장한 것처럼 만든다
+        jdbc.update("insert into member_custom_allergy (member_id, label, sort_order) values (?, '새우', 0)", a.getId());
+        jdbc.update("update member set username = '늦은쓰기', bio = '되살아난 소개' where id = ?", a.getId());
+        jdbc.update("update member_withdrawal set withdrawn_at = ? where member_id = ?", LocalDateTime.now().minusMinutes(5), a.getId());
+        sweeper.sweep();
+        assertThat(count("select count(*) from member_custom_allergy where member_id=?", a.getId())).isZero();
+        var row = jdbc.queryForMap("select status, username, bio from member where id=?", a.getId());
+        assertThat(row.get("status")).isEqualTo("WITHDRAWN");
+        assertThat(row.get("username")).isEqualTo("탈퇴한 회원");
+        assertThat(row.get("bio")).isNull();
+        assertThat(jdbc.queryForObject("select cleanup_done_at is not null from member_withdrawal where member_id=?", Boolean.class, a.getId())).isTrue();
+    }
+
+    @Test
+    void authorWithdrawDissolvesUnconfirmedRoomAndItNeverReopens() throws Exception {
+        var a = member("방주인");
+        var b = member("참여자B");
+        var c = member("참여자C");
+        // 마감됐지만 확정 전인 내 공고(대기실)
+        var room = savePost(a, 3, Status.CLOSED, LocalDateTime.now().minusMinutes(30), LocalDateTime.now().plusDays(1));
+        jdbc.update("insert into participation (post_id, member_id) values (?, ?)", room.getId(), b.getId());
+        jdbc.update("insert into participation (post_id, member_id) values (?, ?)", room.getId(), c.getId());
+        var l = login(a, 1);
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + l.access())
+                        .cookie(new Cookie("refreshToken", l.refresh())))
+                .andExpect(jsonPath("$.data.joinedRooms").value(1));
+        withdraw(l, "{\"confirmed\":true}").andExpect(status().isNoContent());
+        assertThat(participationRows(room.getId())).isZero();
+        assertThat(jdbc.queryForObject("select status from post where id=?", String.class, room.getId())).isEqualTo("CLOSED");
+
+        // 정리가 늦어 참여 행이 남았더라도, 남은 사람이 나갈 때 탈퇴한 사람의 공고를 다시 모집하지 않는다
+        jdbc.update("insert into participation (post_id, member_id) values (?, ?)", room.getId(), b.getId());
+        var bl = login(b, 1);
+        mvc.perform(delete("/api/v1/participate/" + room.getId()).header("Authorization", "Bearer " + bl.access()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("select status from post where id=?", String.class, room.getId())).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void reauthAcceptsRotationGraceTokenButNotRevokedRow() throws Exception {
+        var a = member("회전유예");
+        var l = login(a, 1);
+        // 같은 기기에서 토큰이 회전됐고, 탈퇴 요청에는 아직 이전 토큰이 실렸다
+        var r = mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refreshToken", l.refresh())))
+                .andExpect(status().isOk()).andReturn();
+        String access = com.jayway.jsonpath.JsonPath.read(r.getResponse().getContentAsString(), "$.data.accessToken");
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + access)
+                        .cookie(new Cookie("refreshToken", l.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(false));
+        // 폐기된 기기 행은 재인증으로 보지 않는다
+        jdbc.update("update refresh_token set revoked = true where member_id = ?", a.getId());
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + access)
+                        .cookie(new Cookie("refreshToken", l.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(true));
     }
 
     @Test

@@ -13,6 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+// 바뀐 열만 UPDATE 한다. 탈퇴 직전에 회원을 읽어 둔 다른 요청이 저장하며 상태·이름을 되돌리지 않게 한다.
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "member")
 @Entity
 public class MemberEntity extends BaseTimeEntity {

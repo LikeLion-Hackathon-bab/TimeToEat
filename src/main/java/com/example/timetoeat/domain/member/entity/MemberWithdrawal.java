@@ -37,6 +37,9 @@ public class MemberWithdrawal {
     @Column(name = "kakao_user_id", length = 64)
     private String kakaoUserId;
 
+    @Column(name = "kakao_attempts", nullable = false)
+    private int kakaoAttempts;
+
     @Column(name = "kakao_unlinked_at")
     private LocalDateTime kakaoUnlinkedAt;
 
@@ -50,6 +53,8 @@ public class MemberWithdrawal {
     public void cleanupTried() { this.cleanupAttempts++; }
 
     public void cleanupDone(LocalDateTime at) { this.cleanupDoneAt = at; }
+
+    public void kakaoTried() { this.kakaoAttempts++; }
 
     /** 끊었거나(at 있음) 더 시도하지 않기로 함(at 없음). 어느 쪽이든 카카오 회원번호는 지운다. */
     public void kakaoFinished(LocalDateTime unlinkedAt) {

@@ -45,7 +45,7 @@ public class MemberWithdrawalService {
     private final RefreshTokenRepository sessions;
     private final MemberWithdrawalRepository withdrawals;
     private final WithdrawalDataEraser eraser;
-    private final MemberStatusGuard statusGuard;
+    private final com.example.timetoeat.global.auth.jwt.RefreshRotationGrace rotationGrace;
     private final FriendDirectory friends;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -61,18 +61,20 @@ public class MemberWithdrawalService {
         return new WithdrawalPreviewResponse(
                 !recentlyLoggedIn(memberId, refreshToken),
                 demo,
-                count("SELECT COUNT(*) FROM article WHERE author_id = :id", memberId),
-                count("SELECT COUNT(*) FROM post WHERE member_id = :id AND status = 'OPEN'", memberId),
-                count("SELECT COUNT(*) FROM participation pa JOIN post p ON p.id = pa.post_id WHERE pa.member_id = :id "
+                count("article", "SELECT COUNT(*) FROM article WHERE author_id = :id", memberId),
+                count("post", "SELECT COUNT(*) FROM post WHERE member_id = :id AND status = 'OPEN'", memberId),
+                count("participation", "SELECT COUNT(*) FROM participation pa JOIN post p ON p.id = pa.post_id WHERE pa.member_id = :id "
                         + "AND p.status <> 'COMPLETED' AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)
-                        + count("SELECT COUNT(*) FROM invitation i WHERE i.status IN ('PENDING','APPROVED') "
+                        + count("post", "SELECT COUNT(*) FROM post p WHERE p.member_id = :id AND p.status = 'CLOSED' "
+                        + "AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)
+                        + count("invitation", "SELECT COUNT(*) FROM invitation i WHERE i.status IN ('PENDING','APPROVED') "
                         + "AND (i.inviter_id = :id OR i.invitee_id = :id) "
                         + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id)", memberId),
-                count("SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
+                count("confirmed_meeting", "SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
                         + "AND (p.member_id = :id OR EXISTS (SELECT 1 FROM participation pa WHERE pa.post_id = p.id AND pa.member_id = :id))", memberId)
-                        + count("SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "
+                        + count("confirmed_invitation_meeting", "SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "
                         + "WHERE c.meeting_at > :now AND (i.inviter_id = :id OR i.invitee_id = :id)", memberId),
-                count("SELECT COUNT(*) FROM member_coupon WHERE member_id = :id AND used_at IS NULL", memberId),
+                count("member_coupon", "SELECT COUNT(*) FROM member_coupon WHERE member_id = :id AND used_at IS NULL", memberId),
                 friends.friendIdsOf(memberId).size()
         );
     }
@@ -95,15 +97,19 @@ public class MemberWithdrawalService {
         MemberEntity fresh = members.findById(memberId).orElseThrow();
         fresh.withdraw(now);
         withdrawals.save(new MemberWithdrawal(memberId, reason == null ? null : reason.name(), now, kakaoUserId));
-        statusGuard.evict(memberId);
         events.publishEvent(new Withdrawn(memberId));
         log.info("회원 탈퇴 member={}", memberId);
     }
 
     private boolean recentlyLoggedIn(Long memberId, String refreshToken) {
         if (refreshToken == null || refreshToken.isBlank()) return false;
-        return sessions.findByToken(refreshToken)
+        // 토큰 회전 직후(유예 중) 이전 토큰이 실린 요청도 같은 기기로 본다
+        var row = sessions.findByToken(refreshToken).or(() -> rotationGrace
+                .successorRow(memberId, refreshToken, System.currentTimeMillis())
+                .flatMap(sessions::findById));
+        return row
                 .filter(rt -> memberId.equals(rt.getMemberId()))
+                .filter(rt -> !rt.isRevoked() && !rt.isExpired())
                 .map(RefreshToken::getCreatedAt)
                 .map(at -> !at.isBefore(LocalDateTime.now(clock).minus(REAUTH_WINDOW)))
                 .orElse(false);
@@ -115,7 +121,9 @@ public class MemberWithdrawalService {
         return rows.isEmpty() ? null : String.valueOf(rows.get(0));
     }
 
-    private long count(String sql, Long memberId) {
+    /** 표가 아직 없는 DB(마이그레이션 전)에서도 미리보기가 500 이 되지 않게 0 으로 센다. */
+    private long count(String table, String sql, Long memberId) {
+        if (!eraser.tableExists(table)) return 0;
         var q = em.createNativeQuery(sql).setParameter("id", memberId);
         if (sql.contains(":now")) q.setParameter("now", LocalDateTime.now(clock));
         return ((Number) q.getSingleResult()).longValue();
