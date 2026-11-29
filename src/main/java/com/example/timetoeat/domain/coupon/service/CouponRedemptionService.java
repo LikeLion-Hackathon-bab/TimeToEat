@@ -82,9 +82,8 @@ public class CouponRedemptionService {
 
         redemptions.cancelPendingOf(couponId);  // 옛 코드 무효
         String code = newCode();
-        // 전체 만료를 여기서 하면 여러 회원 요청이 같은 행들을 잠가 교착했다(동시 100건 중 86건 500).
-        // 뽑은 숫자를 쥔 지난 코드만 풀고, 나머지는 CouponCodeExpirer 가 1분마다 정리한다.
-        redemptions.expireStaleCode(code, now);
+        // 지난 코드 만료는 여기서 하지 않는다. 요청마다 하면 여러 회원 요청이 같은 행들을 잠가 교착했다.
+        // CouponCodeExpirer 가 1분마다 정리하고, newCode() 는 PENDING 으로 남은 숫자를 피한다.
         CouponRedemption saved = redemptions.saveAndFlush(
                 new CouponRedemption(couponId, memberId, code, now.plusSeconds(codeTtlSeconds)));
         return RedemptionResponse.of(saved, now);

@@ -33,12 +33,6 @@ public interface CouponRedemptionRepository extends JpaRepository<CouponRedempti
             + "where r.status = com.example.timetoeat.domain.coupon.entity.RedemptionStatus.PENDING and r.expiresAt <= :now")
     int expirePendingBefore(@Param("now") LocalDateTime now);
 
-    /** 이 숫자를 쥔 채 시간이 지난 PENDING 하나만 EXPIRED 로. 코드 받기 요청은 자기가 뽑은 숫자만 건드린다 */
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update CouponRedemption r set r.status = com.example.timetoeat.domain.coupon.entity.RedemptionStatus.EXPIRED "
-            + "where r.code = :code and r.status = com.example.timetoeat.domain.coupon.entity.RedemptionStatus.PENDING and r.expiresAt <= :now")
-    int expireStaleCode(@Param("code") String code, @Param("now") LocalDateTime now);
-
     /** 이 쿠폰의 진행 중 코드를 모두 취소(새 코드를 받거나 회원이 취소) */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update CouponRedemption r set r.status = com.example.timetoeat.domain.coupon.entity.RedemptionStatus.CANCELLED "
