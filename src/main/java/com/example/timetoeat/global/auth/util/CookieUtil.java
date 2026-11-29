@@ -11,7 +11,21 @@ import java.util.Optional;
 public class CookieUtil {
     public static final String REFRESH_TOKEN_COOKIE_NAME = "refreshToken";
     private static final String COOKIE_DOMAIN = System.getenv().getOrDefault("AUTH_COOKIE_DOMAIN", "");
-    private static final String SAME_SITE_DEFAULT = "None";
+    /**
+     * refresh 쿠키 SameSite. 기본 Lax: 운영 Client 는 Vercel rewrite(/api, /oauth2, /login/oauth2)로 API 를
+     * 같은 출처에서 부르므로 쿠키가 1st-party 다. 카카오 콜백은 최상위 GET 이동이라 Lax 로도 쿠키가 간다.
+     * Lax 는 다른 사이트에서 보낸 POST(로그아웃·갱신 CSRF)에 쿠키를 싣지 않는다.
+     * Client 가 다른 사이트에서 API 를 직접 부르는 환경만 AUTH_COOKIE_SAMESITE=None 으로 둔다.
+     */
+    static final String SAME_SITE_DEFAULT = sameSite(System.getenv("AUTH_COOKIE_SAMESITE"));
+
+    static String sameSite(String configured) {
+        if (configured == null || configured.isBlank()) return "Lax";
+        for (String v : new String[]{"Strict", "Lax", "None"}) {
+            if (v.equalsIgnoreCase(configured.trim())) return v;
+        }
+        return "Lax";
+    }
 
     public static Optional<Cookie> getCookie(HttpServletRequest request, String name) {
         Cookie[] cookies = request.getCookies();
