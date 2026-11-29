@@ -8,9 +8,6 @@ spring:
   jpa:
     hibernate:
       ddl-auto: ${SPRING_JPA_HIBERNATE_DDL_AUTO:validate}
-    properties:
-      hibernate:
-        format_sql: true
 
 
   data:
@@ -59,6 +56,3 @@ app:
     image-allowed-hosts: ${AI_IMAGE_ALLOWED_HOSTS:}   # 게시물 사진을 내려받을 호스트(CloudFront 도메인, 쉼표 목록). 비면 https 공인 주소만
     timeout-millis: ${AI_HTTP_TIMEOUT_MILLIS:3000}
 
-logging:
-  level:
-    org.hibernate.SQL: debug
