@@ -52,5 +52,13 @@ class FriendRequestRulesTest {
         assertTrue(limiter.tryAcquire(2L), "다른 회원은 따로 센다");
         now.addAndGet(60_001);
         assertTrue(limiter.tryAcquire(1L), "1분 뒤 다시 된다");
+        // 하루 상한: 분당 한도 안에서 나눠도 하루 300번을 넘을 수 없다
+        var day = new MemberSearchRateLimiter(clock);
+        now.set(86_400_000L * 20000);
+        int ok = 0;
+        for (int m = 0; m < 10; m++, now.addAndGet(60_001)) for (int i = 0; i < 40; i++) if (day.tryAcquire(7L)) ok++;
+        assertEquals(MemberSearchRateLimiter.LIMIT_PER_DAY, ok);
+        now.set(86_400_000L * 20001);
+        assertTrue(day.tryAcquire(7L), "다음 날 다시 된다");
     }
 }

@@ -21,7 +21,7 @@ import java.util.stream.Collectors;
 
 /**
  * 회원 검색과 친구 추천(#352). 나와 차단 관계(어느 쪽이든)인 회원은 보이지 않는다.
- * 결과에는 id·닉네임·프로필 사진·관계·함께 아는 친구 수만 준다(이메일·카카오 id 없음). 2~20자, 최대 20명, 회원당 분당 60번.
+ * 결과에는 id·닉네임·프로필 사진·관계·함께 아는 친구 수만 준다(이메일·카카오 id 없음). 2~20자(2자는 앞부분 일치만), 최대 20명, 회원당 분당 60번·하루 300번.
  * 결과마다 관계(친구·요청 보냄·요청 받음·없음)와 함께 아는 친구 수를 붙여, 동명이인을 화면에서 구분하게 한다.
  */
 @Service
@@ -31,6 +31,7 @@ public class MemberSearchService {
 
     static final int MIN_QUERY = 2;
     static final int MAX_QUERY = 20;
+    static final int CONTAINS_FROM = 3;
     static final int SEARCH_LIMIT = 20;
     static final int SUGGESTION_LIMIT = 10;
 
@@ -50,7 +51,9 @@ public class MemberSearchService {
         String escaped = escapeLike(q);
         Set<Long> blocked = blockQuery.blockedEitherWay(me);
         // 차단 관계를 뺀 뒤에도 20명이 차도록 넉넉히 읽는다
-        List<MemberEntity> found = members.searchByUsername(me, q, escaped + "%", "%" + escaped + "%",
+        // 2자는 앞부분 일치만, 3자부터 포함 검색. 짧은 검색어로 회원 목록을 훑기 어렵게 한다
+        String pattern = len < CONTAINS_FROM ? escaped + "%" : "%" + escaped + "%";
+        List<MemberEntity> found = members.searchByUsername(me, q, escaped + "%", pattern,
                 PageRequest.of(0, SEARCH_LIMIT + Math.min(blocked.size(), 50)));
         List<MemberEntity> visible = found.stream().filter(m -> !blocked.contains(m.getId())).limit(SEARCH_LIMIT).toList();
         return cards(me, visible);
