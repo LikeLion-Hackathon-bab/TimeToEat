@@ -168,7 +168,7 @@ class FriendDirectoryTest {
         when(referrals.findFriendIds(2L)).thenReturn(Set.of());
         when(members.findById(1L)).thenReturn(Optional.of(m(1)));
         when(members.findById(2L)).thenReturn(Optional.of(m(2)));
-        when(members.findById(110L)).thenReturn(Optional.of(m(110))); // 상대가 활동 중인 회원이어야 친구(#333)
+        when(members.findById(110L)).thenReturn(Optional.of(m(110)));
         var dir = new FriendDirectory(members, referrals, noUnlinks());
 
         assertTrue(dir.areFriends(1L, 110L), "30명 목록 밖의 오래된 친구도 친구다");
