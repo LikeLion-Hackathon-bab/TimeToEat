@@ -29,6 +29,7 @@ public class ReferralCommandService {
     private final MemberJpaRepository memberRepo;
     private final CouponCommandService couponCommandService;
     private final FriendUnlinkService friendUnlinkService;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blockQuery;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -97,12 +98,17 @@ public class ReferralCommandService {
 
     // 추천 코드 수령(가입 완료 후 로그인 상태에서 호출)
     public void redeem(Long meId, String code) {
-        MemberEntity me = memberRepo.findById(meId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-
         String key = code == null ? null : code.trim().toUpperCase();
         var entity = referralRepo.findForUpdateByCode(key)
                 .orElseThrow(() -> new CustomException(ReferralErrorCode.CODE_NOT_FOUND));
+
+        // 차단·친구 끊기와 같은 순서(작은 id부터)로 두 회원 행을 잠근 뒤에 읽는다.
+        // 잠금 전에 일반 SELECT를 하면 그 시점 스냅숏으로 아래 차단·끊기 검사를 해서, 동시에 들어온 차단을 놓친다.
+        Long inviterId = entity.getInviter().getId();
+        if (meId != null && !inviterId.equals(meId))
+            memberRepo.lockPairInIdOrder(Math.min(inviterId, meId), Math.max(inviterId, meId));
+        MemberEntity me = memberRepo.findById(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         LocalDateTime now = LocalDateTime.now(clock);
 
@@ -117,6 +123,9 @@ public class ReferralCommandService {
 
         // 친구를 끊은 쌍: 끊긴 쪽이 끊기 전 코드로 혼자 되돌리는 등록은 코드·등록 기회·쿠폰을 쓰기 전에 거절한다
         if (!friendUnlinkService.mayRelinkOnRedeem(entity.getInviter().getId(), me.getId(), entity.getCreatedAt()))
+            throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
+        // 차단 중인 쌍도 같은 이유로 거절한다. 차단 사실을 드러내지 않게 같은 오류를 쓴다.
+        if (blockQuery.isBlockedEitherWay(entity.getInviter().getId(), me.getId()))
             throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
 
         entity.markUsed(me, now);
