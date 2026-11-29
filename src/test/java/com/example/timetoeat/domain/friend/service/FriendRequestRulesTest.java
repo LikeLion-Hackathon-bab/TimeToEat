@@ -37,4 +37,20 @@ class FriendRequestRulesTest {
         assertEquals("a!%b!_c!!", MemberSearchService.escapeLike("a%b_c!"));
         assertEquals("김민준", MemberSearchService.escapeLike("김민준"));
     }
+
+    @Test
+    void searchRateLimitIsPerMemberAndSlides() {
+        var now = new java.util.concurrent.atomic.AtomicLong(1_000_000);
+        var clock = new java.time.Clock() {
+            public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+            public java.time.Clock withZone(java.time.ZoneId z) { return this; }
+            public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(now.get()); }
+        };
+        var limiter = new MemberSearchRateLimiter(clock);
+        for (int i = 0; i < MemberSearchRateLimiter.LIMIT_PER_MINUTE; i++) assertTrue(limiter.tryAcquire(1L));
+        assertFalse(limiter.tryAcquire(1L));
+        assertTrue(limiter.tryAcquire(2L), "다른 회원은 따로 센다");
+        now.addAndGet(60_001);
+        assertTrue(limiter.tryAcquire(1L), "1분 뒤 다시 된다");
+    }
 }

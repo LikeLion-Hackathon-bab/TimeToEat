@@ -301,6 +301,59 @@ class FriendRequestIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data[*].memberId", contains(one.getId().intValue())));
     }
 
+    /** 리뷰 B2: 수락이 회원 잠금을 기다리는 사이 보낸 사람이 취소하면, 수락은 409 로 끝나고 친구가 되지 않는다. */
+    @Test
+    void cancelCommittedWhileAcceptWaitsIsNotOverwritten() throws Exception {
+        var a = member(uniq("경합가"));
+        var b = member(uniq("경합나"));
+        long id = sendOk(a, b);
+        var pool = Executors.newFixedThreadPool(2);
+        var hold = dataSource.getConnection();
+        try {
+            hold.setAutoCommit(false);
+            try (var st = hold.prepareStatement("select id from member where id=? for update")) {
+                st.setLong(1, a.getId()); st.executeQuery();
+            }
+            Future<Integer> accept = pool.submit(() -> mvc.perform(post("/api/v1/friends/requests/" + id + "/accept").with(as(b.getId())))
+                    .andReturn().getResponse().getStatus());
+            Thread.sleep(800); // 수락이 회원 잠금에서 기다리는 중
+            mvc.perform(delete("/api/v1/friends/requests/" + id).with(as(a.getId()))).andExpect(status().isNoContent());
+            hold.commit();
+            assertEquals(409, accept.get(20, TimeUnit.SECONDS));
+        } finally {
+            hold.close();
+            pool.shutdown();
+        }
+        assertEquals("CANCELED", jdbc.queryForObject("select status from friend_request where id=?", String.class, id));
+        assertEquals(0, jdbc.queryForObject("select count(*) from friendship where member_low_id=? and member_high_id=?", Integer.class,
+                Math.min(a.getId(), b.getId()), Math.max(a.getId(), b.getId())));
+    }
+
+    /** 리뷰 B1: 운영처럼 db/*.sql 로 만든 ENUM 알림 표에서도 친구 요청 알림이 저장된다. */
+    @Test
+    void friendNotificationsAreStoredInSqlFileEnumTable() throws Exception {
+        jdbc.execute("drop table notification");
+        new ResourceDatabasePopulator(new FileSystemResource("db/notification.sql")).execute(dataSource);
+        new ResourceDatabasePopulator(new FileSystemResource("db/notification_types.sql")).execute(dataSource);
+        var fix = new ResourceDatabasePopulator(new FileSystemResource("db/notification_friend_types.sql"));
+        fix.execute(dataSource);
+        fix.execute(dataSource); // 두 번째는 아무 일도 없다
+        String type = jdbc.queryForObject("select column_type from information_schema.columns where table_schema=database() "
+                + "and table_name='notification' and column_name='type'", String.class);
+        assertTrue(type.contains("'FRIEND_REQUEST_RECEIVED'") && type.contains("'FRIEND_REQUEST_ACCEPTED'") && type.contains("'SCHOOL_NEWS'"), type);
+        var a = member(uniq("알림가"));
+        var c = member(uniq("알림나"));
+        long id = sendOk(a, c);
+        assertEquals(1, notifications(c, "FRIEND_REQUEST_RECEIVED"));
+        mvc.perform(post("/api/v1/friends/requests/" + id + "/accept").with(as(c.getId()))).andExpect(status().isOk());
+        assertEquals(1, notifications(a, "FRIEND_REQUEST_ACCEPTED"));
+        // VARCHAR 로 바뀐 표에는 아무것도 하지 않는다
+        jdbc.execute("alter table notification modify column type varchar(32) not null");
+        fix.execute(dataSource);
+        assertEquals("varchar(32)", jdbc.queryForObject("select column_type from information_schema.columns where table_schema=database() "
+                + "and table_name='notification' and column_name='type'", String.class));
+    }
+
     @Test
     void sqlFileMatchesHibernateTablesAndIsRepeatable() throws Exception {
         jdbc.execute("drop table friend_request");
