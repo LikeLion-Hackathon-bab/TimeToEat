@@ -76,7 +76,14 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
             assertNull(rows.get(0).get("manual_fasting_since"));
             // 시각 값은 앱 매핑으로 읽는다(JDBC 원시 읽기는 serverTimezone 변환이 섞인다)
             var saved = mealStatuses.findByMember_Id(m.getId()).orElseThrow();
-            assertEquals(expectedMealAt, saved.getLastMealAt());
+            // 12:30 이 아직 오지 않은 시간(한국 오전)에 돌리면 식사 시각은 지금으로 당겨진다(미래 식사 시각 방지)
+            var nowKst = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"));
+            if (expectedMealAt.isAfter(nowKst)) {
+                assertFalse(saved.getLastMealAt().isAfter(nowKst), "미래가 아님: " + saved.getLastMealAt());
+                assertTrue(saved.getLastMealAt().isAfter(nowKst.minusMinutes(5)), "지금 무렵: " + saved.getLastMealAt());
+            } else {
+                assertEquals(expectedMealAt, saved.getLastMealAt());
+            }
         }
     }
 
