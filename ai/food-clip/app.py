@@ -18,7 +18,6 @@ TOP_K = int(os.environ.get("FOOD_CLIP_TOP_K", "3"))
 MAX_BYTES = int(os.environ.get("FOOD_CLIP_MAX_BYTES", str(15 * 1024 * 1024)))
 # Spring 은 25MP 까지만 보낸다. 그보다 큰 사진은 풀기 전에 막는다(88MP 를 풀면 1.9GB 를 쓴다).
 Image.MAX_IMAGE_PIXELS = int(os.environ.get("FOOD_CLIP_MAX_PIXELS", "30000000"))
-warnings.simplefilter("error", Image.DecompressionBombWarning)
 
 META = json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
 _rows = [l.split("\t") for l in (DATA / "labels.tsv").read_text(encoding="utf-8").splitlines()[1:] if l.strip()]
@@ -26,7 +25,7 @@ CODES = [r[0] for r in _rows]
 LABELS = [r[1] for r in _rows]
 TEXT = np.load(DATA / "text_emb.npy")
 assert TEXT.shape[0] == len(CODES), "text_emb.npy 와 labels.tsv 줄 수가 다름"
-# 음식이 아닌 사진(사람, 방, 영수증 등) 문장. 1등이 이쪽이면 decided 를 비운다.
+# 음식이 아닌 사진(사람, 방, 영수증 등) 문장. 이쪽 확률이 1등 메뉴보다 크면 후보도 결정도 비운다.
 NEG = np.load(DATA / "neg_emb.npy")
 
 
@@ -70,10 +69,15 @@ async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(400, "image is empty or too large")
     try:
-        img = Image.open(io.BytesIO(raw))
+        with warnings.catch_warnings():
+            # MAX_IMAGE_PIXELS 를 넘으면 경고가 아니라 오류로 받아 400 으로 돌려준다
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(raw))
+        w, h = img.size
+        if img.getexif().get(0x0112) in (5, 6, 7, 8):
+            w, h = h, w
         img.draft("RGB", (1024, 1024))  # JPEG 는 풀 때부터 줄여서 시간·메모리를 아낀다
         img = ImageOps.exif_transpose(img)  # 휴대폰 세로 사진의 회전 정보를 반영
-        w, h = img.size
         img = img.convert("RGB")
         img.thumbnail((1024, 1024))
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):

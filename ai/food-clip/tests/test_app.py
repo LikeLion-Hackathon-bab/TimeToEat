@@ -50,7 +50,7 @@ def test_infer_matches_food_ai_contract():
     assert set(j) == {"request_id", "user_id", "decided", "candidates", "all_detections", "inference_time_ms"}
     assert j["user_id"] == "7"
     assert j["decided"]["code"] == appmod.CODES[0] and j["decided"]["label"] == "쌀밥"
-    assert len(j["candidates"]) == 3
+    assert 1 <= len(j["candidates"]) <= 3
     assert set(j["candidates"][0]) == {"code", "label", "confidence", "bbox"}
     assert j["candidates"][0]["bbox"] == [0, 0, 32, 24]
 
@@ -91,7 +91,12 @@ def test_not_food_wins_means_no_decided():
     p, nf = softmax_scores(np.array([0.0, 0.0, 1.0]), t[:2], 100.0, t[2:])
     assert nf > 0.99
     decided, cands = decide(p, ["a", "b"], ["A", "B"], threshold=0.0, not_food=nf)
-    assert decided is None and len(cands) == 2
+    assert decided is None and cands == []  # 음식 사진이 아니면 후보도 보여 주지 않는다
+
+
+def test_tiny_candidates_are_dropped():
+    decided, cands = decide(np.array([0.3, 0.01, 0.69]), ["a", "b", "c"], ["A", "B", "C"], threshold=0.5)
+    assert [c["code"] for c in cands] == ["c", "a"] and decided["code"] == "c"
 
 
 def test_exif_rotation_is_applied():
@@ -101,6 +106,7 @@ def test_exif_rotation_is_applied():
     with TestClient(appmod.app) as c:
         r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.jpg", b.getvalue(), "image/jpeg")})
     assert r.status_code == 200 and enc.size == (30, 40)
+    assert r.json()["candidates"][0]["bbox"] == [0, 0, 30, 40]
 
 
 def test_big_photo_is_shrunk_and_bomb_is_400():
