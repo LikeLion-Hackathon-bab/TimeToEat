@@ -34,7 +34,7 @@ class NotificationServicesTest {
     void setUp() {
         repo = mock(NotificationRepository.class);
         push = mock(PushSender.class);
-        command = new NotificationCommandService(repo, push, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST));
         query = new NotificationQueryService(repo);
     }
 
