@@ -15,25 +15,26 @@ import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
-    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순.
+    // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순. from·to 둘 다 포함한다.
+    // to(지금)보다 뒤에 만든 글은 뺀다. 서버 시계가 어긋나 미래 시각으로 저장된 글이 맨 위에 뜨지 않게 한다.
     // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347).
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id in :authorIds
-              and a.createdAt >= :threshold
+              and a.createdAt between :from and :to
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
             """,
             countQuery = """
             select count(a) from Article a
             where a.author.id in :authorIds
-              and a.createdAt >= :threshold
+              and a.createdAt between :from and :to
               and (a.author.id = :meId
                    or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
             """)
     Page<Article> findHomeFeed(@Param("meId") Long meId, @Param("authorIds") Collection<Long> authorIds,
-                               @Param("threshold") LocalDateTime threshold, Pageable pageable);
+                               @Param("from") LocalDateTime from, @Param("to") LocalDateTime to, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
@@ -52,6 +53,10 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     @EntityGraph(attributePaths = "author")
     Optional<Article> findById(Long id);
+
+    // 같은 작성 요청(Idempotency-Key)으로 이미 만든 글의 id
+    @Query("select a.id from Article a where a.author.id = :authorId and a.idempotencyKey = :key")
+    Optional<Long> findIdByAuthorIdAndIdempotencyKey(@Param("authorId") Long authorId, @Param("key") String key);
 
     // 삭제 권한 확인 (글 작성자인지)
     boolean existsByIdAndAuthor_Id(Long articleId, Long authorId);
@@ -81,9 +86,10 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @Query("update Article a set a.commentCount = a.commentCount + 1 where a.id = :id")
     int increaseCommentCount(@Param("id") Long id);
 
-    @Modifying(flushAutomatically = true)
-    @Query("update Article a set a.commentCount = case when a.commentCount > :n then a.commentCount - :n else 0 end where a.id = :id")
-    int decreaseCommentCount(@Param("id") Long id, @Param("n") int n);
+    /** 댓글 수를 실제 행 수로 맞춘다. 글 행을 잠근 뒤에 부른다. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id) where a.id = :id", nativeQuery = true)
+    int syncCommentCount(@Param("id") Long id);
 
     // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로
     // 글 행에 공유 잠금을 거는데, 그 뒤 개수 UPDATE가 배타 잠금을 원해 동시 요청끼리 교착(deadlock)이 났다.
