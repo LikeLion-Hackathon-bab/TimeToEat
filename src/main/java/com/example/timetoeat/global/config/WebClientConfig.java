@@ -30,12 +30,22 @@ public class WebClientConfig {
 
     @Bean("aiWebClient") // 이름 고정
     public WebClient aiWebClient() {
+        return build(props.getTimeoutMillis(), props.getTimeoutMillis());
+    }
+
+    /** food-ai 사진 추론 전용. 연결은 짧게, 응답은 foodTimeoutMillis 까지 기다린다. */
+    @Bean("foodAiWebClient")
+    public WebClient foodAiWebClient() {
+        return build(props.getTimeoutMillis(), props.getFoodTimeoutMillis());
+    }
+
+    private static WebClient build(int connectMillis, int responseMillis) {
         HttpClient httpClient = HttpClient.create()
-                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, props.getTimeoutMillis())
-                .responseTimeout(Duration.ofMillis(props.getTimeoutMillis()))
+                .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectMillis)
+                .responseTimeout(Duration.ofMillis(responseMillis))
                 .doOnConnected(c -> c
-                        .addHandlerLast(new ReadTimeoutHandler(props.getTimeoutMillis(), TimeUnit.MILLISECONDS))
-                        .addHandlerLast(new WriteTimeoutHandler(props.getTimeoutMillis(), TimeUnit.MILLISECONDS)));
+                        .addHandlerLast(new ReadTimeoutHandler(responseMillis, TimeUnit.MILLISECONDS))
+                        .addHandlerLast(new WriteTimeoutHandler(responseMillis, TimeUnit.MILLISECONDS)));
 
         return WebClient.builder()
                 .clientConnector(new ReactorClientHttpConnector(httpClient))

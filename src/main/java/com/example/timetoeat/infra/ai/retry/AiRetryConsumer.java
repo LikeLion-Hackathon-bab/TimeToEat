@@ -1,8 +1,6 @@
 package com.example.timetoeat.infra.ai.retry;
 
-import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
-import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
-import com.example.timetoeat.infra.ai.AiGateway;
+import com.example.timetoeat.infra.ai.FoodInferenceRunner;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,14 +11,11 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix = "app.rabbitmq", name = "enabled", havingValue = "true")
 public class AiRetryConsumer {
 
-    private final AiGateway aiGateway;
-    private final ArticleAiCommandService articleAiCommandService;
+    private final FoodInferenceRunner foodInferenceRunner;
 
+    /** 메시지에는 사진 주소가 들어 있다. 다시 내려받아 추론한다(임시 파일은 보낸 쪽에서 이미 지웠다). */
     @RabbitListener(queues = AiRetryConfig.QUEUE)
-    public void consume(AiInferRequestMessage msg) {
-        var result = aiGateway.inferFoodSync(msg.getArticleId(), msg.getAuthorId(), msg.getImagePath(), msg.getMealAtKst());
-        var upsert = AiInferenceUpsertRequest.from(result);
-
-        articleAiCommandService.upsertMealLog(msg.getArticleId(), upsert);
+    public void consume(AiInferRequestMessage msg) throws Exception {
+        foodInferenceRunner.inferAndSave(msg.getArticleId(), msg.getAuthorId(), msg.getImageUrl(), msg.getMealAtKst());
     }
 }

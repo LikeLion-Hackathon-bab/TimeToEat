@@ -14,6 +14,7 @@ public class AiInferRequestMessage {
 
     private Long articleId;
     private Long authorId;
-    private String imagePath;
+    /** 게시물 사진 주소. 받는 쪽이 다시 내려받는다. */
+    private String imageUrl;
     private LocalDateTime mealAtKst;
 }

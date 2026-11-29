@@ -1,0 +1,133 @@
+package com.example.timetoeat.infra.ai;
+
+import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
+import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 게시물 사진 → food-ai 추론 → 식사 기록 저장을 글쓰기 요청 밖에서 돌린다.
+ * <ul>
+ *   <li>예전에는 AFTER_COMMIT 리스너가 요청 스레드에서 사진을 받고 추론까지 기다려, 글 작성 응답이 그만큼 늦었다.</li>
+ *   <li>동시 추론 수를 foodConcurrency 로 묶는다. food-ai 는 CPU 추론이라 한꺼번에 몰리면 전부 느려진다.</li>
+ *   <li>실패하면 같은 주소로 사진을 다시 받아 몇 번 더 해 본다. 재시도 큐가 켜져 있으면 마지막에 주소를 넣는다
+ *       (예전에는 이미 지운 임시 파일 경로를 넣어 재시도가 항상 실패했다).</li>
+ * </ul>
+ */
+@Slf4j
+@Component
+public class FoodInferenceRunner {
+
+    /** 첫 시도 뒤 재시도 간격. 컨테이너 재시작·일시 과부하를 넘길 정도. */
+    static final List<Long> RETRY_DELAYS_MILLIS = List.of(5_000L, 30_000L);
+    /** 대기 작업이 이보다 많으면 받지 않는다(메모리 보호). */
+    static final int MAX_PENDING = 200;
+
+    private final AiGateway aiGateway;
+    private final ArticleAiCommandService articleAiCommandService;
+    private final ArticleImageFetcher imageFetcher;
+    private final Optional<AiRetryProducer> aiRetryProducer;
+    private final ScheduledThreadPoolExecutor executor;
+    private final List<Long> retryDelays;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public FoodInferenceRunner(AiGateway aiGateway,
+                               ArticleAiCommandService articleAiCommandService,
+                               ArticleImageFetcher imageFetcher,
+                               Optional<AiRetryProducer> aiRetryProducer,
+                               AiProperties props) {
+        this(aiGateway, articleAiCommandService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), RETRY_DELAYS_MILLIS);
+    }
+
+    FoodInferenceRunner(AiGateway aiGateway,
+                        ArticleAiCommandService articleAiCommandService,
+                        ArticleImageFetcher imageFetcher,
+                        Optional<AiRetryProducer> aiRetryProducer,
+                        int concurrency,
+                        List<Long> retryDelays) {
+        this.aiGateway = aiGateway;
+        this.articleAiCommandService = articleAiCommandService;
+        this.imageFetcher = imageFetcher;
+        this.aiRetryProducer = aiRetryProducer;
+        this.retryDelays = retryDelays;
+        AtomicInteger n = new AtomicInteger();
+        this.executor = new ScheduledThreadPoolExecutor(concurrency, r -> {
+            Thread t = new Thread(r, "food-ai-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        this.executor.setRemoveOnCancelPolicy(true);
+    }
+
+    /** 바로 돌아온다. 추론과 저장은 뒤에서 한다. */
+    public void submit(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            log.warn("No image to infer. articleId={}", articleId);
+            return;
+        }
+        if (executor.getQueue().size() >= MAX_PENDING) {
+            log.warn("food-ai queue full ({}), hand over to retry queue if enabled. articleId={}", MAX_PENDING, articleId);
+            aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
+            return;
+        }
+        executor.execute(() -> attempt(articleId, authorId, imageUrl, mealAtKst, 0));
+    }
+
+    private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
+        try {
+            inferAndSave(articleId, authorId, imageUrl, mealAtKst);
+        } catch (AiImageFiles.RejectedImageException ex) {
+            // 다시 해도 같은 결과라 재시도하지 않는다.
+            log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
+        } catch (AiProperties.AiDisabledException ex) {
+            log.info("AI disabled, skip inference. articleId={}", articleId);
+        } catch (Exception ex) {
+            if (tried < retryDelays.size()) {
+                long delay = retryDelays.get(tried);
+                log.warn("AI inference failed (try {}), retry in {}ms. articleId={} msg={}", tried + 1, delay, articleId, ex.toString());
+                executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
+            } else {
+                log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
+                aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
+            }
+        }
+    }
+
+    /**
+     * 사진을 내려받아 추론하고, 음식으로 판정됐을 때만 식사 기록을 남긴다. 임시 파일은 항상 지운다.
+     * 재시도 큐 소비자도 이 메서드를 쓴다.
+     */
+    public void inferAndSave(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst) throws Exception {
+        Path image = imageFetcher.fetch(imageUrl);
+        try {
+            var result = aiGateway.inferFoodSync(articleId, authorId, image.toString(), mealAtKst);
+            if (result == null || !result.isFood()) {
+                log.info("AI found no food it is sure about, skip meal_log. articleId={}", articleId);
+                return;
+            }
+            articleAiCommandService.upsertMealLog(articleId, AiInferenceUpsertRequest.from(result));
+        } finally {
+            try {
+                Files.deleteIfExists(image);
+            } catch (Exception ignore) {
+                log.debug("temp image delete failed: {}", image);
+            }
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        executor.shutdown();
+    }
+}
