@@ -58,4 +58,25 @@ class FeedRestaurantShapeIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.content[1].restaurant").doesNotExist())
                 .andExpect(jsonPath("$.content[1].restaurantName").doesNotExist());
     }
+
+    /** #262: 홈 피드(F09)도 같은 요약 응답을 쓴다. 식당 카드 시안에 필요한 이름·분류·주소·좌표가 나와야 한다. */
+    @Test
+    void homeFeedCarriesTheRestaurantObject() throws Exception {
+        var me = member("나");
+        articles.save(Article.builder().author(me).imageUrl("https://cdn.example.invalid/h.png")
+                .mealDate(LocalDate.now()).mealTime(LocalTime.NOON)
+                .restaurant(RestaurantSnapshot.builder().placeId("2000002").placeName("홈 식당")
+                        .addressName("홈동 2").roadAddressName("홈로 2").categoryGroupCode("FD6")
+                        .categoryGroupName("음식점").categoryName("음식점 > 양식").x(126.9).y(37.5).build())
+                .build());
+        mvc.perform(get("/api/v1/articles/home").with(as(me.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].restaurantName").value("홈 식당"))
+                .andExpect(jsonPath("$.content[0].restaurant.placeName").value("홈 식당"))
+                .andExpect(jsonPath("$.content[0].restaurant.categoryName").value("음식점 > 양식"))
+                .andExpect(jsonPath("$.content[0].restaurant.roadAddressName").value("홈로 2"))
+                .andExpect(jsonPath("$.content[0].restaurant.addressName").value("홈동 2"))
+                .andExpect(jsonPath("$.content[0].restaurant.x").value(126.9))
+                .andExpect(jsonPath("$.content[0].restaurant.y").value(37.5));
+    }
 }
