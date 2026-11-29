@@ -141,6 +141,8 @@ public class SecurityConfig {
                 "Authorization"
         ));
         configuration.addExposedHeader("X-Access-Token");
+        // 내 정보 내려받기 파일 이름을 Client 가 읽는다
+        configuration.addExposedHeader("Content-Disposition");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
