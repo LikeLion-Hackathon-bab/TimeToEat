@@ -3,6 +3,7 @@ package com.example.timetoeat.global.auth.jwt;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.global.auth.model.Role;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import io.jsonwebtoken.*;
 import io.jsonwebtoken.security.Keys;
@@ -97,6 +98,38 @@ public class JwtProvider {
             // java.lang 쪽이라 jjwt 서명 예외를 잡지 못해 500 이 났다.
             throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
         }
+    }
+
+    /**
+     * Authorization 헤더로 온 access 토큰을 검증하고 내용을 돌려준다.
+     * 서명·만료 검사(validate)에 더해 아래 토큰도 INVALID_TOKEN(401)으로 막는다. 그냥 두면 NPE 등으로 500 이 난다.
+     * - typ 가 있는 토큰(refresh 등). 지금 access 토큰에는 typ 가 없다.
+     * - 만료 시각(exp)이 없는 토큰
+     * - 회원 번호(sub)·역할(role)이 없거나 잘못된 토큰, 문자열 클레임 타입이 틀린 토큰
+     */
+    public Claims validateAccess(String token) {
+        Claims claims;
+        try {
+            claims = this.getPayload(token);
+        } catch (ExpiredJwtException e) {
+            throw new CustomException(GlobalErrorCode.EXPIRED_TOKEN);
+        } catch (JwtException | IllegalArgumentException e) {
+            throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+        }
+        try {
+            if (claims.get("typ") != null || claims.getExpiration() == null) {
+                throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+            }
+            Long.valueOf(claims.getSubject());
+            Role.valueOf(claims.get("role", String.class));
+            claims.get("username", String.class);
+            claims.get("email", String.class);
+        } catch (CustomException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+        }
+        return claims;
     }
 
     public Claims getPayload(String token) {
