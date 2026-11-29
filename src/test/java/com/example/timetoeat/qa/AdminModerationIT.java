@@ -1,0 +1,261 @@
+package com.example.timetoeat.qa;
+
+import com.example.timetoeat.domain.article.entity.Article;
+import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
+import com.example.timetoeat.global.auth.jwt.JwtProvider;
+import com.example.timetoeat.global.auth.model.CustomOauth2User;
+import com.example.timetoeat.global.auth.model.Role;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.UUID;
+import java.util.concurrent.*;
+
+import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** 관리자 신고 처리(TimeToEat#334). E2E-25 2~4단계, E2E-36 신고 처리, TC-D108·D109·D111. */
+@AutoConfigureMockMvc
+class AdminModerationIT extends QaIntegrationSupport {
+    @Autowired MockMvc mvc;
+    @Autowired ArticleRepository articles;
+    @Autowired JwtProvider jwtProvider;
+
+    private RequestPostProcessor as(MemberEntity m, Role role) {
+        var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(m.getId(), m.getUsername(), m.getEmail(), role));
+        return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+    }
+
+    private RequestPostProcessor as(MemberEntity m) { return as(m, m.getRole()); }
+
+    private MemberEntity admin(String name) {
+        var m = member(name);
+        jdbc.update("update member set role='ROLE_ADMIN' where id=?", m.getId());
+        return members.findById(m.getId()).orElseThrow();
+    }
+
+    private long article(MemberEntity author) {
+        return articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/" + UUID.randomUUID() + ".png")
+                .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).build()).getId();
+    }
+
+    private long report(MemberEntity reporter, String type, long id, String reason) throws Exception {
+        mvc.perform(post("/api/v1/reports").with(as(reporter)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetType\":\"" + type + "\",\"targetId\":" + id + ",\"reason\":\"" + reason + "\"}"))
+                .andExpect(status().isCreated());
+        return jdbc.queryForObject("select max(id) from report where reporter_id=?", Long.class, reporter.getId());
+    }
+
+    private String resolveBody(String action, String note, Long version) {
+        return "{\"action\":\"" + action + "\"" + (note == null ? "" : ",\"note\":\"" + note + "\"")
+                + (version == null ? "" : ",\"version\":" + version) + "}";
+    }
+
+    @Test
+    void onlyAdminsReachAdminApi() throws Exception {
+        var user = member("김민준");
+        mvc.perform(get("/api/v1/admin/reports").with(as(user))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/audit-logs").with(as(user))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/admin/reports/1/resolve").with(as(user)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("DISMISS", null, null))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/admin/reports")).andExpect(status().isUnauthorized());
+        // 토큰에는 관리자 역할이 남아 있지만 DB에서 역할을 내렸다: 403
+        mvc.perform(get("/api/v1/admin/reports").with(as(user, Role.ROLE_ADMIN)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ADMIN_ONLY"));
+        // 실제 토큰(필터 경유)으로도 일반 회원은 403
+        String token = jwtProvider.generateAccessToken(user, new Date());
+        mvc.perform(get("/api/v1/admin/reports").header("Authorization", "Bearer " + token)).andExpect(status().isForbidden());
+        var adm = admin("관리자");
+        mvc.perform(get("/api/v1/admin/reports").header("Authorization", "Bearer " + jwtProvider.generateAccessToken(adm, new Date())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void hideArticleClosesAllReportsOnTargetAndIsAudited() throws Exception {
+        var adm = admin("운영자");
+        var a = member("최서연");
+        var c = member("박지윤");
+        var b = member("강태민");
+        befriend(b, a);
+        long art = article(b);
+        long r1 = report(a, "ARTICLE", art, "SEXUAL");
+        long r2 = report(c, "ARTICLE", art, "SPAM");
+
+        // 신고만으로는 아무 조치 없음
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+        assertEquals("ACTIVE", jdbc.queryForObject("select status from member where id=?", String.class, b.getId()));
+
+        mvc.perform(get("/api/v1/admin/reports").with(as(adm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[?(@.reportId==" + r1 + ")].sameTargetCount").value(hasItem(2)))
+                .andExpect(jsonPath("$.data.content[?(@.reportId==" + r1 + ")].targetMemberName").value(hasItem("강태민")));
+        mvc.perform(get("/api/v1/admin/reports/" + r1).with(as(adm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.target.exists").value(true))
+                .andExpect(jsonPath("$.data.target.hidden").value(false))
+                .andExpect(jsonPath("$.data.targetMember.username").value("강태민"))
+                .andExpect(jsonPath("$.data.version").value(0));
+
+        // 사유 없이 조치하면 400
+        mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("HIDE_CONTENT", " ", 0L))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MODERATION_REASON_REQUIRED"));
+        mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                        .content(resolveBody("HIDE_CONTENT", "선정적인 사진", 0L)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("ACTIONED"))
+                .andExpect(jsonPath("$.data.target.hidden").value(true))
+                .andExpect(jsonPath("$.data.history[0].action").value("CONTENT_HIDE"))
+                .andExpect(jsonPath("$.data.history[0].beforeState").value("VISIBLE"))
+                .andExpect(jsonPath("$.data.history[0].afterState").value("HIDDEN"))
+                .andExpect(jsonPath("$.data.history[0].adminId").value(adm.getId()));
+
+        // 같은 대상 두 번째 신고도 같이 닫힘. 신고자는 결과를 본다
+        assertEquals("ACTIONED", jdbc.queryForObject("select status from report where id=?", String.class, r2));
+        mvc.perform(get("/api/v1/reports/me").with(as(c))).andExpect(jsonPath("$.data[0].status").value("ACTIONED"));
+
+        // 숨긴 글: 상세·피드·프로필에서 빠지고 댓글도 못 단다(작성자 본인 포함)
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/articles/" + art).with(as(b))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/articles/" + art + "/comments").with(as(a))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/articles/by-author/" + b.getId()).with(as(a))).andExpect(jsonPath("$.content", hasSize(0)));
+        mvc.perform(get("/api/v1/articles/home").with(as(a))).andExpect(jsonPath("$.content[*].articleId", not(hasItem((int) art))));
+        mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"hi\"}")).andExpect(status().isNotFound());
+
+        // 이미 처리됨: 409
+        mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("DISMISS", null, null))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_ALREADY_RESOLVED"));
+
+        // 복구(이의 제기 뒤 재검토)
+        mvc.perform(patch("/api/v1/admin/articles/" + art + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"hidden\":false,\"reason\":\"재검토 결과 문제 없음\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hidden").value(false));
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/admin/audit-logs").with(as(adm))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].action").value("CONTENT_RESTORE"))
+                .andExpect(jsonPath("$.data.content[0].reason").value("재검토 결과 문제 없음"))
+                .andExpect(jsonPath("$.data.content[1].action").value("CONTENT_HIDE"));
+    }
+
+    @Test
+    void suspendBlocksMemberAndCanBeLifted() throws Exception {
+        var adm = admin("관리자2");
+        var a = member("이소율");
+        var b = member("정하준");
+        long r = report(a, "MEMBER", b.getId(), "FRAUD");
+
+        // 관리자는 정지할 수 없음
+        mvc.perform(patch("/api/v1/admin/members/" + adm.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SUSPENDED\",\"reason\":\"x\"}")).andExpect(status().isForbidden());
+        // 글 숨김은 회원 신고에 쓸 수 없음
+        mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("HIDE_CONTENT", "x", null))).andExpect(status().isBadRequest());
+        assertEquals("RECEIVED", jdbc.queryForObject("select status from report where id=?", String.class, r)); // 되돌려짐
+
+        mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("SUSPEND_MEMBER", "사기 거래 유도", null))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.targetMember.status").value("SUSPENDED"));
+        assertEquals("SUSPENDED", jdbc.queryForObject("select status from member where id=?", String.class, b.getId()));
+
+        // 정지된 회원의 실제 토큰 요청: 403 MEMBER_SUSPENDED
+        String token = "Bearer " + jwtProvider.generateAccessToken(b, new Date());
+        mvc.perform(get("/api/v1/blocks").header("Authorization", token))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("MEMBER_SUSPENDED"));
+
+        // WITHDRAWN 으로는 못 바꿈, 사유 필수
+        mvc.perform(patch("/api/v1/admin/members/" + b.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"WITHDRAWN\",\"reason\":\"x\"}")).andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/v1/admin/members/" + b.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"ACTIVE\"}")).andExpect(status().isBadRequest());
+        mvc.perform(patch("/api/v1/admin/members/" + b.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\",\"reason\":\"이의 제기 받아들임\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ACTIVE"));
+        mvc.perform(get("/api/v1/blocks").header("Authorization", token)).andExpect(status().isOk());
+
+        assertEquals(2, jdbc.queryForObject("select count(*) from moderation_action where target_type='MEMBER' and target_id=?",
+                Integer.class, b.getId()));
+    }
+
+    @Test
+    void hiddenCommentDropsWithRepliesAndDismissChangesNothing() throws Exception {
+        var adm = admin("관리자3");
+        var a = member("윤서준");
+        var b = member("한지민");
+        long art = article(a);
+        mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(b)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"욕설\"}")).andExpect(status().is2xxSuccessful());
+        long cmt = jdbc.queryForObject("select max(id) from article_comment where author_id=?", Long.class, b.getId());
+        mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"답글\",\"parentCommentId\":" + cmt + "}")).andExpect(status().is2xxSuccessful());
+
+        long r = report(a, "COMMENT", cmt, "ABUSE");
+        long other = report(b, "ARTICLE", art, "SPAM");
+        mvc.perform(post("/api/v1/admin/reports/" + other + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("DISMISS", null, null))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DISMISSED"));
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+
+        mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("HIDE_CONTENT", "욕설", null))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/articles/" + art + "/comments").with(as(a))).andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+        mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"content\":\"또\",\"parentCommentId\":" + cmt + "}")).andExpect(status().isNotFound());
+        mvc.perform(patch("/api/v1/admin/comments/" + cmt + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"hidden\":false,\"reason\":\"복구\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/articles/" + art + "/comments").with(as(a))).andExpect(jsonPath("$", hasSize(2)));
+    }
+
+    @Test
+    void twoAdminsAtOnceOnlyOneWins() throws Exception {
+        var adm1 = admin("관리자4");
+        var adm2 = admin("관리자5");
+        var a = member("오세훈");
+        var b = member("서민지");
+        long r = report(a, "MEMBER", b.getId(), "ABUSE");
+
+        // 낡은 버전으로 처리하면 409
+        mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm1)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("DISMISS", null, 7L))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_CONFLICT"));
+
+        var pool = Executors.newFixedThreadPool(2);
+        var start = new CountDownLatch(1);
+        var futures = new ArrayList<Future<Integer>>();
+        for (var adm : new MemberEntity[]{adm1, adm2}) {
+            String action = adm == adm1 ? "SUSPEND_MEMBER" : "DISMISS";
+            futures.add(pool.submit(() -> {
+                start.await();
+                return mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm))
+                        .contentType(MediaType.APPLICATION_JSON).content(resolveBody(action, "동시", 0L)))
+                        .andReturn().getResponse().getStatus();
+            }));
+        }
+        start.countDown();
+        var codes = new ArrayList<Integer>();
+        for (var f : futures) codes.add(f.get(30, TimeUnit.SECONDS));
+        pool.shutdown();
+        assertTrue(codes.contains(200), codes.toString());
+        assertTrue(codes.contains(409), codes.toString());
+        // 조치 기록은 하나. 진 쪽의 조치는 되돌려졌다
+        assertEquals(1, jdbc.queryForObject("select count(*) from moderation_action where report_id=?", Integer.class, r));
+        String result = jdbc.queryForObject("select status from report where id=?", String.class, r);
+        String member = jdbc.queryForObject("select status from member where id=?", String.class, b.getId());
+        assertEquals(result.equals("ACTIONED") ? "SUSPENDED" : "ACTIVE", member);
+    }
+}
