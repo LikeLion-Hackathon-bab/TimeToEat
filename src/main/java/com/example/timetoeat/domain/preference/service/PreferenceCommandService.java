@@ -53,6 +53,8 @@ public class PreferenceCommandService {
 
         // 알레르기는 건강 정보라 따로 동의한 회원만 저장한다(개인정보 보호법 제23조).
         if (!allergies.isEmpty() || !customAllergies.isEmpty()) {
+            // 동의 철회와 줄을 세운다(회원 행 잠금). 가입 저장에서 이미 잠갔으면 같은 트랜잭션이라 그대로 지나간다.
+            em.find(MemberEntity.class, memberId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
             agreementQueryService.requireAllergyConsent(memberId);
         }
 
