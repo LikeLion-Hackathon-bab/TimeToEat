@@ -43,6 +43,10 @@ public class ArticleComment extends BaseTimeEntity {
     @Column(nullable = false, length = 500)
     private String content;
 
+    /** 관리자가 숨긴 시각. 숨긴 댓글과 그 답글은 댓글 목록에서 빠진다(TimeToEat#334). */
+    @Column(name = "hidden_at")
+    private java.time.LocalDateTime hiddenAt;
+
     /** 마지막으로 고친 시각. 고친 적 없으면 NULL. */
     @Column(name = "edited_at")
     private LocalDateTime editedAt;
@@ -63,6 +67,11 @@ public class ArticleComment extends BaseTimeEntity {
     public boolean isWrittenBy(Long memberId) {
         return author != null && author.getId().equals(memberId);
     }
+
+    public boolean isHidden() { return hiddenAt != null; }
+
+    /** 관리자 숨김·복구. */
+    public void setHidden(boolean hidden, java.time.LocalDateTime now) { this.hiddenAt = hidden ? now : null; }
 
     public boolean isDeleted() {
         return deletedAt != null;
