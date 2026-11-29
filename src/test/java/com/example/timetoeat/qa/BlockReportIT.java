@@ -128,7 +128,13 @@ class BlockReportIT extends QaIntegrationSupport {
         mvc.perform(delete("/api/v1/blocks/" + b.getId()).with(as(a))).andExpect(status().isNoContent());
         mvc.perform(delete("/api/v1/blocks/" + b.getId()).with(as(a))).andExpect(status().isNoContent());
         assertEquals(0, jdbc.queryForObject("select count(*) from member_block where blocker_id=?", Integer.class, a.getId()));
-        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+        // 해제해도 친구는 저절로 돌아오지 않는다(TC-D015). 친구가 아니므로 b의 글도 볼 수 없다.
+        mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isNotFound());
+        // c와의 친구 관계는 그대로
+        assertFalse(friends.friendIdsOf(a.getId()).contains(b.getId()));
+        assertFalse(friends.friendIdsOf(b.getId()).contains(a.getId()));
+        assertFalse(friends.areFriends(a.getId(), b.getId()));
+        assertTrue(friends.friendIdsOf(a.getId()).contains(c.getId()));
     }
 
     @Test
@@ -240,5 +246,20 @@ class BlockReportIT extends QaIntegrationSupport {
         assertEquals(1, created);
         assertEquals(7, conflict);
         assertEquals(1, jdbc.queryForObject("select count(*) from report where reporter_id=?", Integer.class, r.getId()));
+    }
+
+    @Test
+    void blockedPairCannotBecomeFriendsWithACode() throws Exception {
+        var a = member("차단코드A");
+        var b = member("차단코드B");
+        var res = mvc.perform(post("/api/v1/referrals").with(as(b))).andExpect(status().isOk()).andReturn();
+        String code = com.jayway.jsonpath.JsonPath.read(res.getResponse().getContentAsString(), "$.data.code");
+        mvc.perform(put("/api/v1/blocks/" + a.getId()).with(as(b))).andExpect(status().isNoContent());
+
+        // 차단당한 a가 b의 코드를 등록해도 거절. 코드와 a의 등록 기회는 쓰이지 않는다
+        mvc.perform(post("/api/v1/referrals/redeem").param("code", code).with(as(a)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REFERRAL_UNLINKED_PAIR"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, a.getId()));
     }
 }
