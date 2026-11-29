@@ -24,6 +24,12 @@ import java.util.Optional;
 @Transactional
 public class MealSuggestionService {
 
+    /**
+     * 이보다 신뢰도가 낮은 후보는 저장하지 않는다. 음식이 아닌 사진에도 인식 서버가 0.0 근처 후보 3개를 줄 때가 있다.
+     * 걸러서 남는 게 없으면 후보 행을 만들지 않는다(GET 204).
+     */
+    static final double MIN_CANDIDATE_CONFIDENCE = 0.05;
+
     private final ArticleRepository articleRepository;
     private final MealSuggestionRepository suggestionRepository;
     private final MealLogRepository mealLogRepository;
@@ -42,9 +48,11 @@ public class MealSuggestionService {
         if (existing.isPresent() && existing.get().isSettledByAuthor()) {
             return false;
         }
-        List<FoodCandidate> candidates = result.getCandidates();
+        List<FoodCandidate> candidates = result.getCandidates() == null ? List.of() : result.getCandidates().stream()
+                .filter(c -> c.confidence() >= MIN_CANDIDATE_CONFIDENCE)
+                .toList();
         boolean saved = false;
-        if (candidates != null && !candidates.isEmpty()) {
+        if (!candidates.isEmpty()) {
             if (existing.isPresent()) {
                 existing.get().refreshCandidates(candidates);
             } else {

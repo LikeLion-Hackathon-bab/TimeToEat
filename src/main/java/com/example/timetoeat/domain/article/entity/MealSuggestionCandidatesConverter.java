@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.article.entity;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
@@ -13,7 +14,9 @@ import java.util.List;
 @Converter
 public class MealSuggestionCandidatesConverter implements AttributeConverter<List<FoodCandidate>, String> {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    // 나중에 후보에 필드가 늘어도 예전 서버가 읽다가 실패하지 않게 모르는 필드는 버린다
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private static final TypeReference<List<FoodCandidate>> TYPE = new TypeReference<>() {};
 
     @Override
