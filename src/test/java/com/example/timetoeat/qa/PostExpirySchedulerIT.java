@@ -31,6 +31,8 @@ import static org.mockito.Mockito.*;
  * 브로커 대신 발행 시점에 ExpiredEventHandler를 바로 실행해, 만료 → Socket 방 생성 요청까지 한 번에 본다.
  * 발행은 커밋 뒤 별도 스레드에서 일어나므로(R18-1) Socket 호출은 timeout 으로 기다리고, '한 번만'은 after 로 본다.
  */
+// 모임 알림 스케줄러가 시험 도중 RabbitTemplate 을 불러 아래 스텁 설정과 겹치면 UnfinishedStubbing 이 난다. 이 시험에서는 끈다
+@org.springframework.test.context.TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
 class PostExpirySchedulerIT extends QaIntegrationSupport {
     @Autowired PostExpirySweeper sweeper;
     @Autowired ExpiredEventHandler expiredHandler;
@@ -40,9 +42,13 @@ class PostExpirySchedulerIT extends QaIntegrationSupport {
 
     @BeforeEach
     void runExpiredHandlerInline() {
-        doNothing().when(rabbit).send(anyString(), anyString(), any(Message.class)); // 실제 브로커로는 보내지 않는다
-        doAnswer(inv -> { expiredHandler.handle((PostExpiredEvent) rabbit.getMessageConverter().fromMessage(inv.getArgument(2))); return null; })
-                .when(rabbit).send(anyString(), eq("post.event.expired"), any(Message.class));
+        // 실제 브로커로는 보내지 않고, 만료 이벤트만 바로 처리한다. 스텁을 한 번에 걸어 다른 스레드 호출과 겹칠 틈을 줄인다
+        doAnswer(inv -> {
+            if ("post.event.expired".equals(inv.getArgument(1))) {
+                expiredHandler.handle((PostExpiredEvent) rabbit.getMessageConverter().fromMessage(inv.getArgument(2)));
+            }
+            return null;
+        }).when(rabbit).send(anyString(), anyString(), any(Message.class));
     }
 
     private String status(long postId) {
