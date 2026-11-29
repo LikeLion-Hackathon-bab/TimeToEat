@@ -42,8 +42,13 @@ public class MenuRecommendationService {
 
     /** excludeCodes 는 exclude_menus 로 가고 결과에서도 빠진다. 실패는 503. */
     public MenuRecommendationResponse fetch(Long meId, int topK, List<String> excludeCodes) {
+        return fetch(meId, topK, excludeCodes, EXCLUDE_DAYS);
+    }
+
+    /** excludeDays 0 이면 AI 서버가 최근 식사를 따로 빼지 않는다(PENALIZE). */
+    public MenuRecommendationResponse fetch(Long meId, int topK, List<String> excludeCodes, int excludeDays) {
         try {
-            return gateway.recommendForMember(meId, EXCLUDE_DAYS, topK, excludeCodes);
+            return gateway.recommendForMember(meId, excludeDays, topK, excludeCodes);
         } catch (RuntimeException e) {
             log.warn("AI recommend failed member={} msg={}", meId, e.getMessage());
             throw unavailable();

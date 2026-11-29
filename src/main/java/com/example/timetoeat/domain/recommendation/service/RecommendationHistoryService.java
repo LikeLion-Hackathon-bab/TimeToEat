@@ -107,7 +107,8 @@ public class RecommendationHistoryService {
         List<String> exclude = mode == RecentMode.EXCLUDE
                 ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
                 : notInterested;
-        MenuRecommendationResponse answer = menus.fetch(meId, k, exclude); // 실패하면 503, 행 없음
+        int excludeDays = mode == RecentMode.EXCLUDE ? MenuRecommendationService.EXCLUDE_DAYS : 0;
+        MenuRecommendationResponse answer = menus.fetch(meId, k, exclude, excludeDays); // 실패하면 503, 행 없음
         List<MenuRecommendationResponse.Item> raw = answer == null || answer.items() == null ? List.of() : answer.items();
         List<String> excluded = answer == null || answer.excludedCodes() == null ? exclude : answer.excludedCodes();
         List<RecommendedItem> items = RecommendedItem.rank(raw, recent, mode);

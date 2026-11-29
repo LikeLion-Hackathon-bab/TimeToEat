@@ -185,7 +185,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         assertThat(ex.get("items").findValuesAsText("code"), not(hasItem("03011010")));
 
         var pen = recommend(me, "?recentMode=PENALIZE");
-        verify(gateway).recommendForMember(eq(me), eq(3), eq(5), eq(List.of()));
+        verify(gateway).recommendForMember(eq(me), eq(0), eq(5), eq(List.of()));
         assertEquals("PENALIZE", pen.get("recentMode").asText());
         var items = pen.get("items");
         assertEquals(4, items.size());
