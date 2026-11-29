@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class CouponRedemptionIT extends QaIntegrationSupport {
     @Autowired CouponCommandService coupons;
     @Autowired CouponRedemptionService redemption;
+    @Autowired com.example.timetoeat.domain.coupon.service.CouponCodeExpirer expirer;
     @Autowired MerchantRedemptionService merchant;
     @Autowired DataSource dataSource;
     @Autowired com.example.timetoeat.domain.member.service.WithdrawalDataEraser eraser;
@@ -281,7 +282,7 @@ class CouponRedemptionIT extends QaIntegrationSupport {
     @Test
     void manyMembersRequestingCodesAtOnceAllSucceed() throws Exception {
         jdbc.update("update coupon_redemption set status='CANCELLED' where status='PENDING'");
-        int n = 12;
+        int n = 30;
         List<MemberEntity> people = new ArrayList<>();
         List<Long> ids = new ArrayList<>();
         for (int i = 0; i < n; i++) {
@@ -290,15 +291,34 @@ class CouponRedemptionIT extends QaIntegrationSupport {
             ids.add(coupons.issueRewardCoupon(m.getId(), "WEEK").getCouponId());
         }
         var pool = Executors.newFixedThreadPool(n);
-        var go = new CountDownLatch(1);
-        List<Future<?>> fs = new ArrayList<>();
-        for (int i = 0; i < n; i++) {
-            final int k = i;
-            fs.add(pool.submit(() -> { go.await(); return redemption.start(people.get(k).getId(), ids.get(k)); }));
+        // 세 번 돌린다. 둘째부터는 앞 판 코드가 시간이 지난 PENDING 으로 남아 있다(예전엔 이 행들을 서로 잠가 교착)
+        for (int round = 0; round < 3; round++) {
+            jdbc.update("update coupon_redemption set expires_at = ? where status='PENDING'", LocalDateTime.now().minusSeconds(1));
+            var go = new CountDownLatch(1);
+            List<Future<?>> fs = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                final int k = i;
+                fs.add(pool.submit(() -> { go.await(); return redemption.start(people.get(k).getId(), ids.get(k)); }));
+            }
+            go.countDown();
+            for (var f : fs) assertNotNull(f.get(60, TimeUnit.SECONDS));
+            assertEquals(n, jdbc.queryForObject("select count(*) from coupon_redemption where status='PENDING'", Integer.class)); // 앞 판 코드는 새 코드로 취소됨
         }
-        go.countDown();
-        for (var f : fs) assertNotNull(f.get(30, TimeUnit.SECONDS));
         pool.shutdown();
-        assertEquals(n, jdbc.queryForObject("select count(*) from coupon_redemption where status='PENDING'", Integer.class));
+    }
+
+    @Test
+    void expirerMarksOnlyCodesWhoseTimeIsUp() {
+        jdbc.update("update coupon_redemption set status='CANCELLED' where status='PENDING'");
+        var a = member("만료정리가");
+        var b = member("만료정리나");
+        Long ca = coupons.issueRewardCoupon(a.getId(), "WEEK").getCouponId();
+        Long cb = coupons.issueRewardCoupon(b.getId(), "WEEK").getCouponId();
+        var old = redemption.start(a.getId(), ca);
+        var live = redemption.start(b.getId(), cb);
+        jdbc.update("update coupon_redemption set expires_at = ? where id=?", LocalDateTime.now().minusSeconds(1), old.getRedemptionId());
+        expirer.expire();
+        assertEquals("EXPIRED", jdbc.queryForObject("select status from coupon_redemption where id=?", String.class, old.getRedemptionId()));
+        assertEquals("PENDING", jdbc.queryForObject("select status from coupon_redemption where id=?", String.class, live.getRedemptionId()));
     }
 }
