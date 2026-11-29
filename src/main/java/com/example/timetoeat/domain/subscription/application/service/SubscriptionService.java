@@ -33,12 +33,19 @@ public class SubscriptionService implements SubscriptionUseCase {
     private final ParticipationRepository participations;
     private final JoinRequestRepository joinRequests;
     private final Clock clock;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
 
     static final int MAX_LIVE_SUBSCRIPTIONS = 50;
 
     @Transactional
     @Override
     public void subscribe(MemberId memberId, PostId postId) {
+        // 같은 회원의 구독은 회원 행 잠금으로 한 줄로 세운다. 동시에 눌러도 중복 저장(유일 키 500)이나
+        // 상한 넘김이 생기지 않는다. 다른 잠금은 잡지 않아 교착이 생기지 않는다.
+        // 트랜잭션의 첫 문장이어야 한다: MySQL REPEATABLE READ 는 첫 일반 SELECT 때 스냅숏을 잡으므로,
+        // 잠금 뒤에 읽어야 앞 사람이 넣은 구독이 보인다
+        members.findByIdForUpdate(memberId.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."));
         var post = posts.findById(postId.getId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
         if (post.getMember().getId().equals(memberId.getId()))
