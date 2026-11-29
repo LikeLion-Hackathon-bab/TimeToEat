@@ -68,6 +68,7 @@ public class Article extends BaseTimeEntity {
     // 공개 범위. VARCHAR 로 둬 값이 늘어도 ALTER 가 필요 없다(article_visibility.sql).
     @Enumerated(EnumType.STRING)
     @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @org.hibernate.annotations.ColumnDefault("'FRIENDS'") // SQL 과 같은 기본값. 공개 범위를 모르는 INSERT 도 친구 공개가 된다
     @Column(name = "visibility", nullable = false, length = 16)
     private ArticleVisibility visibility = ArticleVisibility.FRIENDS;
 
