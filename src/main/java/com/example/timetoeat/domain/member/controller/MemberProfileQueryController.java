@@ -42,7 +42,9 @@ public class MemberProfileQueryController {
     }
 
     @GetMapping("/{memberId}/profile/detail")
-    public ApiResponse<ProfileDetailResponse> getProfileDetail(@PathVariable @Positive Long memberId) {
-        return ApiResponse.success(queryService.getProfileDetail(memberId));
+    public ApiResponse<ProfileDetailResponse> getProfileDetail(
+            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @PathVariable @Positive Long memberId) {
+        return ApiResponse.success(queryService.getProfileDetail(meId, memberId));
     }
 }
