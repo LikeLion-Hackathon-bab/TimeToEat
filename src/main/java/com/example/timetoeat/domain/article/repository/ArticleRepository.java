@@ -42,6 +42,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     );
 
     // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
+    /** 관리자 숨김·복구. 이 칸만 바꿔 좋아요·댓글 수를 덮어쓰지 않는다. */
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.hiddenAt = :at where a.id = :id")
+    int updateHiddenAt(@Param("id") Long id, @Param("at") java.time.LocalDateTime at);
+
     @Modifying(flushAutomatically = true)
     @Query("update Article a set a.likeCount = a.likeCount + 1 where a.id = :id")
     int increaseLikeCount(@Param("id") Long id);

@@ -23,6 +23,15 @@ public interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
     @Query("select m from MemberEntity m where m.id = :id")
     Optional<MemberEntity> findByIdForUpdate(@Param("id") Long id);
 
+    /** 관리자 정지·해제. 상태 칸만 바꿔 다른 요청이 고친 칸을 덮어쓰지 않는다. 탈퇴 회원은 바꾸지 않는다. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("""
+            update MemberEntity m set m.status = :next, m.statusChangedAt = :at
+            where m.id = :id and (m.status is null or m.status <> com.example.timetoeat.domain.member.entity.MemberStatus.WITHDRAWN)
+            """)
+    int updateStatus(@Param("id") Long id, @Param("next") com.example.timetoeat.domain.member.entity.MemberStatus next,
+                     @Param("at") java.time.LocalDateTime at);
+
     /** 회원 상태만 읽는다(토큰 필터가 요청마다 부름). 회원이 없으면 비어 있다. */
     @Query("select m.status from MemberEntity m where m.id = :id")
     Optional<com.example.timetoeat.domain.member.entity.MemberStatus> findStatusById(@Param("id") Long id);

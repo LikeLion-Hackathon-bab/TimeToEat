@@ -20,8 +20,9 @@ public class JwtAccessDeniedHandler implements AccessDeniedHandler {
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException accessDeniedException) throws IOException, ServletException {
         // 보안 기록: 권한 없는 접근(예: 일반 회원의 /api/v1/admin/**). 토큰·본문은 남기지 않는다.
         var auth = SecurityContextHolder.getContext().getAuthentication();
-        log.warn("access denied: {} {} principal={}", request.getMethod(), request.getRequestURI(),
-                auth == null ? null : auth.getName());
+        Object principal = auth == null ? null : auth.getPrincipal();
+        Long memberId = principal instanceof com.example.timetoeat.global.auth.model.CustomOauth2User u ? u.getMemberId() : null;
+        log.warn("access denied: {} {} memberId={}", request.getMethod(), request.getRequestURI(), memberId);
         ErrorResponseWriter.write(response, GlobalErrorCode.INVALID_PERMISSION);
     }
 }

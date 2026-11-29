@@ -126,6 +126,9 @@ class AdminModerationIT extends QaIntegrationSupport {
 
         // 같은 대상 두 번째 신고도 같이 닫힘. 신고자는 결과를 본다
         assertEquals("ACTIONED", jdbc.queryForObject("select status from report where id=?", String.class, r2));
+        // 함께 닫힌 신고도 감사 기록이 남는다
+        assertEquals("REPORT_BULK_CLOSE", jdbc.queryForObject(
+                "select action from moderation_action where report_id=?", String.class, r2));
         mvc.perform(get("/api/v1/reports/me").with(as(c))).andExpect(jsonPath("$.data[0].status").value("ACTIONED"));
 
         // 숨긴 글: 상세·피드·프로필에서 빠지고 댓글도 못 단다(작성자 본인 포함)
@@ -139,7 +142,7 @@ class AdminModerationIT extends QaIntegrationSupport {
 
         // 이미 처리됨: 409
         mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
-                .content(resolveBody("DISMISS", null, null))).andExpect(status().isConflict())
+                .content(resolveBody("DISMISS", "다시", null))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REPORT_ALREADY_RESOLVED"));
 
         // 복구(이의 제기 뒤 재검토)
@@ -207,8 +210,12 @@ class AdminModerationIT extends QaIntegrationSupport {
 
         long r = report(a, "COMMENT", cmt, "ABUSE");
         long other = report(b, "ARTICLE", art, "SPAM");
+        // 문제 없음도 사유가 있어야 한다
         mvc.perform(post("/api/v1/admin/reports/" + other + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
-                .content(resolveBody("DISMISS", null, null))).andExpect(status().isOk())
+                .content(resolveBody("DISMISS", null, null))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MODERATION_REASON_REQUIRED"));
+        mvc.perform(post("/api/v1/admin/reports/" + other + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content(resolveBody("DISMISS", "문제 없음", null))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("DISMISSED"));
         mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
 
@@ -233,7 +240,7 @@ class AdminModerationIT extends QaIntegrationSupport {
 
         // 낡은 버전으로 처리하면 409
         mvc.perform(post("/api/v1/admin/reports/" + r + "/resolve").with(as(adm1)).contentType(MediaType.APPLICATION_JSON)
-                .content(resolveBody("DISMISS", null, 7L))).andExpect(status().isConflict())
+                .content(resolveBody("DISMISS", "낡은 버전", 7L))).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REPORT_CONFLICT"));
 
         var pool = Executors.newFixedThreadPool(2);
@@ -259,5 +266,67 @@ class AdminModerationIT extends QaIntegrationSupport {
         String result = jdbc.queryForObject("select status from report where id=?", String.class, r);
         String member = jdbc.queryForObject("select status from member where id=?", String.class, b.getId());
         assertEquals(result.equals("ACTIONED") ? "SUSPENDED" : "ACTIVE", member);
+    }
+
+    /** 리뷰 지적: 같은 대상의 서로 다른 신고를 두 관리자가 동시에 처리해도 교착·500 없이 한쪽만 이긴다. */
+    @Test
+    void twoAdminsOnDifferentReportsOfSameTarget() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            var adm1 = admin("관리자6" + round);
+            var adm2 = admin("관리자7" + round);
+            var a = member("신고자A" + round);
+            var c = member("신고자C" + round);
+            var b = member("대상" + round);
+            long r1 = report(a, "MEMBER", b.getId(), "ABUSE");
+            long r2 = report(c, "MEMBER", b.getId(), "SPAM");
+
+            var pool = Executors.newFixedThreadPool(2);
+            var start = new CountDownLatch(1);
+            var futures = new ArrayList<Future<Integer>>();
+            futures.add(pool.submit(() -> {
+                start.await();
+                return mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm1))
+                        .contentType(MediaType.APPLICATION_JSON).content(resolveBody("SUSPEND_MEMBER", "욕설", 0L)))
+                        .andReturn().getResponse().getStatus();
+            }));
+            futures.add(pool.submit(() -> {
+                start.await();
+                return mvc.perform(post("/api/v1/admin/reports/" + r2 + "/resolve").with(as(adm2))
+                        .contentType(MediaType.APPLICATION_JSON).content(resolveBody("DISMISS", "문제 없음", 0L)))
+                        .andReturn().getResponse().getStatus();
+            }));
+            start.countDown();
+            var codes = new ArrayList<Integer>();
+            for (var f : futures) codes.add(f.get(60, TimeUnit.SECONDS));
+            pool.shutdown();
+            assertEquals(1, codes.stream().filter(x -> x == 200).count(), codes.toString());
+            assertEquals(1, codes.stream().filter(x -> x == 409).count(), codes.toString());
+            // 두 신고는 같은 결과로 닫혔고, 조치 기록은 신고마다 하나씩
+            String s1 = jdbc.queryForObject("select status from report where id=?", String.class, r1);
+            String s2 = jdbc.queryForObject("select status from report where id=?", String.class, r2);
+            assertEquals(s1, s2);
+            assertEquals(1, jdbc.queryForObject("select count(*) from moderation_action where report_id=?", Integer.class, r1));
+            assertEquals(1, jdbc.queryForObject("select count(*) from moderation_action where report_id=?", Integer.class, r2));
+            String member = jdbc.queryForObject("select status from member where id=?", String.class, b.getId());
+            assertEquals(s1.equals("ACTIONED") ? "SUSPENDED" : "ACTIVE", member);
+        }
+    }
+
+    /** 리뷰 지적: 숨김이 그 사이 늘어난 좋아요·댓글 수를 옛 값으로 덮지 않는다. */
+    @Test
+    void hidingKeepsCountersChangedMeanwhile() throws Exception {
+        var adm = admin("관리자8");
+        var a = member("작성자8");
+        long art = article(a);
+        // 다른 요청이 숫자를 바꾼 상황(엔티티를 거치지 않는 UPDATE)
+        jdbc.update("update article set like_count = 5, comment_count = 3 where id=?", art);
+        Long version = jdbc.queryForObject("select version from article where id=?", Long.class, art);
+        mvc.perform(patch("/api/v1/admin/articles/" + art + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"hidden\":true,\"reason\":\"광고\"}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hidden").value(true));
+        assertEquals(5, jdbc.queryForObject("select like_count from article where id=?", Integer.class, art));
+        assertEquals(3, jdbc.queryForObject("select comment_count from article where id=?", Integer.class, art));
+        // 엔티티 전체 저장이 아니라 숨김 칸만 바꿨다(전체 저장이면 버전이 오른다)
+        assertEquals(version, jdbc.queryForObject("select version from article where id=?", Long.class, art));
     }
 }
