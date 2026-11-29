@@ -8,7 +8,7 @@ COPY data/meta.json tools/fetch_model.py ./
 RUN python fetch_model.py meta.json /models/vision && rm -rf /root/.cache/huggingface
 
 FROM python:3.11-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 FOOD_CLIP_MODEL=/models/vision
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf FOOD_CLIP_MODEL=/models/vision
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -r -u 10001 app

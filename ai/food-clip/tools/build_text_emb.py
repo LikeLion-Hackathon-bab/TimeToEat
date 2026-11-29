@@ -1,4 +1,4 @@
-"""data/labels.tsv 와 meta.json 의 문장으로 메뉴 문장 임베딩(data/text_emb.npy)을 만든다.
+"""data/labels.tsv 와 meta.json 의 문장으로 메뉴 문장 임베딩(data/text_emb.npy)을, negatives.txt 로 음식 아닌 문장 임베딩(neg_emb.npy)을 만든다.
 메뉴를 더하거나 영어 설명·문장을 바꿀 때 돌린다. 전체 모델(글자 쪽 포함)이 필요하다.
   pip install torch transformers sentencepiece protobuf
   python tools/build_text_emb.py            # Hugging Face 에서 고정 리비전을 받는다
@@ -25,6 +25,11 @@ for code, label, en in rows:
         e = torch.nn.functional.normalize(model.get_text_features(**x), dim=-1).mean(0)
     out.append(torch.nn.functional.normalize(e, dim=0).numpy())
 np.save(D / "text_emb.npy", np.stack(out).astype(np.float32))
+neg = [l.strip() for l in (D / "negatives.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+x = proc(text=neg, return_tensors="pt", padding="max_length", max_length=64, truncation=True)
+with torch.no_grad():
+    ne = torch.nn.functional.normalize(model.get_text_features(**x), dim=-1).numpy()
+np.save(D / "neg_emb.npy", ne.astype(np.float32))
 meta["logit_scale"] = round(float(model.logit_scale.exp()), 3)
 (D / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(len(out), "labels")

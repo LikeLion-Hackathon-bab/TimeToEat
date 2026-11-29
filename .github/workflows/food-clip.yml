@@ -9,6 +9,7 @@ on:
     branches: ['dev']
     paths:
       - 'ai/food-clip/**'
+      - '.github/workflows/food-clip.yml'
 
 permissions:
   contents: read

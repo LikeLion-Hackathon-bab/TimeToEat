@@ -5,11 +5,14 @@ import requests
 
 d, out = sys.argv[1], sys.argv[2]
 url = sys.argv[3] if len(sys.argv) > 3 else "http://localhost:8000/v1/infer"
+# 같은 메뉴가 코드 두 개로 있던 것(소머리국밥)은 labels.tsv 에 하나만 남겼다
+ALIAS = {"04011009": "01015017"}
 res = []
-for f in sorted(glob.glob(os.path.join(d, "*-480.webp"))):
+for f in sorted(glob.glob(os.path.join(d, os.environ.get("EVAL_GLOB", "*-480.webp")))):
     if "-v" in os.path.basename(f):  # 사진을 바꾼 메뉴(예: 01015015-v2)는 처음 사진만 써서 메뉴당 1장으로 맞춘다
         continue
     code = os.path.basename(f).split("-")[0]
+    code = ALIAS.get(code, code)
     t = time.time()
     with open(f, "rb") as fp:
         r = requests.post(url, data={"user_id": "1"}, files={"image": ("a.jpg", fp, "image/jpeg")}, timeout=30)

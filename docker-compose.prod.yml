@@ -79,10 +79,11 @@ services:
   food-ai:
     # 메뉴 사진 인식. ai/food-clip (SigLIP 다국어 제로샷). 되돌릴 때는 image: gosua/food-ai:1.3.4 로 바꾼다.
     build: ./ai/food-clip
-    image: babmukdang/food-clip:local
+    image: food-clip:local
+    pull_policy: build
     container_name: food-ai
-    ports:
-      - "8000:8000"   # ← 추가
+    mem_limit: 1g      # 평소 약 400MiB, 25MP 사진에서 약 800MB
+    # 밖으로 포트를 열지 않는다. Spring 은 같은 네트워크에서 food-ai:8000 으로 부른다.
     networks: [ my-network ]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5); sys.exit(0 if r.getcode()==200 else 1)"]

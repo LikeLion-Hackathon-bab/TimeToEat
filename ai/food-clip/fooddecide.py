@@ -4,17 +4,21 @@ import numpy as np
 UNKNOWN = "00000000"
 
 
-def softmax_scores(image_emb: np.ndarray, text_emb: np.ndarray, scale: float) -> np.ndarray:
+def softmax_scores(image_emb, text_emb, scale, neg_emb=None):
+    """메뉴 문장과 음식 아닌 문장을 함께 놓고 softmax 한다.
+    돌려주는 값: (메뉴별 확률, 음식 아닌 쪽 확률 합). 둘을 더하면 1."""
     v = image_emb / np.linalg.norm(image_emb)
-    s = (text_emb @ v) * scale
+    allt = text_emb if neg_emb is None or len(neg_emb) == 0 else np.vstack([text_emb, neg_emb])
+    s = (allt @ v) * scale
     s = np.exp(s - s.max())
-    return s / s.sum()
+    p = s / s.sum()
+    n = len(text_emb)
+    return p[:n], float(p[n:].sum())
 
 
-def decide(probs: np.ndarray, codes, labels, top_k: int = 3, threshold: float = 0.5):
-    """top_k 후보를 돌려주고, 1등 확률이 threshold 이상일 때만 decided 를 채운다.
-    398장 측정에서 0.5 는 정답 30%·오답 58건으로, 예전 모델(정답 22%·오답 66건)보다 둘 다 낫다."""
+def decide(probs, codes, labels, top_k=3, threshold=0.5, not_food=0.0):
+    """메뉴 top_k 후보를 돌려준다. 1등 메뉴 확률이 threshold 이상이고 음식 아닌 쪽보다 클 때만 decided 를 채운다."""
     order = np.argsort(-probs)[:top_k]
     cands = [{"code": codes[i], "label": labels[i], "confidence": float(probs[i])} for i in order]
-    decided = cands[0] if cands and cands[0]["confidence"] >= threshold else None
-    return decided, cands
+    ok = cands and cands[0]["confidence"] >= threshold and cands[0]["confidence"] > not_food
+    return (cands[0] if ok else None), cands

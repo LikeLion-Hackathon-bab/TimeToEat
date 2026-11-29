@@ -1,13 +1,13 @@
 """메뉴 사진 인식 서버. gosua/food-ai:1.3.4 와 같은 주소·요청·응답 형식을 쓴다.
 POST /v1/infer (multipart: user_id, image) → {request_id, user_id, decided, candidates, all_detections, inference_time_ms}
 모델: SigLIP 다국어(Apache-2.0) 제로샷. 메뉴 문장 임베딩은 data/text_emb.npy 에 미리 만들어 둔다."""
-import io, json, os, time, uuid
+import io, json, os, time, uuid, warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from fooddecide import decide, softmax_scores
 
@@ -16,6 +16,9 @@ MODEL_DIR = os.environ.get("FOOD_CLIP_MODEL", "/models/vision")
 THRESHOLD = float(os.environ.get("FOOD_CLIP_THRESHOLD", "0.5"))
 TOP_K = int(os.environ.get("FOOD_CLIP_TOP_K", "3"))
 MAX_BYTES = int(os.environ.get("FOOD_CLIP_MAX_BYTES", str(15 * 1024 * 1024)))
+# Spring 은 25MP 까지만 보낸다. 그보다 큰 사진은 풀기 전에 막는다(88MP 를 풀면 1.9GB 를 쓴다).
+Image.MAX_IMAGE_PIXELS = int(os.environ.get("FOOD_CLIP_MAX_PIXELS", "30000000"))
+warnings.simplefilter("error", Image.DecompressionBombWarning)
 
 META = json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
 _rows = [l.split("\t") for l in (DATA / "labels.tsv").read_text(encoding="utf-8").splitlines()[1:] if l.strip()]
@@ -23,6 +26,8 @@ CODES = [r[0] for r in _rows]
 LABELS = [r[1] for r in _rows]
 TEXT = np.load(DATA / "text_emb.npy")
 assert TEXT.shape[0] == len(CODES), "text_emb.npy 와 labels.tsv 줄 수가 다름"
+# 음식이 아닌 사진(사람, 방, 영수증 등) 문장. 1등이 이쪽이면 decided 를 비운다.
+NEG = np.load(DATA / "neg_emb.npy")
 
 
 class SiglipEncoder:
@@ -66,13 +71,18 @@ async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
         raise HTTPException(400, "image is empty or too large")
     try:
         img = Image.open(io.BytesIO(raw))
+        img.draft("RGB", (1024, 1024))  # JPEG 는 풀 때부터 줄여서 시간·메모리를 아낀다
+        img = ImageOps.exif_transpose(img)  # 휴대폰 세로 사진의 회전 정보를 반영
+        w, h = img.size
         img = img.convert("RGB")
-    except (UnidentifiedImageError, OSError):
+        img.thumbnail((1024, 1024))
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(400, "unsupported image")
     t = time.time()
-    probs = softmax_scores(app.state.encoder(img), TEXT, META["logit_scale"])
-    decided, cands = decide(probs, CODES, LABELS, TOP_K, THRESHOLD)
-    box = [0, 0, img.width, img.height]
+    emb = app.state.encoder(img)
+    probs, not_food = softmax_scores(emb, TEXT, META["logit_scale"], NEG)
+    decided, cands = decide(probs, CODES, LABELS, TOP_K, THRESHOLD, not_food)
+    box = [0, 0, w, h]
     for c in cands:
         c["bbox"] = box
     return {
