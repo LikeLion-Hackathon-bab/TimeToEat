@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -171,8 +172,7 @@ public class NotificationTriggerRecorder {
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
     public void onChallengeProgress(Long memberId) {
         LocalDate today = LocalDate.now(clock);
-        int streak = 0;
-        for (LocalDate d = today; streak <= 400 && postedOn(memberId, d); d = d.minusDays(1)) streak++;
+        int streak = ChallengeQueryService.streak(ChallengeQueryService.postedDays(articles, memberId, today), today);
         if (streak >= 7 && streak % 7 == 0) {
             notifications.notify(memberId, NotificationType.CHALLENGE_ACHIEVED,
                     "주간 챌린지를 달성했어요",
@@ -232,11 +232,6 @@ public class NotificationTriggerRecorder {
         if (rows.isEmpty()) return List.of();
         var row = rows.get(0);
         return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
-    }
-
-    private boolean postedOn(Long memberId, LocalDate date) {
-        LocalDateTime start = date.atStartOfDay();
-        return articles.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(memberId, start, start.plusDays(1)) > 0;
     }
 
     private static LocalDateTime toLocal(Object v) {
