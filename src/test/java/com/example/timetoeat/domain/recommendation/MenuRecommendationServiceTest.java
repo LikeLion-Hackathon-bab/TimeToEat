@@ -119,10 +119,13 @@ class MenuRecommendationServiceTest {
 
     @Test
     void customFoodsMoveMenusByNameAndOneLetterIsIgnored() {
+        // 목은 when(...) 밖에서 먼저 만든다(안에서 만들면 UnfinishedStubbingException)
+        List<MemberCustomFood> likes = List.of(food("불고기"));
+        List<MemberCustomFood> dislikes = List.of(food("짬뽕"), food("냉"));
         when(customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(7L, PreferenceType.LIKE))
-                .thenReturn(List.of(food("불고기")));
+                .thenReturn(likes);
         when(customFoods.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(7L, PreferenceType.DISLIKE))
-                .thenReturn(List.of(food("짬뽕"), food("냉")));
+                .thenReturn(dislikes);
         aiReturns(JJAMPPONG, BIBIM_NAENGMYEON, BULGOGI);
 
         MenuRecommendationResponse res = service.recommendForMe(7L, 5);
