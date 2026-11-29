@@ -5,8 +5,13 @@ import com.example.timetoeat.domain.article.service.ArticleMealQueryService;
 import com.example.timetoeat.domain.post.adap.in.dto.MenuItemDto;
 import com.example.timetoeat.domain.post.adap.in.dto.RecentMenuDto;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
+import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.PreferenceType;
+import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Set;
@@ -15,11 +20,16 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class RecentMenuService {
     private final ArticleMealQueryService articleMealQueryService;
+    private final MemberFoodPreferenceRepository preferences;
+    private final MemberCustomAllergyRepository customAllergies;
 
+    /** 참여자별 최근 식사와 음식 취향. Socket 이 메뉴 제외 단계와 투표 후보에 쓴다. */
+    @Transactional(readOnly = true)
     public List<RecentMenuDto> getRecentMenus(Set<MemberId> memberIds) {
         return memberIds.stream()
                 .map(memberId -> {
-                    RecentMealsResponse mealsResponse = articleMealQueryService.getMyRecentMeals(memberId.getId());
+                    Long id = memberId.getId();
+                    RecentMealsResponse mealsResponse = articleMealQueryService.getMyRecentMeals(id);
 
                     List<MenuItemDto> menuItems = mealsResponse.getItems().stream()
                             .map(item -> new MenuItemDto(
@@ -29,10 +39,22 @@ public class RecentMenuService {
                             .toList();
 
                     return new RecentMenuDto(
-                            String.valueOf(memberId.getId()),
-                            menuItems
+                            String.valueOf(id),
+                            menuItems,
+                            codes(id, PreferenceType.LIKE),
+                            codes(id, PreferenceType.DISLIKE),
+                            codes(id, PreferenceType.ALLERGY),
+                            customAllergies.findByMember_IdOrderBySortOrderAscIdAsc(id).stream()
+                                    .map(MemberCustomAllergy::getLabel)
+                                    .toList()
                     );
                 })
+                .toList();
+    }
+
+    private List<String> codes(Long memberId, PreferenceType type) {
+        return preferences.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(memberId, type).stream()
+                .map(p -> p.getFoodCode().getCode())
                 .toList();
     }
 }
