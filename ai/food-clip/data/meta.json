@@ -1,0 +1,11 @@
+{
+  "model": "google/siglip-base-patch16-256-multilingual",
+  "revision": "8952a4eafcde3cb7ab46b1dd629b33f8784ca9c6",
+  "logit_scale": 110.996,
+  "templates": [
+    "a photo of {en}, a type of Korean food.",
+    "{label} 음식 사진",
+    "{label} ({en})"
+  ],
+  "note": "text_emb.npy 줄 순서 = labels.tsv 줄 순서(머리줄 제외). 라벨이나 문장을 바꾸면 tools/build_text_emb.py 로 다시 만든다."
+}

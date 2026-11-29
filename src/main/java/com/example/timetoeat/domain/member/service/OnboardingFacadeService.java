@@ -29,16 +29,17 @@ public class OnboardingFacadeService {
         // 같은 회원의 저장이 동시에 오면 한 줄로 세운다. 다른 조회보다 먼저 잠가야
         // 뒤에 선 요청이 앞 요청의 저장 결과를 보고 시작한다(#303).
         // 동의 철회(AgreementCommandService)도 같은 행을 잠가, 철회 직후 알레르기가 다시 저장되지 않는다.
-        memberJpaRepository.findByIdForUpdate(meId)
+        var me = memberJpaRepository.findByIdForUpdate(meId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
         // 필수 약관(만 14세 이상·이용약관·개인정보 수집·이용)에 동의하지 않았으면 400, 아무것도 저장하지 않는다.
         agreementQueryService.requireRequiredAgreed(meId);
 
-        // 1) 프로필 먼저 업데이트
+        // 1) 프로필 먼저 업데이트. 사진을 안 보내면(새로 고르지 않음) 가입 때 받은 카카오 사진을 그대로 둔다(#360).
+        String image = request.getProfileImageUrl() != null ? request.getProfileImageUrl() : me.getProfileImageUrl();
         memberProfileCommandService.updateProfile(
                 meId,
                 request.getUserName(),
-                request.getProfileImageUrl(),
+                image,
                 request.getBio()
         );
 

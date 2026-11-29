@@ -38,6 +38,8 @@ public class CustomOauthUserService implements OAuth2UserService<OAuth2UserReque
         if (socialAccount == null) {
             signupRequired = true;
             socialAccount = memberService.registerByOAuth2(oauth2Provider);
+        } else {
+            memberService.refreshProviderImage(socialAccount, oauth2Provider);
         }
         Oauth2UserInfo dto = Oauth2UserInfo.from(socialAccount);
         return CustomOauth2User.of(dto, oauth2Provider,signupRequired);

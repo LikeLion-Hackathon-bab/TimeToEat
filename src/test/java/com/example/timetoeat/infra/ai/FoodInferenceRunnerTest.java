@@ -1,7 +1,8 @@
 package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
-import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import org.junit.jupiter.api.Test;
 
@@ -26,13 +27,13 @@ class FoodInferenceRunnerTest {
     private static final LocalDateTime MEAL = LocalDateTime.of(2026, 12, 1, 12, 0);
 
     private final AiGateway ai = mock(AiGateway.class);
-    private final ArticleAiCommandService save = mock(ArticleAiCommandService.class);
+    private final MealSuggestionService suggestions = mock(MealSuggestionService.class);
     private final ArticleImageFetcher fetcher = mock(ArticleImageFetcher.class);
     private final AiRetryProducer producer = mock(AiRetryProducer.class);
 
     private FoodInferenceRunner runner(List<Long> delays) throws Exception {
         when(fetcher.fetch(anyString())).thenAnswer(i -> Files.createTempFile("food-", ".jpg"));
-        return new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 2, delays);
+        return new FoodInferenceRunner(ai, suggestions, fetcher, Optional.of(producer), 2, delays);
     }
 
     private static InferenceResultDto food(String code) {
@@ -48,7 +49,7 @@ class FoodInferenceRunnerTest {
             release.await(5, TimeUnit.SECONDS);
             return food("01011001");
         });
-        doAnswer(i -> { saved.countDown(); return null; }).when(save).upsertMealLog(eq(1L), any());
+        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any());
 
         long t0 = System.nanoTime();
         r.submit(1L, 7L, URL, MEAL);
@@ -58,15 +59,15 @@ class FoodInferenceRunnerTest {
     }
 
     @Test
-    void unknownResultIsNotSavedAndTempFileIsDeleted() throws Exception {
+    void unknownResultGoesToServiceAndTempFileIsDeleted() throws Exception {
         AtomicReference<Path> tmp = new AtomicReference<>();
         when(fetcher.fetch(anyString())).thenAnswer(i -> { Path p = Files.createTempFile("food-", ".jpg"); tmp.set(p); return p; });
-        var r = new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 1, List.of());
+        var r = new FoodInferenceRunner(ai, suggestions, fetcher, Optional.of(producer), 1, List.of());
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food(InferenceResultDto.UNKNOWN_CODE));
 
         r.inferAndSave(1L, 7L, URL, MEAL);
 
-        verify(save, never()).upsertMealLog(anyLong(), any());
+        verify(suggestions).saveInference(eq(1L), any()); // 저장 여부는 서비스가 정한다(식별불가는 식사 기록 없음)
         assertFalse(Files.exists(tmp.get()), "임시 파일은 지운다");
     }
 
@@ -77,7 +78,7 @@ class FoodInferenceRunnerTest {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
                 .thenThrow(new RuntimeException("timeout"))
                 .thenReturn(food("01011001"));
-        doAnswer(i -> { saved.countDown(); return null; }).when(save).upsertMealLog(eq(1L), any());
+        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any());
 
         r.submit(1L, 7L, URL, MEAL);
 
@@ -102,7 +103,7 @@ class FoodInferenceRunnerTest {
 
     @Test
     void rejectedImageIsNotRetried() throws Exception {
-        var r = new FoodInferenceRunner(ai, save, fetcher, Optional.of(producer), 1, List.of(10L));
+        var r = new FoodInferenceRunner(ai, suggestions, fetcher, Optional.of(producer), 1, List.of(10L));
         when(fetcher.fetch(anyString())).thenThrow(new AiImageFiles.RejectedImageException("not allowed"));
 
         r.submit(1L, 7L, "http://10.0.0.1/x", MEAL);
@@ -121,7 +122,7 @@ class FoodInferenceRunnerTest {
         Thread.sleep(300);
 
         verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
-        verifyNoInteractions(producer, save);
+        verifyNoInteractions(producer, suggestions);
     }
 
     @Test
@@ -130,7 +131,7 @@ class FoodInferenceRunnerTest {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
         doThrow(new com.example.timetoeat.global.error.exception.CustomException(
                 com.example.timetoeat.domain.article.exception.ArticleErrorCode.ARTICLE_NOT_FOUND))
-                .when(save).upsertMealLog(anyLong(), any());
+                .when(suggestions).saveInference(anyLong(), any());
 
         r.submit(1L, 7L, URL, MEAL);
         Thread.sleep(300);
@@ -144,5 +145,30 @@ class FoodInferenceRunnerTest {
         var r = runner(List.of());
         r.shutdown();
         assertDoesNotThrow(() -> r.submit(1L, 7L, URL, MEAL));
+    }
+
+    @Test
+    void resultGoesToOneSaveCall() throws Exception {
+        var r = runner(List.of());
+        var cands = List.of(new FoodCandidate("04017001", "된장찌개", 0.3));
+        var result = InferenceResultDto.of(InferenceResultDto.UNKNOWN_CODE, "식별불가", 0.0, OffsetDateTime.now(ZoneOffset.ofHours(9)), cands);
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(result);
+
+        r.inferAndSave(1L, 7L, URL, MEAL);
+
+        verify(suggestions, times(1)).saveInference(1L, result);
+    }
+
+    @Test
+    void firstInsertRaceIsRetriedOnce() throws Exception {
+        var r = runner(List.of());
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        when(suggestions.saveInference(eq(1L), any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_meal_suggestion_article"))
+                .thenReturn(true);
+
+        r.inferAndSave(1L, 7L, URL, MEAL);
+
+        verify(suggestions, times(2)).saveInference(eq(1L), any());
     }
 }

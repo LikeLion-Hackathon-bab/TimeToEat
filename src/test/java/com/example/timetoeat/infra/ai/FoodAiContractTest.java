@@ -44,7 +44,7 @@ class FoodAiContractTest {
             type.set(ex.getRequestHeaders().getFirst("Content-Type"));
             boolean ok = b.contains("name=\"user_id\"") && b.contains("name=\"image\"");
             byte[] res = (ok
-                    ? "{\"user_id\":\"7\",\"decided\":{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},\"candidates\":[],\"all_detections\":[]}"
+                    ? "{\"user_id\":\"7\",\"decided\":{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},\"candidates\":[{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},{\"code\":\"00000000\",\"label\":\"식별불가\",\"confidence\":0.1}],\"all_detections\":[]}"
                     : "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"user_id\"]}]}").getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(ok ? 200 : 422, res.length);
@@ -59,6 +59,7 @@ class FoodAiContractTest {
             assertTrue(body.get().contains("name=\"user_id\"\r\n") || body.get().contains("name=\"user_id\""));
             assertTrue(body.get().contains("\r\n\r\n7\r\n"), "user_id 값은 작성자 id");
             assertEquals("쌀밥", r.getLabel());
+            assertEquals(java.util.List.of("01011001"), r.getCandidates().stream().map(c -> c.code()).toList(), "식별불가는 후보에서 뺀다");
         } finally {
             server.stop(0);
         }
