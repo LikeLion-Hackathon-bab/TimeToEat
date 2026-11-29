@@ -1,6 +1,7 @@
 package com.example.timetoeat.infra.ai;
 
-import org.springframework.beans.factory.annotation.Value;
+import com.example.timetoeat.global.image.ImageUrlPolicy;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -9,8 +10,6 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.file.Path;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Locale;
 
 /**
@@ -23,12 +22,16 @@ import java.util.Locale;
  */
 @Component
 public class ArticleImageFetcher {
-    private final List<String> allowedHosts;
+    private final ImageUrlPolicy policy;
 
-    public ArticleImageFetcher(@Value("${app.ai.image-allowed-hosts:}") String allowedHosts) {
-        this.allowedHosts = allowedHosts == null ? List.of()
-                : Arrays.stream(allowedHosts.split(",")).map(String::trim)
-                        .map(h -> h.toLowerCase(Locale.ROOT)).filter(h -> !h.isEmpty()).toList();
+    @Autowired
+    public ArticleImageFetcher(ImageUrlPolicy policy) {
+        this.policy = policy;
+    }
+
+    /** 시험·도구용: 허용 호스트 목록 문자열로 만든다. */
+    public ArticleImageFetcher(String allowedHosts) {
+        this(new ImageUrlPolicy(allowedHosts));
     }
 
     /** 허용하지 않는 주소면 RejectedImageException. 다시 해도 같으니 재시도하지 않는다. */
@@ -38,19 +41,11 @@ public class ArticleImageFetcher {
     }
 
     URI checkAllowed(String imageUrl) throws IOException {
-        URI uri;
-        try {
-            uri = imageUrl == null ? null : URI.create(imageUrl.trim());
-        } catch (IllegalArgumentException e) {
-            uri = null;
-        }
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
-            throw new AiImageFiles.RejectedImageException("허용하지 않는 사진 주소(https 아님 또는 형식 오류)");
+        URI uri = policy.parseAllowed(imageUrl);
+        if (uri == null) {
+            throw new AiImageFiles.RejectedImageException("허용하지 않는 사진 주소(https 아님, 형식 오류 또는 허용 목록 밖 호스트)");
         }
         String host = uri.getHost().toLowerCase(Locale.ROOT);
-        if (!allowedHosts.isEmpty() && !allowedHosts.contains(host)) {
-            throw new AiImageFiles.RejectedImageException("허용하지 않는 사진 호스트: " + host);
-        }
         InetAddress[] addrs;
         try {
             addrs = InetAddress.getAllByName(host);
