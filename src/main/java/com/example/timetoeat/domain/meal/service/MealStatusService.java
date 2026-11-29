@@ -123,6 +123,19 @@ public class MealStatusService {
 
     static final int LISTENER_LOCK_WAIT_SECONDS = 5;
 
+    /**
+     * 태그를 수락했을 때. 그 식사가 지금 기록보다 늦을 때만 "먹음"으로 바꾼다.
+     * 늦게 수락한 옛 글 때문에 더 최근 식사 시각이나 수동 공복 설정이 덮이지 않게 한다.
+     */
+    public void markAteIfLater(Long memberId, LocalDateTime when) {
+        var status = repo.findByMemberIdForUpdate(memberId).orElseGet(() -> getOrCreate(memberId));
+        LocalDateTime last = status.getLastMealAt();
+        LocalDateTime fasting = status.getManualFastingSince();
+        if (last != null && !when.isAfter(last)) return;
+        if (fasting != null && !when.isAfter(fasting)) return;
+        status.ate(when);
+    }
+
     public void markAte(Long memberId, LocalDateTime when) {
         var status = getOrCreate(memberId);
         status.ate(when); // lastMealAt = when, manualFastingSince = null
