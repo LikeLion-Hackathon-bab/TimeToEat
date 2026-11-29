@@ -140,7 +140,8 @@ public class SecurityConfig {
                 "Origin",
                 "Access-Control-Request-Method",
                 "Access-Control-Request-Headers",
-                "Authorization"
+                "Authorization",
+                "Idempotency-Key"
         ));
         configuration.addExposedHeader("X-Access-Token");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
