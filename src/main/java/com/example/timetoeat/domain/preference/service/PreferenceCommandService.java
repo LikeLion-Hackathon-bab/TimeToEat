@@ -6,12 +6,14 @@ import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.preference.dto.request.OnboardingPreferenceRequest;
 import com.example.timetoeat.domain.preference.entity.FoodCode;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
 import com.example.timetoeat.domain.preference.entity.MemberFoodPreference;
 import com.example.timetoeat.domain.preference.entity.MemberPreferenceProfile;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.exception.PreferenceErrorCode;
 import com.example.timetoeat.domain.preference.repository.FoodCodeRepository;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -33,6 +35,7 @@ public class PreferenceCommandService {
     private final FoodCodeRepository foodRepo;
     private final MemberPreferenceProfileRepository profileRepo;
     private final MemberCustomAllergyRepository customAllergyRepo;
+    private final MemberCustomFoodRepository customFoodRepo;
     private final MemberJpaRepository memberRepo;
     private final EntityManager em;
 
@@ -50,7 +53,14 @@ public class PreferenceCommandService {
         if (customAllergies.stream().anyMatch(l -> l.length() > MemberCustomAllergy.MAX_LENGTH)) {
             throw new CustomException(PreferenceErrorCode.CUSTOM_ALLERGY_TOO_LONG);
         }
-
+        // 직접 입력 음식: null이면 그 칸은 저장된 값을 그대로 둔다(예전 앱 호환). 목록이 오면 교체한다.
+        List<String> customLikes = req.getCustomLikedLabels() == null ? null : dedup(req.getCustomLikedLabels());
+        List<String> customDislikes = req.getCustomDislikedLabels() == null ? null : dedup(req.getCustomDislikedLabels());
+        checkCustomFoods(customLikes);
+        checkCustomFoods(customDislikes);
+        if (customLikes != null && customDislikes != null) {
+            checkNoOverlap(customLikes, customDislikes);
+        }
 
         // 같은 코드(음식)를 선호/비선호로 동시 선택 금지
         Set<String> overlap = new HashSet<>(likes);
@@ -63,6 +73,13 @@ public class PreferenceCommandService {
         // 회원 행을 먼저 잠가 한 줄로 세운다. 아래 조회들보다 앞에 있어야 한다.
         memberRepo.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+
+        // 한 칸만 왔으면 저장된 반대 칸과 겹치는지 본다(잠근 뒤라 그사이 바뀌지 않는다). 쓰기 전에 끝낸다.
+        if (customLikes != null && customDislikes == null) {
+            checkNoOverlap(customLikes, customFoodLabels(memberId, PreferenceType.DISLIKE));
+        } else if (customLikes == null && customDislikes != null) {
+            checkNoOverlap(customFoodLabels(memberId, PreferenceType.LIKE), customDislikes);
+        }
 
         // 존재하는 코드인지 검증
         Set<String> all = new HashSet<>();
@@ -82,6 +99,8 @@ public class PreferenceCommandService {
         for (int i = 0; i < customAllergies.size(); i++) {
             customAllergyRepo.save(new MemberCustomAllergy(memberRef, customAllergies.get(i), i));
         }
+        replaceCustomFoods(memberRef, PreferenceType.LIKE, customLikes);
+        replaceCustomFoods(memberRef, PreferenceType.DISLIKE, customDislikes);
 
         MemberPreferenceProfile profile = profileRepo.findById(memberId)
                 .orElseGet(() -> profileRepo.save(MemberPreferenceProfile.create(memberRef)));
@@ -107,6 +126,40 @@ public class PreferenceCommandService {
                     .build());
         }
         prefRepo.saveAll(batch);
+    }
+
+    /** 직접 입력 음식 한 칸을 교체한다. null이면 손대지 않는다. */
+    private void replaceCustomFoods(MemberEntity member, PreferenceType type, List<String> labels) {
+        if (labels == null) return;
+        customFoodRepo.deleteAllOfMember(member.getId(), type);
+        for (int i = 0; i < labels.size(); i++) {
+            customFoodRepo.save(new MemberCustomFood(member, type, labels.get(i), i));
+        }
+    }
+
+    private void checkCustomFoods(List<String> labels) {
+        if (labels == null) return;
+        if (labels.size() > MemberCustomFood.MAX_COUNT) {
+            throw new CustomException(PreferenceErrorCode.TOO_MANY_CUSTOM_FOODS);
+        }
+        if (labels.stream().anyMatch(l -> l.length() > MemberCustomFood.MAX_LENGTH)) {
+            throw new CustomException(PreferenceErrorCode.CUSTOM_FOOD_TOO_LONG);
+        }
+    }
+
+    // 같은 글자를 좋아요/싫어요에 동시에 둘 수 없다
+    private void checkNoOverlap(List<String> likes, List<String> dislikes) {
+        Set<String> overlap = new HashSet<>(likes);
+        overlap.retainAll(dislikes);
+        if (!overlap.isEmpty()) {
+            throw new CustomException(PreferenceErrorCode.DUPLICATED_BETWEEN_LIKE_AND_DISLIKE);
+        }
+    }
+
+    private List<String> customFoodLabels(Long memberId, PreferenceType type) {
+        return customFoodRepo.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(memberId, type).stream()
+                .map(MemberCustomFood::getLabel)
+                .toList();
     }
 
     private List<String> dedup(List<String> list) {

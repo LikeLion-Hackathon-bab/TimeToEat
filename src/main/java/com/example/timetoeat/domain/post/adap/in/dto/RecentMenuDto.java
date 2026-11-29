@@ -14,9 +14,13 @@ public record RecentMenuDto(
     List<String> dislikes,
     List<String> allergies,
     /* 직접 입력한 알레르기 글자 */
-    List<String> customAllergies
+    List<String> customAllergies,
+    /* 직접 입력한 좋아하는 음식 글자 */
+    List<String> customLikes,
+    /* 직접 입력한 싫어하는 음식 글자 */
+    List<String> customDislikes
 ) {
     public RecentMenuDto(String userId, List<MenuItemDto> menu) {
-        this(userId, menu, List.of(), List.of(), List.of(), List.of());
+        this(userId, menu, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 }
