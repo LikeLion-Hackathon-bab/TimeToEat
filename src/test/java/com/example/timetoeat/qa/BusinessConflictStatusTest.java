@@ -1,0 +1,48 @@
+package com.example.timetoeat.qa;
+
+import com.example.timetoeat.domain.post.adap.out.persistence.PostLockManager;
+import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
+import com.example.timetoeat.domain.post.domain.vo.post.PostId;
+import com.example.timetoeat.domain.subscription.application.port.out.SaveSubscription;
+import com.example.timetoeat.domain.subscription.application.service.SubscriptionService;
+import org.junit.jupiter.api.Test;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** 사용자가 할 수 있는 동작이 500 으로 나가던 곳(#243)은 409 로 답한다. */
+class BusinessConflictStatusTest {
+
+    @Test
+    void 같은_공고를_두_번_구독하면_409() {
+        SaveSubscription save = mock(SaveSubscription.class);
+        when(save.exists(any(), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> new SubscriptionService(save).subscribe(new MemberId(1L), new PostId(2L)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
+                    org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(409);
+                    org.assertj.core.api.Assertions.assertThat(e.getReason()).isEqualTo("이미 알림을 구독한 공고입니다.");
+                });
+    }
+
+    @Test
+    void 참여_락을_제때_못_잡으면_409() throws Exception {
+        RedissonClient redisson = mock(RedissonClient.class);
+        RLock lock = mock(RLock.class);
+        when(redisson.getLock(anyString())).thenReturn(lock);
+        when(lock.tryLock(anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(false);
+
+        assertThatThrownBy(() -> new PostLockManager(redisson).lock(new PostId(2L)))
+                .isInstanceOfSatisfying(ResponseStatusException.class, e ->
+                        org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(409));
+    }
+}
