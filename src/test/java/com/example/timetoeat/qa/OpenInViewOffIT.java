@@ -66,6 +66,7 @@ class OpenInViewOffIT extends QaIntegrationSupport {
         var author = member("글쓴이");
         var commenter = member("댓글러");
         var replier = member("답글러");
+        befriend(author, commenter); befriend(author, replier); // 글쓴이의 친구만 댓글을 단다(#316)
         long id = article(author);
         long root = comment(id, commenter, null);
         comment(id, replier, root);
