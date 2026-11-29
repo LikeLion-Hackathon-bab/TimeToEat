@@ -20,7 +20,7 @@ import java.util.List;
  * GET    /api/v1/notifications?category=ALARM|LOCAL_NEWS&newsType=SCHOOL_NEWS&newsType=...&size=50
  * GET    /api/v1/notifications/unread-count
  * PATCH  /api/v1/notifications/{id}/read
- * PATCH  /api/v1/notifications/read-all   (내 ALARM 전부, 동네 소식 제외)
+ * PATCH  /api/v1/notifications/read-all?upToId=  (내 ALARM, 동네 소식 제외. upToId 를 주면 그 id 까지만)
  * DELETE /api/v1/notifications/{id}
  */
 @RestController
@@ -49,8 +49,9 @@ public class NotificationController {
 
     @PatchMapping("/read-all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void readAll(@AuthenticationPrincipal(expression = "memberId") Long meId) {
-        commandService.markAllRead(meId);
+    public void readAll(@AuthenticationPrincipal(expression = "memberId") Long meId,
+                        @RequestParam(required = false) Long upToId) {
+        commandService.markAllRead(meId, upToId);
     }
 
     @PatchMapping("/{id}/read")

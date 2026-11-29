@@ -126,12 +126,17 @@ class FriendDirectoryTest {
         var unlinks = mock(FriendUnlinkRepository.class);
         when(referrals.findFriendIds(1L)).thenReturn(Set.of(2L, 3L));
         when(unlinks.isUnlinked(1L, 2L)).thenReturn(true);
+        when(members.findById(3L)).thenReturn(Optional.of(m(3)));
         var dir = new FriendDirectory(members, referrals, unlinks);
 
         assertFalse(dir.areFriends(1L, 2L), "끊은 쌍");
         assertTrue(dir.areFriends(1L, 3L), "끊지 않은 추천 친구");
         assertFalse(dir.areFriends(1L, 1L), "나 자신");
         assertFalse(dir.areFriends(1L, 9L), "모르는 회원");
+        var gone = m(4); gone.changeStatus(com.example.timetoeat.domain.member.entity.MemberStatus.WITHDRAWN, java.time.LocalDateTime.now());
+        when(referrals.findFriendIds(1L)).thenReturn(Set.of(2L, 3L, 4L));
+        when(members.findById(4L)).thenReturn(Optional.of(gone));
+        assertFalse(dir.areFriends(1L, 4L), "탈퇴한 추천 친구");
     }
 
     @Test

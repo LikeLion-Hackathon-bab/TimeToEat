@@ -1,11 +1,12 @@
 package com.example.timetoeat.infra.ai;
 
-import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
-import com.example.timetoeat.domain.article.service.ArticleAiCommandService;
+import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
@@ -35,7 +36,7 @@ public class FoodInferenceRunner {
     static final int MAX_PENDING = 200;
 
     private final AiGateway aiGateway;
-    private final ArticleAiCommandService articleAiCommandService;
+    private final MealSuggestionService mealSuggestionService;
     private final ArticleImageFetcher imageFetcher;
     private final Optional<AiRetryProducer> aiRetryProducer;
     private final ScheduledThreadPoolExecutor executor;
@@ -44,22 +45,22 @@ public class FoodInferenceRunner {
 
     @org.springframework.beans.factory.annotation.Autowired
     public FoodInferenceRunner(AiGateway aiGateway,
-                               ArticleAiCommandService articleAiCommandService,
+                               MealSuggestionService mealSuggestionService,
                                ArticleImageFetcher imageFetcher,
                                Optional<AiRetryProducer> aiRetryProducer,
                                AiProperties props,
                                @org.springframework.beans.factory.annotation.Value("${app.ai.food-retry-delays-millis:5000,30000}") List<Long> retryDelays) {
-        this(aiGateway, articleAiCommandService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), retryDelays);
+        this(aiGateway, mealSuggestionService, imageFetcher, aiRetryProducer, props.getFoodConcurrency(), retryDelays);
     }
 
     FoodInferenceRunner(AiGateway aiGateway,
-                        ArticleAiCommandService articleAiCommandService,
+                        MealSuggestionService mealSuggestionService,
                         ArticleImageFetcher imageFetcher,
                         Optional<AiRetryProducer> aiRetryProducer,
                         int concurrency,
                         List<Long> retryDelays) {
         this.aiGateway = aiGateway;
-        this.articleAiCommandService = articleAiCommandService;
+        this.mealSuggestionService = mealSuggestionService;
         this.imageFetcher = imageFetcher;
         this.aiRetryProducer = aiRetryProducer;
         this.retryDelays = retryDelays;
@@ -98,6 +99,9 @@ public class FoodInferenceRunner {
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
+        } catch (AiRequestRejectedException ex) {
+            // food-ai 가 요청을 거절했다(4xx). 다시 보내도 같아 재시도하지 않고 큐에도 넣지 않는다.
+            log.warn("AI inference rejected, no retry. articleId={}, reason={}", articleId, ex.getMessage());
         } catch (AiProperties.AiDisabledException ex) {
             log.info("AI disabled, skip inference. articleId={}", articleId);
         } catch (CustomException ex) {
@@ -121,17 +125,27 @@ public class FoodInferenceRunner {
 
     /**
      * 사진을 내려받아 추론하고, 음식으로 판정됐을 때만 식사 기록을 남긴다. 임시 파일은 항상 지운다.
+     * 후보가 있으면 decided 가 없어도 글쓴이가 고를 수 있게 남긴다. 후보와 식사 기록은 한 트랜잭션에 저장한다
+     * (MealSuggestionService.saveInference). 글쓴이가 이미 고르거나 거절한 글이면 식사 기록도 덮어쓰지 않는다.
      * 재시도 큐 소비자도 이 메서드를 쓴다.
      */
     public void inferAndSave(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst) throws Exception {
         Path image = imageFetcher.fetch(imageUrl);
         try {
             var result = aiGateway.inferFoodSync(articleId, authorId, image.toString(), mealAtKst);
-            if (result == null || !result.isFood()) {
-                log.info("AI found no food it is sure about, skip meal_log. articleId={}", articleId);
-                return;
+            if (result == null) return;
+            boolean saved;
+            try {
+                saved = mealSuggestionService.saveInference(articleId, result);
+            } catch (DataIntegrityViolationException | CannotAcquireLockException firstInsertRace) {
+                // 같은 글의 추론 두 개가 처음 후보 행을 동시에 넣으려 했다. MySQL 은 행이 없을 때 FOR UPDATE 가 간격 잠금을 잡아
+                // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 잠그고 다시 한다.
+                log.info("meal_suggestion insert raced, retry under lock. articleId={}", articleId);
+                saved = mealSuggestionService.saveInference(articleId, result);
             }
-            articleAiCommandService.upsertMealLog(articleId, AiInferenceUpsertRequest.from(result));
+            if (!saved) {
+                log.info("Nothing saved (no sure food, no candidates, or author already chose). articleId={}", articleId);
+            }
         } finally {
             try {
                 Files.deleteIfExists(image);

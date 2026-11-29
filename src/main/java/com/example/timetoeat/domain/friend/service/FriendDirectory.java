@@ -20,7 +20,7 @@ import java.util.stream.IntStream;
  * 친구 = 추천 코드 수령 관계(양방향, 미수령 코드 제외), 최대 {@value #LIMIT}명.
  * 전에는 빈자리를 최근 가입 회원으로 채워서 모르는 사람의 글이 홈 피드에 보였다. 이제 채우지 않는다.
  * 시연 회원(시연 로그인 5명)끼리는 추천 관계 없이도 서로 친구로 본다. 시연에서 친구 기능을 보여 주기 위해서다.
- * 나 자신과 실제 회원이 아닌 id(0 이하)는 들어가지 않는다.
+ * 나 자신과 실제 회원이 아닌 id(0 이하), ACTIVE 가 아닌 회원(탈퇴·정지)은 들어가지 않는다.
  * 친구를 끊은 쌍(friend_unlink)은 추천 관계나 시연 회원이어도 뺀다. 30명 제한은 뺀 뒤에 센다.
  */
 @Component
@@ -47,7 +47,7 @@ public class FriendDirectory {
         if (isDemoMember(memberId)) {
             for (MemberEntity m : memberRepo.findByEmailIn(DEMO_EMAILS)) {
                 Long id = m.getId();
-                if (id != null && id > 0 && !id.equals(memberId) && !candidates.contains(id)) {
+                if (id != null && id > 0 && !id.equals(memberId) && m.isActive() && !candidates.contains(id)) {
                     demoById.put(id, m);
                     candidates.add(id);
                 }
@@ -61,12 +61,13 @@ public class FriendDirectory {
         List<Long> toLoad = candidates.stream().filter(id -> !byId.containsKey(id)).toList();
         if (!toLoad.isEmpty()) memberRepo.findAllById(toLoad).forEach(m -> byId.put(m.getId(), m));
 
-        // 없는 회원을 뺀 뒤 30명에서 자른다
+        // 없는 회원·탈퇴·정지 회원을 뺀 뒤 30명에서 자른다
         List<MemberEntity> result = new ArrayList<>(LIMIT);
         for (Long id : candidates) {
             if (result.size() >= LIMIT) break;
             MemberEntity m = byId.get(id);
-            if (m != null) result.add(m);
+            // 탈퇴·정지 회원은 친구 목록·피드·태그 후보·초대 대상에서 빠진다
+            if (m != null && m.isActive()) result.add(m);
         }
         return List.copyOf(result);
     }
@@ -83,6 +84,7 @@ public class FriendDirectory {
     public boolean areFriends(Long a, Long b) {
         if (a == null || b == null || a <= 0 || b <= 0 || a.equals(b)) return false;
         if (unlinkRepo.isUnlinked(a, b)) return false;
+        if (!memberRepo.findById(b).map(MemberEntity::isActive).orElse(false)) return false;
         if (referralRepo.findFriendIds(a).contains(b)) return true;
         return isDemoMember(a) && isDemoMember(b);
     }
