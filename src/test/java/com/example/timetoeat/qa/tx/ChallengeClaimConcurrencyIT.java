@@ -27,13 +27,14 @@ class ChallengeClaimConcurrencyIT extends QaIntegrationSupport {
     @Autowired ArticleRepository articles;
     @Autowired ChallengeRewardHistoryRepository rewards;
     @Autowired CouponCommandService coupons;
+    @Autowired com.example.timetoeat.domain.reward.service.RewardStockService stock;
     @Autowired PlatformTransactionManager tm;
     static final ZoneId KST = ZoneId.of("Asia/Seoul");
 
     private Clock at(String kst) { return Clock.fixed(LocalDateTime.parse(kst).atZone(KST).toInstant(), KST); }
 
     private ChallengeRewardCommandService cmd(Clock c) {
-        return new ChallengeRewardCommandService(new ChallengeQueryService(c, articles, rewards), rewards, members, coupons, c);
+        return new ChallengeRewardCommandService(new ChallengeQueryService(c, articles, rewards), rewards, members, coupons, stock, c);
     }
 
     private void posts(MemberEntity m, LocalDate from, LocalDate to) {

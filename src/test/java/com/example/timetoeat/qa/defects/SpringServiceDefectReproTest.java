@@ -89,6 +89,12 @@ class SpringServiceDefectReproTest {
     private final List<ChallengeRewardHistory> history = new ArrayList<>();
     private final CouponCommandService rewardCoupons = mock(CouponCommandService.class);
 
+    private static com.example.timetoeat.domain.reward.service.RewardStockService unlimitedStock() {
+        var s = mock(com.example.timetoeat.domain.reward.service.RewardStockService.class);
+        when(s.tryTake(anyString())).thenReturn(true);
+        return s;
+    }
+
     private ChallengeRewardCommandService rewardServiceOn(LocalDate day) {
         return rewardServiceOn(day, true);
     }
@@ -105,7 +111,7 @@ class SpringServiceDefectReproTest {
         when(repo.save(any())).thenAnswer(i -> { history.add(i.getArgument(0)); return i.getArgument(0); });
         var members = mock(MemberJpaRepository.class);
         when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
-        return new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
+        return new ChallengeRewardCommandService(status, repo, members, rewardCoupons, unlimitedStock(),
                 Clock.fixed(day.atTime(20, 0).atZone(KST).toInstant(), KST));
     }
 
@@ -150,7 +156,7 @@ class SpringServiceDefectReproTest {
         var repo = mock(ChallengeRewardHistoryRepository.class);
         var members = mock(MemberJpaRepository.class);
         when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
-        var svc = new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
+        var svc = new ChallengeRewardCommandService(status, repo, members, rewardCoupons, unlimitedStock(),
                 Clock.fixed(lastDay.atTime(20, 0).atZone(KST).toInstant(), KST));
         svc.claim(1L, RewardType.MONTH);
         verify(repo, never()).existsByMember_IdAndTypeAndAchievedAtBetween(anyLong(), eq(RewardType.MONTH), any(), any());
