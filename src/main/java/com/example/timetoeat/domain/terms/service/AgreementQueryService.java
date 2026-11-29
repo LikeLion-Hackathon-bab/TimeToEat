@@ -30,7 +30,7 @@ public class AgreementQueryService {
      * 끄면 가입 저장·알레르기 저장에서 동의를 확인하지 않는다(동의 기록 API는 그대로 동작).
      */
     @Value("${app.terms.enforce:true}")
-    private boolean enforce;
+    private boolean enforce = true;
 
     public AgreementStatusResponse status(Long memberId) {
         Map<TermsType, MemberAgreement> latest = latest(memberId);

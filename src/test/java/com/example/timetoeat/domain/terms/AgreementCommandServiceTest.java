@@ -118,6 +118,17 @@ class AgreementCommandServiceTest {
     }
 
     @Test
+    void optionalWithdrawalNeverNeedsRequiredTerms() {
+        // 동의 기록이 없는 기존 회원도, 약관이 바뀐 회원도 선택 항목 철회는 바로 된다
+        var status = service.record(ME, req(item(TermsType.ALLERGY, false), item(TermsType.MARKETING, false)));
+        assertFalse(status.allRequiredAgreed());
+        assertEquals(2, rows.size());
+        verify(prefs).clearAllergies(ME);
+        // 선택 항목 동의는 필수가 있어야 한다
+        assertEquals("REQUIRED_TERMS_NOT_AGREED", code(() -> service.record(ME, req(item(TermsType.MARKETING, true)))));
+    }
+
+    @Test
     void oldVersionCountsAsNotAgreed() {
         rows.add(new MemberAgreement(member, TermsType.SERVICE, "2025-01-01", true, LocalDateTime.now()));
         rows.add(new MemberAgreement(member, TermsType.AGE_14, V, true, LocalDateTime.now()));

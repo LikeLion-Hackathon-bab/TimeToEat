@@ -35,7 +35,8 @@ public class AgreementCommandService {
      * 동의·철회를 저장한다. 하나라도 틀리면 아무것도 저장하지 않는다.
      * - 지금 버전과 다른 버전을 보내면 409(그사이 약관이 바뀜).
      * - 필수 항목 철회는 400(탈퇴로만 철회).
-     * - 저장 뒤에도 필수 항목이 빠져 있으면 400. 첫 동의는 필수 항목을 한 번에 보내야 한다.
+     * - 동의(agreed=true)가 하나라도 있는데 저장 뒤 필수 항목이 빠져 있으면 400. 첫 동의는 필수 항목을 한 번에 보내야 한다.
+     *   선택 항목 철회만 담은 요청은 필수 동의와 상관없이 언제나 받는다(철회는 동의보다 쉬워야 한다, 정보통신망법 제50조).
      * - 지금 상태와 같은 값은 새 줄을 만들지 않는다(두 번 눌러도 기록 한 줄).
      * - 알레르기 동의를 철회하면 저장된 알레르기를 지운다.
      */
@@ -59,8 +60,9 @@ public class AgreementCommandService {
         }
 
         Map<TermsType, MemberAgreement> latest = queryService.latest(memberId);
+        boolean agreesToSomething = request.agreements().stream().anyMatch(AgreementRequest.Item::agreed);
         for (TermsType type : TermsType.values()) {
-            if (!type.isRequired()) continue;
+            if (!agreesToSomething || !type.isRequired()) continue;
             MemberAgreement before = latest.get(type);
             boolean already = before != null && before.agreesToCurrent();
             boolean sending = request.agreements().stream().anyMatch(i -> i.type() == type && i.agreed());
