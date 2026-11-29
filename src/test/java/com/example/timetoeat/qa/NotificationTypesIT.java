@@ -80,7 +80,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     private long article(MemberEntity author, List<Long> tagged) throws Exception {
         String tags = tagged.stream().map(String::valueOf).reduce((a, b) -> a + "," + b).orElse("");
         mvc.perform(post("/api/v1/articles").with(as(author.getId())).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"imageUrl\":\"uploads/qa.jpg\",\"mealTime\":\"12:30:00\",\"method\":\"CAMERA\",\"taggedMemberIds\":[" + tags + "]}"))
+                        .content("{\"imageUrl\":\"https://cdn.example.invalid/qa.jpg\",\"mealTime\":\"12:30:00\",\"method\":\"CAMERA\",\"taggedMemberIds\":[" + tags + "]}"))
                 .andExpect(status().is2xxSuccessful());
         return jdbc.queryForObject("select max(id) from article where author_id=?", Long.class, author.getId());
     }

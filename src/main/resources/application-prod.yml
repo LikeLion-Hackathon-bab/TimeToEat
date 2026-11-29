@@ -53,7 +53,7 @@ app:
     reco-base-url: ${RECO_AI_BASE_URL:http://recommend-ai:8010}
     taste-base-url: ${TASTE_BASE_URL:http://taste-service:8020}
     outbound-key: ${AI_OUTBOUND_KEY:}   # 공개 기본값 없음. 비면 AI 호출을 끈다(AiProperties.isEnabled)
-    image-allowed-hosts: ${AI_IMAGE_ALLOWED_HOSTS:}   # 게시물 사진을 내려받을 호스트(CloudFront 도메인, 쉼표 목록). 비면 https 공인 주소만
+    image-allowed-hosts: ${AI_IMAGE_ALLOWED_HOSTS:}   # 사진 주소 허용 호스트(CloudFront 도메인, S3 버킷 호스트, 쉼표 목록). 게시물·프로필 사진 저장과 AI 내려받기에 쓴다. 비면 https 주소만 확인하고 시작 시 WARN
     timeout-millis: ${AI_HTTP_TIMEOUT_MILLIS:3000}
     food-timeout-millis: ${AI_FOOD_TIMEOUT_MILLIS:15000}   # 사진 추론 응답 제한. 글쓰기와 떨어져 뒤에서 돈다
     food-concurrency: ${AI_FOOD_CONCURRENCY:2}             # food-ai 에 동시에 보내는 추론 수
