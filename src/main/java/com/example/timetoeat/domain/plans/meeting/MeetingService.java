@@ -20,6 +20,8 @@ public class MeetingService {
     private final com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRepository invitations;
     private final ConfirmedInvitationRepository invitationResults;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
     record Room(long id, String location) {}
     @Transactional(readOnly=true)
     public List<Room> rooms(Long viewer) {
@@ -77,6 +79,48 @@ public class MeetingService {
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION, id)); // F25: 커밋 뒤 확정 알림
     }
 
+    /**
+     * 그룹 초대 결과 저장(#399). 1:1 과 같은 규칙: 같은 값 재전송은 성공, 다른 값은 409(저장된 값),
+     * 확정된 그룹이 아니거나 남은 수락자가 없으면 409(본문 data 없음), 없는 그룹은 404.
+     * 그룹 행을 잠가 나가기·해산과 직렬화한다.
+     */
+    @Transactional
+    public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
+        var group = groups.lock(groupId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
+        if (!group.confirmed() || groups.roster(group).size() < 2)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "대기실이 없는 그룹 초대입니다.");
+        var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var stored = groups.recordResult(groupId, local, location, restaurant);
+        if (!stored.meetingAt().equals(local) || !stored.location().equals(location) || !stored.restaurant().equals(restaurant))
+            throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
+                    stored.meetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.location(), stored.restaurant()));
+        events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION_GROUP, groupId)); // F25
+    }
+
+    @Transactional(readOnly=true)
+    public Optional<View> invitationGroupDetail(Long viewer, long groupId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return groupRows(viewer, groupId).stream().map(Map.Entry::getValue).findFirst();
+    }
+
+    private List<Map.Entry<LocalDateTime, View>> groupRows(long viewer, Long groupId) {
+        var out = new ArrayList<Map.Entry<LocalDateTime, View>>();
+        for (Long id : groups.visibleResults(viewer, groupId)) {
+            var group = groups.find(id).orElse(null);
+            var result = groups.result(id).orElse(null);
+            if (group == null || result == null) continue;
+            var people = new ArrayList<Person>();
+            for (MemberEntity m : members.findAllById(groups.roster(group))) people.add(new Person(m));
+            people.sort(Comparator.comparing(p -> p.userId() == group.inviterId() ? 0 : 1)); // 보낸 사람 먼저
+            out.add(Map.entry(result.meetingAt(), new View(id, List.copyOf(people), result.location(),
+                    result.meetingAt().format(TIME), result.restaurant(),
+                    result.meetingAt().isBefore(LocalDateTime.now(SEOUL)), "",
+                    "INVITATION_GROUP", "/meetings/invitation-groups/" + id)));
+        }
+        return out;
+    }
+
     /** 내 밥약 목록: 공고 밥약 + 초대 밥약, 만남 시각 내림차순. */
     @Transactional(readOnly=true)
     public List<View> all(Long viewer) {
@@ -84,6 +128,7 @@ public class MeetingService {
         var merged = new ArrayList<Map.Entry<LocalDateTime, View>>();
         merged.addAll(announcementRows(viewer, null));
         merged.addAll(invitationRows(viewer, null));
+        merged.addAll(groupRows(viewer, null));
         merged.sort(Comparator.<Map.Entry<LocalDateTime, View>, LocalDateTime>comparing(Map.Entry::getKey).reversed()
                 .thenComparing(e -> e.getValue().type())
                 .thenComparing(e -> e.getValue().id(), Comparator.reverseOrder()));
