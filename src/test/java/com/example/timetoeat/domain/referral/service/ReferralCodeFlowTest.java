@@ -150,7 +150,7 @@ class ReferralCodeFlowTest {
         used.markUsed(invitee, NOW);
         var fresh = code("FRESH00000", inviter, NOW.plusDays(7));
         when(codes.findAllByInviter_IdOrderByCreatedAtDesc(1L)).thenReturn(List.of(fresh, used));
-        var query = new ReferralQueryService(codes, members);
+        var query = new ReferralQueryService(codes, members, mock(ReferralRewardService.class));
 
         var list = query.getMyReferrals(1L);
         assertEquals(List.of("FRESH00000", "USED000000"), list.stream().map(r -> r.getCode()).toList());
