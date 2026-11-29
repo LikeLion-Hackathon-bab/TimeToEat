@@ -25,4 +25,21 @@ class LogoutSessionIT extends QaIntegrationSupport {
                 .anyMatch(c -> c.startsWith("JSESSIONID=;") && c.contains("Path=/") && c.contains("Max-Age=0")),
                 res.getHeaders("Set-Cookie").toString());
     }
+
+    @Test
+    void logoutWithTamperedOrForeignRefreshCookieStillClearsEverything() throws Exception {
+        // 변조·옛 비밀키·access 토큰이 refresh 쿠키에 들어 있어도 200, 쿠키 삭제, 세션 종료
+        String[] bad = {"not-a-token",
+                "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIiwidHlwIjoicmVmcmVzaCJ9.c2lnbmF0dXJlLWZyb20tb2xkLXNlY3JldA"};
+        for (String value : bad) {
+            var session = new MockHttpSession();
+            var res = mvc.perform(post("/api/v1/auth/logout").session(session)
+                            .cookie(new jakarta.servlet.http.Cookie("refreshToken", value)))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            assertTrue(session.isInvalid());
+            assertTrue(res.getHeaders("Set-Cookie").stream()
+                            .anyMatch(c -> c.startsWith("refreshToken=;") && c.contains("Max-Age=0")),
+                    res.getHeaders("Set-Cookie").toString());
+        }
+    }
 }
