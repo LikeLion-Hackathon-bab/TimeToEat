@@ -13,6 +13,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
+// 바뀐 열만 UPDATE 한다. 탈퇴 직전에 회원을 읽어 둔 다른 요청이 저장하며 상태·이름을 되돌리지 않게 한다.
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "member")
 @Entity
 public class MemberEntity extends BaseTimeEntity {
@@ -95,5 +97,23 @@ public class MemberEntity extends BaseTimeEntity {
         }
         this.status = next;
         this.statusChangedAt = at;
+    }
+
+    /** 탈퇴한 회원의 화면 이름. 남의 글에 남은 댓글·확정된 약속의 참여자 칸에 이 이름이 보인다. */
+    public static final String WITHDRAWN_NAME = "탈퇴한 회원";
+
+    /**
+     * 탈퇴: 개인정보를 지우고 상태를 WITHDRAWN 으로 바꾼다. 행은 남긴다(댓글·약속 기록의 외래키).
+     * email 은 유일 키라 회원 번호로 만든 가짜 주소(.invalid, RFC 2606)로 바꾼다.
+     */
+    public void withdraw(java.time.LocalDateTime at) {
+        changeStatus(MemberStatus.WITHDRAWN, at);
+        this.username = WITHDRAWN_NAME;
+        this.email = "withdrawn-" + id + "@deleted.invalid";
+        this.profileImageUrl = null;
+        this.bio = null;
+        this.age = 0;
+        this.preferredMenus = null;
+        this.dislikedMenus = null;
     }
 }
