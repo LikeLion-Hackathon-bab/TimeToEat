@@ -177,7 +177,7 @@ public class InvitationCommandService implements InvitationUseCase {
         if (group.isPresent()) {
             // 그룹 초대의 수락 뒤 취소 = 그룹 대기실에서 나가기(1:1 방은 없다)
             if (invitation.status() == InvitationStatus.CANCELLED) return;
-            groups.leaveByInvitation(viewer.getId(), group.get());
+            groups.leaveByInvitation(viewer.getId(), group.get(), invitationId.id());
             return;
         }
         leaving.cancelInvitation(viewer.getId(), invitationId.id());

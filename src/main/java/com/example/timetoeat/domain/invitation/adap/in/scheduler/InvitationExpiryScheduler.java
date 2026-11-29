@@ -20,7 +20,12 @@ public class InvitationExpiryScheduler {
     @Scheduled(fixedDelayString = "${invitation.expiry.scheduler.fixed-delay-ms:60000}",
                initialDelayString = "${invitation.expiry.scheduler.initial-delay-ms:30000}")
     public void run() {
-        groupSweeper.sweep(); // 그룹 먼저: 마감 그룹을 확정하면서 그 안의 대기 초대도 EXPIRED 로 바꾼다(#399)
+        // 그룹 먼저: 마감 그룹을 확정하면서 그 안의 대기 초대도 EXPIRED 로 바꾼다(#399). 실패해도 1:1 정리는 한다.
+        try {
+            groupSweeper.sweep();
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(InvitationExpiryScheduler.class).warn("그룹 초대 마감 정리 실패: {}", e.getMessage());
+        }
         sweeper.sweep();
     }
 }

@@ -189,17 +189,29 @@ public class GroupInvitationStore {
                 Map.of("viewer", viewer), Long.class);
     }
 
-    /** 두 회원이 같은 진행 중(답 받는 중·확정) 그룹에 들어 있는지. 알레르기 공개 범위에 쓴다. */
+    /**
+     * 두 회원이 같은 진행 중(답 받는 중·확정) 그룹에 수락자(또는 보낸 사람)로 들어 있는지. 알레르기 공개 범위에 쓴다.
+     * 받은 사람끼리는 친구가 아닐 수 있어서, 둘 다 수락했을 때만 본다(보낸 사람의 선택만으로 건강정보가 열리지 않게, #399 리뷰 S3).
+     * 보낸 사람과 받은 사람 사이는 1:1 초대 규칙(existsActiveBetween)이 이미 다룬다.
+     */
     public boolean sameActiveGroup(long a, long b) {
         Integer n = jdbc.queryForObject("""
                 select count(*) from invitation_group g
                 where g.status in ('OPEN','CONFIRMED')
                   and (g.inviter_id = :a or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id
-                        where gm.group_id = g.id and i.invitee_id = :a and i.status in ('PENDING','APPROVED')))
+                        where gm.group_id = g.id and i.invitee_id = :a and i.status = 'APPROVED'))
                   and (g.inviter_id = :b or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id
-                        where gm.group_id = g.id and i.invitee_id = :b and i.status in ('PENDING','APPROVED')))
+                        where gm.group_id = g.id and i.invitee_id = :b and i.status = 'APPROVED'))
                 """, Map.of("a", a, "b", b), Integer.class);
         return n != null && n > 0;
+    }
+
+    public List<Long> activeGroupsOf(long member) {
+        return jdbc.queryForList("select g.id from invitation_group g where g.status in ('OPEN','CONFIRMED') "
+                        + "and not exists (select 1 from confirmed_invitation_group_meeting c where c.group_id = g.id) "
+                        + "and (g.inviter_id = :m or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                        + "  where gm.group_id = g.id and i.invitee_id = :m and i.status in ('PENDING','APPROVED'))) order by g.id",
+                Map.of("m", member), Long.class);
     }
 
     private Optional<Group> one(String sql, Map<String, ?> args) {

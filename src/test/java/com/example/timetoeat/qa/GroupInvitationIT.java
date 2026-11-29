@@ -306,11 +306,89 @@ class GroupInvitationIT extends QaIntegrationSupport {
     void groupMembersSeeEachOthersAllergiesWhileActive() {
         var a = member("가"); var b = member("나"); var j = member("다");
         befriend(a, b); befriend(a, j);
-        long g = send(a, b, j);
+        var k = member("라"); befriend(a, k);
+        long g = send(a, b, j, k);
         var policy = ctx.getBean(com.example.timetoeat.domain.member.service.AllergyVisibility.class);
-        assertTrue(policy.canSee(b.getId(), j.getId()));
-        reject(b, invitationOf(g, b)).run();
+        // 받기만 해서는 친구 아닌 다른 받은 사람의 알레르기를 볼 수 없다(리뷰 S3)
         assertFalse(policy.canSee(b.getId(), j.getId()));
+        accept(b, invitationOf(g, b)).run();
+        assertFalse(policy.canSee(b.getId(), j.getId()));
+        accept(j, invitationOf(g, j)).run();
+        assertTrue(policy.canSee(b.getId(), j.getId()));
+        assertFalse(policy.canSee(b.getId(), k.getId()));
+    }
+
+    @Test
+    void senderRemovesOneAcceptedFriendBeforeConfirmButNotAfter() throws Exception {
+        var a = member("가"); var b = member("나"); var j = member("다"); var k = member("라");
+        befriend(a, b); befriend(a, j); befriend(a, k);
+        long g = send(a, b, j, k);
+        accept(b, invitationOf(g, b)).run();
+        accept(j, invitationOf(g, j)).run();
+        // 1:1 취소 주소로 한 명만 뺀다. 그룹은 그대로 답을 받는다(리뷰 S2)
+        mvc.perform(post("/api/v1/invitations/" + invitationOf(g, b) + "/cancel").with(as(a.getId()))).andExpect(status().isNoContent());
+        assertEquals("CANCELLED", stateOf(invitationOf(g, b)));
+        assertEquals("OPEN", groupState(g));
+        assertEquals("PENDING", stateOf(invitationOf(g, k)));
+        groups.confirm(a.getId(), g);
+        mvc.perform(post("/api/v1/invitations/" + invitationOf(g, j) + "/cancel").with(as(a.getId()))).andExpect(status().isConflict());
+        assertEquals("APPROVED", stateOf(invitationOf(g, j)));
+    }
+
+    @Test
+    void sameKeyWithOtherFriendsIsRejected() {
+        var a = member("가"); var b = member("나"); var j = member("다"); var k = member("라");
+        befriend(a, b); befriend(a, j); befriend(a, k);
+        groups.send(new MemberId(a.getId()), List.of(b.getId(), j.getId()), "점심", "key-2");
+        assertEquals(409, code(() -> groups.send(new MemberId(a.getId()), List.of(b.getId(), k.getId()), "점심", "key-2")));
+    }
+
+    @Test
+    void oneToOneResultAddressRefusesGroupInvitations() throws Exception {
+        var a = member("가"); var b = member("나"); var j = member("다");
+        befriend(a, b); befriend(a, j);
+        long g = send(a, b, j);
+        accept(b, invitationOf(g, b)).run();
+        int s = mvc.perform(post("/api/v1/meetings/invitations/" + invitationOf(g, b) + "/result")
+                        .contentType(MediaType.APPLICATION_JSON).header("X-Room-Key", ROOM_KEY)
+                        .content("{\"meetingAt\":\"2030-01-01T12:00:00+09:00\",\"location\":\"a\",\"restaurant\":\"b\"}"))
+                .andReturn().getResponse().getStatus();
+        assertEquals(409, s);
+    }
+
+    @Test
+    void withdrawalCleansUpGroups() {
+        var cleanup = ctx.getBean(com.example.timetoeat.domain.member.service.WithdrawalActivityCleanup.class);
+        // 보낸 사람이 탈퇴: 확정된 그룹(결과 전)은 해산
+        var a = member("가"); var b = member("나"); var j = member("다");
+        befriend(a, b); befriend(a, j);
+        long g = send(a, b, j);
+        accept(b, invitationOf(g, b)).run();
+        groups.confirm(a.getId(), g);
+        assertTrue(cleanup.run(a.getId()));
+        assertEquals("CLOSED", groupState(g));
+        assertEquals("CANCELLED", stateOf(invitationOf(g, b)));
+        verify(socket).leaveInvitationGroup(g, a.getId(), true);
+
+        // 받은 사람이 탈퇴: 남은 친구가 이미 답했으면 바로 확정
+        var c = member("라"); var d = member("마"); var e = member("바");
+        befriend(c, d); befriend(c, e);
+        long g2 = send(c, d, e);
+        accept(e, invitationOf(g2, e)).run();
+        assertTrue(cleanup.run(d.getId()));
+        assertEquals("CANCELLED", stateOf(invitationOf(g2, d)));
+        assertEquals("CONFIRMED", groupState(g2));
+
+        // 결과가 저장된 그룹의 수락자가 탈퇴해도 끝난 밥약은 그대로
+        var f = member("사"); var h = member("아"); var i = member("자");
+        befriend(f, h); befriend(f, i);
+        long g3 = send(f, h, i);
+        accept(h, invitationOf(g3, h)).run();
+        groups.confirm(f.getId(), g3);
+        jdbc.update("insert into confirmed_invitation_group_meeting(group_id, meeting_at, location, restaurant) values (?, ?, 'a', 'b')",
+                g3, LocalDateTime.now().plusDays(1));
+        assertTrue(cleanup.run(h.getId()));
+        assertEquals("APPROVED", stateOf(invitationOf(g3, h)));
     }
 
     @Autowired org.springframework.context.ApplicationContext ctx;

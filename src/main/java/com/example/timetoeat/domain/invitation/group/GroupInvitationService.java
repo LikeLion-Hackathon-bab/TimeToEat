@@ -108,7 +108,13 @@ public class GroupInvitationService {
         invitations.lockMembersInIdOrder(all);
         if (key != null) {
             var again = store.findByIdempotencyKey(inviter.getId(), key);
-            if (again.isPresent()) return again.get().id();
+            if (again.isPresent()) {
+                var before = new TreeSet<Long>();
+                store.members(again.get().id()).forEach(m -> before.add(m.inviteeId()));
+                if (!before.equals(targets))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT, "같은 요청 키로 다른 친구에게 보낼 수 없어요.");
+                return again.get().id();
+            }
         }
         // 친구 확인은 잠금 뒤에(1:1 전송과 같은 이유: 잠금 전 일반 조회는 옛 스냅숏을 만든다)
         var mine = friends.friendIdsOf(inviter.getId());
@@ -149,9 +155,46 @@ public class GroupInvitationService {
         if (store.livePending(group.id(), now) == 0) finish(group, now);
     }
 
-    /** 그룹 소속 초대를 수락한 사람이 대기실에서 나간다(1:1 취소 주소로 온 경우). */
-    public void leaveByInvitation(long viewer, Group group) {
-        leave(viewer, group);
+    /**
+     * 그룹 소속의 수락된 초대를 1:1 취소 주소로 취소한 경우.
+     * 받은 사람: 그룹 대기실에서 나간다.
+     * 보낸 사람: 확정 전이면 그 친구 한 명만 뺀다(그룹 전체 취소는 /groups/{id}/cancel). 확정 뒤에는 409.
+     */
+    public void leaveByInvitation(long viewer, Group group, long invitationId) {
+        if (group.inviterId() != viewer) {
+            leave(viewer, group);
+            return;
+        }
+        if (!group.open())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "확정된 그룹 초대는 그룹 화면에서 취소해 주세요.");
+        if (store.moveInvitation(invitationId, "APPROVED", "CANCELLED") == 1) afterAnswer(group);
+    }
+
+    /**
+     * 회원 탈퇴 정리(#399 리뷰 S1). 그룹 행을 잠그고 탈퇴하는 사람 몫을 정리한다. 결과가 저장된 그룹은 그대로 둔다.
+     * 보낸 사람: 그룹 전체 취소(확정 뒤면 해산). 받은 사람: 내 초대(대기·수락)를 취소하고, 남은 답이 없으면 확정·종료,
+     * 확정 뒤 남은 수락자가 없으면 해산.
+     */
+    @Transactional
+    public void withdraw(long member, long groupId) {
+        var group = store.lock(groupId).orElse(null);
+        if (group == null || group.closed() || store.hasResult(groupId)) return;
+        if (group.inviterId() == member) {
+            leave(member, group);
+            return;
+        }
+        var mine = store.invitationOf(groupId, member).orElse(null);
+        if (mine == null) return;
+        if (store.moveInvitation(mine, "PENDING", "CANCELLED") == 1) {
+            afterAnswer(group);
+            return;
+        }
+        leave(member, group);
+    }
+
+    /** 탈퇴 정리 대상: 보낸 사람이거나 대기·수락 상태로 들어 있는, 결과 없는 진행 중 그룹. */
+    public List<Long> activeGroupsOf(long member) {
+        return store.activeGroupsOf(member);
     }
 
     public boolean isGroupInvitation(long invitationId) {
@@ -264,6 +307,8 @@ public class GroupInvitationService {
         }
         store.setStatus(groupId, GroupInvitationStore.CONFIRMED, null, now);
         var roster = store.roster(group);
+        // 받은 사람에게 "대기실이 열렸다"를 알린다(보낸 사람이 연 것으로 본다, #399 리뷰 N4)
+        events.publishEvent(new NotificationEvents.RoomEntered(NotificationEvents.RoomKind.INVITATION_GROUP, groupId, group.inviterId()));
         // 방 준비는 커밋 뒤에, 실패해도 확정은 그대로(입장할 때 다시 준비한다)
         afterCommit(() -> {
             try {
