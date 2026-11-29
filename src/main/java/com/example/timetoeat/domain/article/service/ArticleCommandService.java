@@ -89,7 +89,12 @@ public class ArticleCommandService {
 
         Long id = article.getId();
 
+        // 식사 시각은 지금을 넘지 않는다. 저녁 6시에 "야식"(20:00)을 골라 올리면 마지막 식사 시각이 미래가 되어
+        // 식사 상태가 4시간보다 오래 유지됐다(#300). 글에 저장하는 끼니 시간(mealTime)은 고른 그대로 둔다.
         LocalDateTime mealAtKst = LocalDateTime.of(resolvedDate, resolvedTime);
+        if (mealAtKst.isAfter(nowKst)) {
+            mealAtKst = nowKst;
+        }
 
         // 커밋 이후 처리할 이벤트 발행
         applicationEventPublisher.publishEvent(
