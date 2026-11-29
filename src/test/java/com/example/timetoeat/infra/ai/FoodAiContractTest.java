@@ -44,7 +44,7 @@ class FoodAiContractTest {
             type.set(ex.getRequestHeaders().getFirst("Content-Type"));
             boolean ok = b.contains("name=\"user_id\"") && b.contains("name=\"image\"");
             byte[] res = (ok
-                    ? "{\"user_id\":\"7\",\"decided\":{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},\"candidates\":[],\"all_detections\":[]}"
+                    ? "{\"user_id\":\"7\",\"decided\":{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},\"candidates\":[{\"code\":\"01011001\",\"label\":\"쌀밥\",\"confidence\":0.9},{\"code\":\"00000000\",\"label\":\"식별불가\",\"confidence\":0.1}],\"all_detections\":[]}"
                     : "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"user_id\"]}]}").getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(ok ? 200 : 422, res.length);
@@ -59,8 +59,56 @@ class FoodAiContractTest {
             assertTrue(body.get().contains("name=\"user_id\"\r\n") || body.get().contains("name=\"user_id\""));
             assertTrue(body.get().contains("\r\n\r\n7\r\n"), "user_id 값은 작성자 id");
             assertEquals("쌀밥", r.getLabel());
+            assertEquals(java.util.List.of("01011001"), r.getCandidates().stream().map(c -> c.code()).toList(), "식별불가는 후보에서 뺀다");
         } finally {
             server.stop(0);
+        }
+    }
+
+    private static HttpServer answering(int status) throws Exception {
+        return answering(status, "{\"detail\":\"x\"}");
+    }
+
+    private static HttpServer answering(int status, String bodyText) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/infer", ex -> {
+            ex.getRequestBody().readAllBytes();
+            byte[] res = bodyText.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", "application/json");
+            ex.sendResponseHeaders(status, res.length == 0 ? -1 : res.length);
+            if (res.length > 0) ex.getResponseBody().write(res);
+            ex.close();
+        });
+        server.start();
+        return server;
+    }
+
+    private static RuntimeException failure(int status) throws Exception {
+        return failure(status, "{\"detail\":\"x\"}");
+    }
+
+    private static RuntimeException failure(int status, String bodyText) throws Exception {
+        HttpServer server = answering(status, bodyText);
+        try {
+            return assertThrows(RuntimeException.class, () -> gateway("http://127.0.0.1:" + server.getAddress().getPort())
+                    .inferFoodSync(1L, 7L, image().toString(), LocalDateTime.of(2026, 12, 1, 12, 0)));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void wrongRequestAnswersAreMarkedAsNotWorthRetrying() throws Exception {
+        assertInstanceOf(AiRequestRejectedException.class, failure(400));
+        assertInstanceOf(AiRequestRejectedException.class, failure(422));
+        assertInstanceOf(AiRequestRejectedException.class, failure(413));
+        assertInstanceOf(AiRequestRejectedException.class, failure(400, ""), "본문 없는 답도 같다");
+    }
+
+    @Test
+    void serverErrorsAndBusyAnswersStayRetryable() throws Exception {
+        for (int status : new int[]{401, 403, 404, 408, 429, 500, 503}) {
+            assertFalse(failure(status) instanceof AiRequestRejectedException, "status " + status);
         }
     }
 

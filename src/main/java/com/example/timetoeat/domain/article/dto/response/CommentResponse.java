@@ -32,11 +32,16 @@ public class CommentResponse {
     }
 
     public static CommentResponse from(ArticleComment comment) {
+        return from(comment, comment.getParentComment() != null ? comment.getParentComment().getId() : null);
+    }
+
+    /** parentCommentId 를 직접 정한다. 목록은 어느 원댓글 아래에 그릴지를 준다. */
+    public static CommentResponse from(ArticleComment comment, Long parentCommentId) {
         return CommentResponse.builder()
                 .commentId(comment.getId())
                 .authorId(comment.getAuthor().getId())
                 .authorUsername(comment.getAuthor().getUsername())
-                .parentCommentId(comment.getParentComment() != null ? comment.getParentComment().getId() : null)
+                .parentCommentId(parentCommentId)
                 .content(comment.getContent())
                 .createdAt(comment.getCreatedAt())
                 .build();
