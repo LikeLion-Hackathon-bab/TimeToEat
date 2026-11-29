@@ -1,12 +1,16 @@
 package com.example.timetoeat.domain.notification.controller;
 
 import com.example.timetoeat.domain.notification.dto.NotificationResponse;
+import com.example.timetoeat.domain.notification.dto.NotificationSettingResponse;
+import com.example.timetoeat.domain.notification.dto.NotificationSettingUpdateRequest;
 import com.example.timetoeat.domain.notification.dto.UnreadCountResponse;
 import com.example.timetoeat.domain.notification.entity.NotificationCategory;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.service.NotificationCommandService;
 import com.example.timetoeat.domain.notification.service.NotificationQueryService;
+import com.example.timetoeat.domain.notification.service.NotificationSettingService;
 import com.example.timetoeat.global.common.ApiResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +26,8 @@ import java.util.List;
  * PATCH  /api/v1/notifications/{id}/read
  * PATCH  /api/v1/notifications/read-all   (내 ALARM 전부, 동네 소식 제외)
  * DELETE /api/v1/notifications/{id}
+ * GET    /api/v1/notifications/settings   (알림 설정, 행이 없으면 기본값)
+ * PATCH  /api/v1/notifications/settings   (바꿀 항목만)
  */
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -31,6 +37,20 @@ public class NotificationController {
 
     private final NotificationQueryService queryService;
     private final NotificationCommandService commandService;
+    private final NotificationSettingService settingService;
+
+    @GetMapping("/settings")
+    public ApiResponse<NotificationSettingResponse> settings(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+        return ApiResponse.success(settingService.get(meId));
+    }
+
+    @PatchMapping("/settings")
+    public ApiResponse<NotificationSettingResponse> updateSettings(
+            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @Valid @RequestBody NotificationSettingUpdateRequest req
+    ) {
+        return ApiResponse.success(settingService.update(meId, req));
+    }
 
     @GetMapping
     public ApiResponse<List<NotificationResponse>> list(
