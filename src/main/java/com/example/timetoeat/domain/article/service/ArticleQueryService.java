@@ -51,7 +51,7 @@ public class ArticleQueryService {
         Set<Long> authors = new HashSet<>(friendDirectory.friendIdsOf(loginId));
         authors.add(loginId);
 
-        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtGreaterThanEqual(authors, threshold, sorted);
+        Page<Article> page = articleRepository.findByAuthor_IdInAndCreatedAtBetween(authors, threshold, now, sorted);
 
         return mapToSummaryPage(loginId, page);
     }
