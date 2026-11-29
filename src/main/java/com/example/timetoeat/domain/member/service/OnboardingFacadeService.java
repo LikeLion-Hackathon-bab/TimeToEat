@@ -1,10 +1,12 @@
 package com.example.timetoeat.domain.member.service;
 
 import com.example.timetoeat.domain.member.dto.request.ProfileOnboardingRequest;
+import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.preference.dto.request.OnboardingPreferenceRequest;
 import com.example.timetoeat.domain.preference.service.PreferenceCommandService;
 import com.example.timetoeat.domain.terms.service.AgreementQueryService;
+import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +26,11 @@ public class OnboardingFacadeService {
     // 온보딩: 프로필 + 선호/비선호/알러지 저장(원자적 처리)
     public void onboard(Long meId, ProfileOnboardingRequest request) {
 
-        // 0) 회원 행을 먼저 잠근다. 동의 철회(AgreementCommandService)와 줄을 세워, 철회 직후 알레르기가 다시 저장되지 않게 한다.
-        memberJpaRepository.findByIdForUpdate(meId);
+        // 같은 회원의 저장이 동시에 오면 한 줄로 세운다. 다른 조회보다 먼저 잠가야
+        // 뒤에 선 요청이 앞 요청의 저장 결과를 보고 시작한다(#303).
+        // 동의 철회(AgreementCommandService)도 같은 행을 잠가, 철회 직후 알레르기가 다시 저장되지 않는다.
+        memberJpaRepository.findByIdForUpdate(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
         // 필수 약관(만 14세 이상·이용약관·개인정보 수집·이용)에 동의하지 않았으면 400, 아무것도 저장하지 않는다.
         agreementQueryService.requireRequiredAgreed(meId);
 

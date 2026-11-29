@@ -1,6 +1,8 @@
 package com.example.timetoeat.domain.preference.service;
 
 import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.exception.MemberErrorCode;
+import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.preference.dto.request.OnboardingPreferenceRequest;
 import com.example.timetoeat.domain.preference.entity.FoodCode;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
@@ -32,6 +34,7 @@ public class PreferenceCommandService {
     private final FoodCodeRepository foodRepo;
     private final MemberPreferenceProfileRepository profileRepo;
     private final MemberCustomAllergyRepository customAllergyRepo;
+    private final MemberJpaRepository memberRepo;
     private final EntityManager em;
     private final AgreementQueryService agreementQueryService;
 
@@ -64,6 +67,11 @@ public class PreferenceCommandService {
         if (!overlap.isEmpty()) {
             throw new CustomException(PreferenceErrorCode.DUPLICATED_BETWEEN_LIKE_AND_DISLIKE);
         }
+
+        // 취향은 "지우고 다시 넣기"라, 같은 회원의 저장이 겹치면 같은 행을 두 번 넣어 500 이 났다(#303).
+        // 회원 행을 먼저 잠가 한 줄로 세운다. 아래 조회들보다 앞에 있어야 한다.
+        memberRepo.findByIdForUpdate(memberId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         // 존재하는 코드인지 검증
         Set<String> all = new HashSet<>();
