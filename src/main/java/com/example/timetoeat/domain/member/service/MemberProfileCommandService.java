@@ -5,6 +5,8 @@ import com.example.timetoeat.domain.member.dto.request.UpdateProfileRequest;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.preference.entity.MemberPreferenceProfile;
+import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.image.ImageUrlPolicy;
 import lombok.RequiredArgsConstructor;
@@ -17,11 +19,28 @@ import org.springframework.transaction.annotation.Transactional;
 public class MemberProfileCommandService {
 
     private final MemberJpaRepository memberJpaRepository;
+    private final MemberPreferenceProfileRepository preferenceProfileRepository;
     private final ImageUrlPolicy imageUrlPolicy;
 
-    // 1) DTO 버전: 공통 필드 버전으로 위임 (검증/trim 일원화)
+    /**
+     * 내 정보 수정 화면 저장. 화면이 읽은 버전(version, preferenceRevision)을 보내면 서버 값과 비교해
+     * 다르면 저장하지 않고 409로 돌려준다(다른 기기가 먼저 저장함). 회원 행을 잠그고 비교하므로
+     * 같은 버전으로 동시에 두 번 저장해도 하나만 통과한다. 버전을 안 보내면 지금처럼 저장한다.
+     */
     public void updateProfile(Long meId, UpdateProfileRequest request) {
-        updateProfile(meId, request.getUserName(), request.getProfileImageUrl(), request.getBio());
+        MemberEntity me = memberJpaRepository.findByIdForUpdate(meId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        if (request.getVersion() != null && request.getVersion() != me.getProfileVersion()) {
+            throw new CustomException(MemberErrorCode.PROFILE_VERSION_CONFLICT);
+        }
+        if (request.getPreferenceRevision() != null && request.getPreferenceRevision() != preferenceRevisionOf(meId)) {
+            throw new CustomException(MemberErrorCode.PROFILE_VERSION_CONFLICT);
+        }
+        updateProfile(me, request.getUserName(), request.getProfileImageUrl(), request.getBio());
+    }
+
+    private long preferenceRevisionOf(Long meId) {
+        return preferenceProfileRepository.findById(meId).map(MemberPreferenceProfile::getRevision).orElse(0L);
     }
 
     // "" -> null
@@ -35,7 +54,10 @@ public class MemberProfileCommandService {
     public void updateProfile(Long meId, String userName, String profileImageUrl, String bio) {
         MemberEntity me = memberJpaRepository.findById(meId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        updateProfile(me, userName, profileImageUrl, bio);
+    }
 
+    private void updateProfile(MemberEntity me, String userName, String profileImageUrl, String bio) {
         String u = userName == null ? null : userName.trim();
         if (u != null && u.isEmpty()) {
             throw new CustomException(MemberErrorCode.INVALID_USERNAME);
