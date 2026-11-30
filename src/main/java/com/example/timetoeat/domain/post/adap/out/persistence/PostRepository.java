@@ -37,6 +37,15 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
            "AND p.expiredAt > :now ORDER BY p.createdAt DESC, p.id DESC")
     List<PostEntity> findOpenWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
+    /**
+     * 다시 열릴 수 있는 마감 공고: 인원이 차서 마감(FULL), 약속 확정 전, 만날 시간 전. 최신순.
+     * 참여자가 모두 나가면 다시 모집하므로(RoomLeaveService) 빈자리 알림을 켤 수 있게 목록에 보여 준다.
+     */
+    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.CLOSED " +
+           "AND p.closeReason = com.example.timetoeat.domain.post.domain.CloseReason.FULL AND p.meetingAt > :now " +
+           "AND NOT EXISTS (SELECT m.postId FROM ConfirmedMeeting m WHERE m.postId = p.id) ORDER BY p.createdAt DESC, p.id DESC")
+    List<PostEntity> findReopenableFullWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
     /** 만료 시각이 지났는데 아직 OPEN인 공고 id(오래된 순). 만료 스케줄러(PostExpirySweeper)가 쓴다. */
     @Query("SELECT p.id FROM PostEntity p WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
            "AND p.expiredAt <= :now ORDER BY p.expiredAt ASC, p.id ASC")

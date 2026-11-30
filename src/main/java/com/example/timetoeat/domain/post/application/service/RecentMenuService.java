@@ -11,6 +11,8 @@ import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
 import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
+import com.example.timetoeat.domain.terms.entity.TermsType;
+import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,7 @@ public class RecentMenuService {
     private final ArticleMealQueryService articleMealQueryService;
     private final MemberFoodPreferenceRepository preferences;
     private final MemberCustomAllergyRepository customAllergies;
+    private final AgreementQueryService agreements;
     private final MemberCustomFoodRepository customFoods;
 
     /** 참여자별 최근 식사와 음식 취향. Socket 이 메뉴 제외 단계와 투표 후보에 쓴다. */
@@ -41,15 +44,19 @@ public class RecentMenuService {
                             ))
                             .toList();
 
+                    // 알레르기 동의가 없는 회원의 알레르기는 조율방(Socket)에 보내지 않는다(#326).
+                    boolean allergyOk = agreements.isAgreed(id, TermsType.ALLERGY);
                     return new RecentMenuDto(
                             String.valueOf(id),
                             menuItems,
                             codes(id, PreferenceType.LIKE),
                             codes(id, PreferenceType.DISLIKE),
-                            codes(id, PreferenceType.ALLERGY),
-                            customAllergies.findByMember_IdOrderBySortOrderAscIdAsc(id).stream()
-                                    .map(MemberCustomAllergy::getLabel)
-                                    .toList(),
+                            allergyOk ? codes(id, PreferenceType.ALLERGY) : List.of(),
+                            allergyOk
+                                    ? customAllergies.findByMember_IdOrderBySortOrderAscIdAsc(id).stream()
+                                            .map(MemberCustomAllergy::getLabel)
+                                            .toList()
+                                    : List.of(),
                             customLabels(id, PreferenceType.LIKE),
                             customLabels(id, PreferenceType.DISLIKE)
                     );

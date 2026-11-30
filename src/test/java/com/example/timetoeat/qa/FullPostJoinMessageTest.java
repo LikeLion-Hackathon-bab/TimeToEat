@@ -41,7 +41,11 @@ class FullPostJoinMessageTest {
 
         var manager = new ParticipationTransactionManager(loadPost, loadParticipation,
                 mock(SaveParticipation.class), mock(SavePost.class), mock(PublishPostEvent.class),
-                mock(ApplicationEventPublisher.class));
+                mock(ApplicationEventPublisher.class),
+                mock(com.example.timetoeat.domain.post.adap.out.persistence.PostRepository.class),
+                mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class),
+                mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
+                mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class));
 
         assertThatThrownBy(() -> manager.apply(new MemberId(1L), new PostId(2L)))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {

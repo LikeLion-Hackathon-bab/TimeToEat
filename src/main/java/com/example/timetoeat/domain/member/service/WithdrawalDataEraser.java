@@ -15,6 +15,7 @@ import java.util.Map;
  * 탈퇴 회원의 개인정보와 회원에게만 딸린 데이터를 지운다. 탈퇴 트랜잭션 안에서 돈다(전부 지우거나 전부 그대로).
  *
  * 지우는 것: 로그인 기기·소셜 계정 연결·푸시 토큰, 취향·알레르기(건강 정보), 식사 가능 상태, 받은 알림,
+ * 내가 일으켜 다른 회원에게 간 알림(본문에 내 이름이 있음: 좋아요·댓글·답글·태그·공고 참여·추천 가입·대기실 입장·초대·수락·거절),
  * 쿠폰, 챌린지 보상 기록, 공고 구독, 내 식사 인증 글(달린 댓글·좋아요·태그·식사 기록은 DB가 같이 지움),
  * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드, 약속 '못 갔어요' 기록.
  *
@@ -42,10 +43,49 @@ public class WithdrawalDataEraser {
             new String[]{"menu_recommendation", "DELETE FROM menu_recommendation WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
+            // 쿠폰 사용 코드(#355)는 쿠폰을 가리키므로 쿠폰보다 먼저
+            new String[]{"coupon_redemption", "DELETE FROM coupon_redemption WHERE member_id = :id"},
+            new String[]{"merchant_staff", "DELETE FROM merchant_staff WHERE member_id = :id"},
+            // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.
+            // 누가 일으켰는지는 중복 방지 키(dedup_key)나 주소로 찾는다(NotificationTriggerRecorder 의 키 모양과 같다).
+            // 내 글·댓글을 지우기 전에 돈다.
+            new String[]{"notification", "DELETE FROM notification WHERE type IN ('POST_LIKED', 'ANNOUNCEMENT_JOINED') "
+                    + "AND SUBSTRING_INDEX(dedup_key, ':', -1) = CAST(:id AS CHAR)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type IN ('COMMENT_CREATED', 'REPLY_CREATED') "
+                    + "AND dedup_key IN (SELECT CONCAT(t.type, ':', c.id) FROM article_comment c "
+                    + "CROSS JOIN (SELECT 'COMMENT_CREATED' AS type UNION ALL SELECT 'REPLY_CREATED') t WHERE c.author_id = :id)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'POST_TAGGED' "
+                    + "AND url IN (SELECT CONCAT('/post/', a.id) FROM article a WHERE a.author_id = :id)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'REFERRAL_ACTIVITY' "
+                    + "AND dedup_key IN (SELECT CONCAT('REFERRAL_ACTIVITY:', r.id) FROM referral_code r WHERE r.used_by_id = :id)"},
+            // 초대 보냄(내가 초대한 사람에게)·수락·거절(나를 초대한 사람에게). 키는 INVITATION_*:{초대}.
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'INVITATION_SENT' "
+                    + "AND dedup_key IN (SELECT CONCAT('INVITATION_SENT:', i.id) FROM invitation i WHERE i.inviter_id = :id)"},
+            new String[]{"notification", "DELETE FROM notification WHERE type IN ('INVITATION_ACCEPTED', 'INVITATION_REJECTED') "
+                    + "AND dedup_key IN (SELECT CONCAT(t.type, ':', i.id) FROM invitation i "
+                    + "CROSS JOIN (SELECT 'INVITATION_ACCEPTED' AS type UNION ALL SELECT 'INVITATION_REJECTED') t WHERE i.invitee_id = :id)"},
+            // 대기실 입장 알림은 키에 들어온 사람이 없다. 내가 있던 방의 알림 중 내 이름으로 시작하는 것을 지운다.
+            // 이름을 지우기 전(탈퇴 트랜잭션)에만 맞는다. 참여 행도 아직 남아 있다.
+            new String[]{"notification", "DELETE FROM notification WHERE type = 'MEETING_COORDINATING' "
+                    + "AND LEFT(body, CHAR_LENGTH((SELECT m.username FROM member m WHERE m.id = :id)) + 3) "
+                    + "= CONCAT((SELECT m.username FROM member m WHERE m.id = :id), '님이 ') "
+                    + "AND (url IN (SELECT CONCAT('/announcement/waiting/', pa.post_id) FROM participation pa WHERE pa.member_id = :id) "
+                    + "OR url IN (SELECT CONCAT('/announcement/waiting/', p.id) FROM post p WHERE p.member_id = :id) "
+                    + "OR url IN (SELECT CONCAT('/invitation/waiting/', i.id) FROM invitation i WHERE i.inviter_id = :id) "
+                    + "OR url IN (SELECT CONCAT('/invitation/waiting/', i.id) FROM invitation i WHERE i.invitee_id = :id)) "
+                    // 같은 방에 이름이 같은 다른 회원이 있으면 누가 들어온 알림인지 알 수 없으므로 남긴다
+                    // (이미 '탈퇴한 회원'으로 바뀐 뒤 다시 지울 때, 그 이름의 다른 회원이 있는 경우도 같다).
+                    + "AND NOT EXISTS (SELECT 1 FROM member o WHERE o.id <> :id "
+                    + "AND o.username = (SELECT m.username FROM member m WHERE m.id = :id) "
+                    + "AND (notification.url IN (SELECT CONCAT('/announcement/waiting/', pa2.post_id) FROM participation pa2 WHERE pa2.member_id = o.id) "
+                    + "OR notification.url IN (SELECT CONCAT('/announcement/waiting/', p2.id) FROM post p2 WHERE p2.member_id = o.id) "
+                    + "OR notification.url IN (SELECT CONCAT('/invitation/waiting/', i2.id) FROM invitation i2 WHERE i2.inviter_id = o.id OR i2.invitee_id = o.id)))"},
             new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
             new String[]{"inquiry", "DELETE FROM inquiry WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
+            // 승인제 공고 참가 신청(대기·처리 기록). 남아 있으면 작성자가 탈퇴 회원을 승인할 수 있다
+            new String[]{"participation_request", "DELETE FROM participation_request WHERE member_id = :id"},
             // 친구 요청(#352): 주고받은 요청과 요청 수락으로 맺은 친구 관계
             new String[]{"friend_request", "DELETE FROM friend_request WHERE requester_id = :id OR receiver_id = :id"},
             new String[]{"friendship", "DELETE FROM friendship WHERE member_low_id = :id OR member_high_id = :id"},

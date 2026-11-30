@@ -26,4 +26,11 @@ public class CreatePostCommand extends SelfValidating<CreatePostCommand> {
     @NotBlank(message = "메시지를 입력해야 합니다.")
     @Size(max = 100, message = "메시지는 100자 이내여야 합니다.")
     private final String message;
+
+    /** 승인제 공고(E2E-12). 생략하면 바로 참여. */
+    private final boolean approvalRequired;
+
+    public CreatePostCommand(int targetCount, LocalDateTime meetingAt, String location, String message) {
+        this(targetCount, meetingAt, location, message, false);
+    }
 }

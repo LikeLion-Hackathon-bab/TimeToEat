@@ -26,8 +26,22 @@ class BusinessConflictStatusTest {
     void 같은_공고를_두_번_구독하면_409() {
         SaveSubscription save = mock(SaveSubscription.class);
         when(save.exists(any(), any())).thenReturn(true);
+        var posts = mock(com.example.timetoeat.domain.post.adap.out.persistence.PostRepository.class);
+        var owner = com.example.timetoeat.domain.member.entity.MemberEntity.builder().id(9L).build();
+        var later = java.time.LocalDateTime.now().plusDays(1);
+        when(posts.findById(2L)).thenReturn(java.util.Optional.of(new com.example.timetoeat.domain.post.adap.out.persistence.PostEntity(
+                2L, 3, com.example.timetoeat.domain.post.domain.Status.OPEN, later.minusDays(2), later, later.minusHours(1),
+                "강남역", "밥", null, owner)));
+        var members = mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class);
+        when(members.findByIdForUpdate(1L)).thenReturn(java.util.Optional.of(
+                com.example.timetoeat.domain.member.entity.MemberEntity.builder().id(1L).build()));
+        var service = new SubscriptionService(save,
+                mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class), posts,
+                mock(com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository.class),
+                mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
+                java.time.Clock.systemDefaultZone(), members);
 
-        assertThatThrownBy(() -> new SubscriptionService(save).subscribe(new MemberId(1L), new PostId(2L)))
+        assertThatThrownBy(() -> service.subscribe(new MemberId(1L), new PostId(2L)))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
                     org.assertj.core.api.Assertions.assertThat(e.getStatusCode().value()).isEqualTo(409);
                     org.assertj.core.api.Assertions.assertThat(e.getReason()).isEqualTo("이미 알림을 구독한 공고입니다.");
