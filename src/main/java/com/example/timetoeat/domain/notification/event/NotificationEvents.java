@@ -31,7 +31,7 @@ public final class NotificationEvents {
     /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
     public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
 
-    public enum RoomKind { ANNOUNCEMENT, INVITATION }
+    public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}
@@ -54,4 +54,10 @@ public final class NotificationEvents {
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
+
+    /** 친구 요청을 새로 보냄(이미 대기 중인 요청을 다시 누른 것은 발행하지 않음). */
+    public record FriendRequested(Long requestId, Long requesterId, Long receiverId) {}
+
+    /** 친구 요청 수락. */
+    public record FriendRequestAccepted(Long requestId, Long requesterId, Long receiverId) {}
 }

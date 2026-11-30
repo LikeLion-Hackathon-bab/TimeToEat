@@ -38,10 +38,12 @@ public class InvitationQueryService implements GetInvitationUseCase {
     private final LoadInvitationList loadInvitationList;
     private final ConfirmedInvitationRepository results;
     private final Clock clock;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
 
     @Override
     public List<InvitationListResponse> getInvitationList(MemberId inviteeId) {
         List<InvitationListData> invitationList = loadInvitationList.findInvitationListById(inviteeId, LocalDateTime.now(clock));
+        var groupOf = groups.groupsOf(invitationList.stream().map(i -> i.invitationId().id()).toList());
 
         return invitationList.stream()
                 .map(invitation -> new InvitationListResponse(
@@ -50,7 +52,8 @@ public class InvitationQueryService implements GetInvitationUseCase {
                     invitation.inviterProfileImageUrl(),
                     invitation.message(),
                     invitation.createdAt(),
-                    invitation.expiresAt()
+                    invitation.expiresAt(),
+                    groupOf.get(invitation.invitationId().id())
                 ))
                 .collect(Collectors.toList());
     }
@@ -63,6 +66,9 @@ public class InvitationQueryService implements GetInvitationUseCase {
                 .map(s -> s.invitationId().id()).toList();
         Set<Long> withMeeting = approved.isEmpty() ? Set.of()
                 : results.findAllById(approved).stream().map(m -> m.getInvitationId()).collect(Collectors.toCollection(HashSet::new));
+        var groupOf = groups.groupsOf(sent.stream().map(s -> s.invitationId().id()).toList());
+        // 그룹 초대의 약속 여부는 그룹 결과로 본다
+        var groupMeeting = new java.util.HashMap<Long, Boolean>();
         return sent.stream().map(s -> new SentInvitationResponse(
                 s.invitationId().id(),
                 s.inviteeId(),
@@ -72,7 +78,9 @@ public class InvitationQueryService implements GetInvitationUseCase {
                 effective(s.status(), s.expiresAt(), now).name(),
                 s.createdAt(),
                 s.expiresAt(),
-                withMeeting.contains(s.invitationId().id())
+                withMeeting.contains(s.invitationId().id()) || (groupOf.containsKey(s.invitationId().id())
+                        && groupMeeting.computeIfAbsent(groupOf.get(s.invitationId().id()), groups::hasResult)),
+                groupOf.get(s.invitationId().id())
         )).toList();
     }
 
@@ -84,13 +92,15 @@ public class InvitationQueryService implements GetInvitationUseCase {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         LocalDateTime now = LocalDateTime.now(clock);
         InvitationStatus status = effective(d.status(), d.expiresAt(), now);
-        boolean hasMeeting = status == InvitationStatus.APPROVED && results.existsById(invitationId.id());
+        Long groupId = groups.groupOf(invitationId.id()).orElse(null);
+        boolean hasMeeting = status == InvitationStatus.APPROVED
+                && (groupId == null ? results.existsById(invitationId.id()) : groups.hasResult(groupId));
         return new InvitationDetailResponse(
                 d.invitationId().id(),
                 viewer.getId().equals(d.inviterId()) ? "SENT" : "RECEIVED",
                 d.inviterId(), d.inviterName(), d.inviterProfileImageUrl(),
                 d.inviteeId(), d.inviteeName(), d.inviteeProfileImageUrl(),
-                d.message(), status.name(), d.createdAt(), d.expiresAt(), hasMeeting);
+                d.message(), status.name(), d.createdAt(), d.expiresAt(), hasMeeting, groupId);
     }
 
     /** 마감이 지난 대기 초대는 스케줄러가 바꾸기 전에도 EXPIRED 로 보인다. */

@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
@@ -38,14 +39,14 @@ public class NotificationTriggerRecorder {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    // 1. 식사 인증에 태그됨
+    // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
-                    author + "님이 함께한 식사를 올렸어요.",
+                    author + "님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.",
                     "/post/" + articleId,
                     "POST_TAGGED:" + articleId + ":" + tagged);
         }
@@ -131,6 +132,15 @@ public class NotificationTriggerRecorder {
                         "/announcement/waiting/" + e.roomId(),
                         "MEETING_COORDINATING:A:" + e.roomId() + ":" + round + ":" + r);
             }
+        } else if (e.kind() == RoomKind.INVITATION_GROUP) {
+            for (Long r : groupMembers(e.roomId())) {
+                if (Objects.equals(r, e.enteredBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_COORDINATING,
+                        "약속 조율이 시작됐어요",
+                        who + "님이 그룹 초대 대기실에 들어왔어요.",
+                        "/invitation/waiting/g" + e.roomId(),
+                        "MEETING_COORDINATING:G:" + e.roomId() + ":" + r);
+            }
         } else {
             for (Long r : invitationMembers(e.roomId())) {
                 if (Objects.equals(r, e.enteredBy())) continue;
@@ -198,6 +208,9 @@ public class NotificationTriggerRecorder {
         for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
                 + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
+        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
+                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+            sent += remind(RoomKind.INVITATION_GROUP, id);
         return sent;
     }
 
@@ -225,11 +238,28 @@ public class NotificationTriggerRecorder {
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
     }
 
+    // 친구 요청 받음(#352). 취소 뒤 다시 보내도 하루에 한 번만 알린다
+    public void onFriendRequested(FriendRequested e) {
+        notifications.notify(e.receiverId(), NotificationType.FRIEND_REQUEST_RECEIVED,
+                "친구 요청이 왔어요",
+                nameOf(e.requesterId()) + "님이 친구 요청을 보냈어요.",
+                "/friends/requests",
+                "FRIEND_REQUEST_RECEIVED:" + e.requesterId() + ":" + e.receiverId() + ":" + LocalDate.now(clock));
+    }
+
+    // 친구 요청 수락됨(#352). 거절·취소는 알리지 않는다
+    public void onFriendAccepted(FriendRequestAccepted e) {
+        notifications.notify(e.requesterId(), NotificationType.FRIEND_REQUEST_ACCEPTED,
+                "친구가 됐어요",
+                nameOf(e.receiverId()) + "님이 친구 요청을 수락했어요.",
+                "/friend-profile?memberId=" + e.receiverId(),
+                "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
+    }
+
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
     public void onChallengeProgress(Long memberId) {
         LocalDate today = LocalDate.now(clock);
-        int streak = 0;
-        for (LocalDate d = today; streak <= 400 && postedOn(memberId, d); d = d.minusDays(1)) streak++;
+        int streak = ChallengeQueryService.streak(ChallengeQueryService.postedDays(articles, memberId, today), today);
         if (streak >= 7 && streak % 7 == 0) {
             notifications.notify(memberId, NotificationType.CHALLENGE_ACHIEVED,
                     "주간 챌린지를 달성했어요",
@@ -275,7 +305,14 @@ public class NotificationTriggerRecorder {
                     "/meeting?type=ANNOUNCEMENT&id=" + id,
                     announcementMembers(id, ((Number) row.get("member_id")).longValue())));
         }
-        var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
+        if (kind == RoomKind.INVITATION_GROUP) {
+            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?", id);
+            if (rows.isEmpty()) return Optional.empty();
+            var row = rows.get(0);
+            return Optional.of(new Meeting("G", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
+                    "/meeting?type=INVITATION_GROUP&id=" + id, groupMembers(id)));
+        }
+                var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
         if (rows.isEmpty()) return Optional.empty();
         var row = rows.get(0);
         return Optional.of(new Meeting("I", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
@@ -296,9 +333,14 @@ public class NotificationTriggerRecorder {
         return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
     }
 
-    private boolean postedOn(Long memberId, LocalDate date) {
-        LocalDateTime start = date.atStartOfDay();
-        return articles.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(memberId, start, start.plusDays(1)) > 0;
+    /** 그룹 대기실 명단: 보낸 사람 + 수락한 사람(#399). */
+    private List<Long> groupMembers(Long groupId) {
+        var set = new LinkedHashSet<Long>();
+        set.addAll(jdbc.queryForList("select inviter_id from invitation_group where id=?", Long.class, groupId));
+        if (set.isEmpty()) return List.of();
+        set.addAll(jdbc.queryForList("select i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                + "where gm.group_id=? and i.status='APPROVED' order by i.id", Long.class, groupId));
+        return List.copyOf(set);
     }
 
     private static LocalDateTime toLocal(Object v) {
