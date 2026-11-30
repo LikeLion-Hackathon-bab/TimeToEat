@@ -10,7 +10,7 @@ class MeetingServiceTest {
     private final MeetingRepository repository = mock(MeetingRepository.class);
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository posts =
             mock(com.example.timetoeat.domain.post.adap.out.persistence.PostRepository.class);
-    private final MeetingService service = new MeetingService(repository, null, posts, null, null, e -> {}, java.time.Clock.system(java.time.ZoneId.of("Asia/Seoul")), null);
+    private final MeetingService service = new MeetingService(repository, null, posts, null, null, e -> {}, java.time.Clock.system(java.time.ZoneId.of("Asia/Seoul")), null, null, null);
 
     @Test void repeatedConfirmationCanOnlyAcknowledgeTheSameRestaurant() {
         var stored = mock(ConfirmedMeeting.class);

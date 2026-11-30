@@ -36,6 +36,8 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
               and (i.inviter.id = :viewer or i.invitee.id = :viewer)
               and not exists (select c.invitationId from com.example.timetoeat.domain.plans.meeting.ConfirmedInvitationMeeting c
                               where c.invitationId = i.id)
+              and not exists (select gm.invitationId from com.example.timetoeat.domain.invitation.group.InvitationGroupMemberEntity gm
+                              where gm.invitationId = i.id)
             order by i.id desc
             """)
     List<Long> findAcceptedRoomIds(@Param("viewer") Long viewer);
@@ -91,6 +93,10 @@ public interface InvitationRepository extends JpaRepository<InvitationEntity, Lo
     /** 초대 전송 직렬화용. 작은 id부터 잠가(ORDER BY id) 반대 방향 동시 전송에서도 교착이 없다. */
     @Query(value = "select id from member where id in (:low, :high) order by id for update", nativeQuery = true)
     List<Long> lockMembersInIdOrder(@Param("low") Long low, @Param("high") Long high);
+
+    /** 그룹 초대 전송 직렬화용(#399). 보낸 사람과 받는 사람 모두를 작은 id부터 잠근다(1:1 전송과 같은 순서). */
+    @Query(value = "select id from member where id in (:ids) order by id for update", nativeQuery = true)
+    List<Long> lockMembersInIdOrder(@Param("ids") java.util.Collection<Long> ids);
 
     @Query("""
             select count(i) > 0 from InvitationEntity i
