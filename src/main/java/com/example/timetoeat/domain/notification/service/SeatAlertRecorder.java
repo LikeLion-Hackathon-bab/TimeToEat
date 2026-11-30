@@ -62,7 +62,9 @@ public class SeatAlertRecorder {
         skip.addAll(jdbc.queryForList(
                 "select member_id from participation_request where post_id=? and status in ('PENDING','REJECTED')", Long.class, e.postId()));
         String place = place((String) post.get("location"));
-        long stamp = now.toEpochSecond(ZoneOffset.UTC);
+        // 같은 사건을 다시 돌릴 때(재시도) 알림이 두 번 생기지 않게 하는 키. 초 단위면 1초 안에 난 다른 빈자리 알림을
+        // 같은 키로 보고 버려, 차례(notified_at)만 쓰고 알림은 안 갔다. 밀리초로 쓴다.
+        long stamp = now.toInstant(ZoneOffset.UTC).toEpochMilli();
         for (Long subscriber : new LinkedHashSet<>(subscriptions.findMemberIdsByPostId(e.postId()))) {
             if (skip.contains(subscriber)) continue;
             if (subscriptions.claimSeatAlert(e.postId(), subscriber, now, now.minus(SEAT_ALERT_COOLDOWN)) != 1) continue;
