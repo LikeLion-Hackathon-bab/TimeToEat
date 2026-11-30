@@ -101,7 +101,13 @@ public class WithdrawalDataEraser {
             new String[]{"meeting_attendance", "DELETE FROM meeting_attendance WHERE member_id = :id AND attended = 0"},
             // 내 글. 달린 댓글·좋아요·태그·식사 기록은 ON DELETE CASCADE 로 같이 지워진다.
             new String[]{"article", "DELETE FROM article WHERE author_id = :id"},
-            new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"}
+            new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"},
+            // 차단·친구 끊기·알림 설정은 탈퇴한 사람에게 더는 쓸 일이 없다(개인정보 처리방침 2번).
+            new String[]{"member_block", "DELETE FROM member_block WHERE blocker_id = :id OR blocked_id = :id"},
+            new String[]{"friend_unlink", "DELETE FROM friend_unlink WHERE member_low_id = :id OR member_high_id = :id"},
+            new String[]{"notification_setting", "DELETE FROM notification_setting WHERE member_id = :id"},
+            // 신고 행은 되풀이되는 문제를 보려고 남기되, 내가 직접 쓴 신고 내용은 지운다.
+            new String[]{"report", "UPDATE report SET detail = NULL WHERE reporter_id = :id AND detail IS NOT NULL"}
     );
 
     @Transactional(propagation = Propagation.MANDATORY)
