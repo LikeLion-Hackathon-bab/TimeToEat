@@ -18,6 +18,8 @@ import java.util.List;
 @Slf4j
 public class MatchingPostService {
 
+    private static final java.time.Duration CONSUMER_WAIT = java.time.Duration.ofSeconds(6);
+
     private final WebClient webClient;
     private final String socketBaseUrl;
     private final String roomKey;
@@ -28,16 +30,23 @@ public class MatchingPostService {
         this.socketBaseUrl = socketBaseUrl.replaceFirst("/+$", "");
     }
 
+    /**
+     * matching-queue 소비자(마감·완료·만료 이벤트)가 부른다. 응답을 기다리고, 실패하면 예외를 던진다(#402).
+     * 예전에는 subscribe 만 하고 돌아가 Socket 이 실패해도 메시지가 ack 돼 대기실이 영영 안 만들어졌다.
+     * 예외는 리스너 재시도(application-prod.yml, 5번)를 타고 그래도 실패하면 dead-letter 큐에 남는다.
+     * 기다리는 시간은 WebClient 응답 제한(matching.socket-timeout-millis, 기본 5초)보다 조금 길다.
+     */
     public void sendAnnouncement(PostId postId,
                                  PostDetailsDto postDetails,
                                  List<ParticipationSocketDto> paricipations,
                                  List<RecentMenuDto> recentMenus) {
-
-        announcementRequest(postId, postDetails, paricipations, recentMenus, false)
-                .subscribe(
-                        response -> log.info("공지 웹소켓 서버로 요청 성공: {}", response.getStatusCode()),
-                        error -> log.error("공지 웹소켓 서버로 요청 실패: {}", error.getMessage())
-                );
+        try {
+            var response = announcementRequest(postId, postDetails, paricipations, recentMenus, false).block(CONSUMER_WAIT);
+            log.info("공지 웹소켓 서버로 요청 성공: {}", response == null ? null : response.getStatusCode());
+        } catch (RuntimeException e) {
+            log.warn("공지 웹소켓 서버로 요청 실패(재시도) post={}: {}", postId.getId(), e.getMessage());
+            throw e;
+        }
     }
 
     public void ensureAnnouncement(PostId id, PostDetailsDto details, List<ParticipationSocketDto> people, List<RecentMenuDto> menus) {
@@ -67,9 +76,19 @@ public class MatchingPostService {
     public void ensureInvitation(InvitationId invitationId,
                                List<ParticipationSocketDto> participations,
                                List<RecentMenuDto> recentMenus) {
+        ensureInvitationRoom(String.valueOf(invitationId.id()), participations, recentMenus);
+    }
+
+    /**
+     * 초대 대기실 준비. roomName 은 1:1 초대면 초대 id("12"), 그룹 초대면 "g" + 그룹 id("g3", #399).
+     * Socket 은 방 이름을 invitation:{roomName} 로 쓰고, 결과 저장 때 이 값으로 1:1·그룹을 가른다.
+     */
+    public void ensureInvitationRoom(String roomName,
+                                     List<ParticipationSocketDto> participations,
+                                     List<RecentMenuDto> recentMenus) {
 
         InvitationSocketRequestDto requestDto = new InvitationSocketRequestDto(
-                String.valueOf(invitationId.id()),
+                roomName,
                 participations,
                 recentMenus
         );
@@ -103,7 +122,12 @@ public class MatchingPostService {
         leave("/api/invitation/{id}/leave", invitationId, userId, true);
     }
 
-    private void leave(String path, long id, long userId, boolean dissolve) {
+    /** 그룹 초대 대기실 나가기(#399). 방 이름은 invitation:g{groupId}. */
+    public void leaveInvitationGroup(long groupId, long userId, boolean dissolve) {
+        leave("/api/invitation/{id}/leave", "g" + groupId, userId, dissolve);
+    }
+
+    private void leave(String path, Object id, long userId, boolean dissolve) {
         webClient.post()
                 .uri(socketBaseUrl + path, id)
                 .header("X-Room-Key", roomKey)

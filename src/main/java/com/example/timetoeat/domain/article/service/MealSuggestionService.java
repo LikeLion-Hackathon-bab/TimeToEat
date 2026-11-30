@@ -14,6 +14,7 @@ import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -56,8 +57,23 @@ public class MealSuggestionService {
      *
      * @return 후보나 식사 기록을 바꿨으면 true
      */
+    // 읽기 확정(READ COMMITTED): 후보 행이 없을 때 아래 글 조회가 잠금 전 평범한 조회라, 반복 읽기면 그 시점 스냅숏으로
+    // 태그 상태를 봐서 그사이 수락된 사람 기록을 빠뜨린다(#350). 호출부(FoodInferenceRunner)는 바깥 트랜잭션이 없다.
+    // 자기 호출은 설정이 넘어가지 않으므로 두 메서드 모두에 둔다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveInference(Long articleId, InferenceResultDto result) {
+        return saveInference(articleId, null, result);
+    }
+
+    /**
+     * imageUrl 은 인식한 사진 주소. 그사이 글쓴이가 사진을 바꿨으면(#423) 옛 사진 결과라 아무것도 바꾸지 않는다.
+     * null 이면 비교하지 않는다.
+     * 읽기 확정은 이 메서드에 둔다. 인식 작업(FoodInferenceRunner)이 이것을 바로 부른다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public boolean saveInference(Long articleId, String imageUrl, InferenceResultDto result) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
+        if (isStalePhoto(articleId, imageUrl)) return false;
         if (existing.isPresent() && existing.get().isSettledByAuthor()) {
             existing.get().moveAnalysis(MealAnalysisStatus.SUCCEEDED);
             return false;
@@ -75,7 +91,7 @@ public class MealSuggestionService {
         }
         boolean saved = !candidates.isEmpty();
         if (result.isFood()) {
-            mealLogService.upsertMealLog(articleId, AiInferenceUpsertRequest.from(result));
+            mealLogService.upsertInferredMealLog(articleId, AiInferenceUpsertRequest.from(result));
             saved = true;
         }
         return saved;
@@ -86,8 +102,16 @@ public class MealSuggestionService {
      * 글이 그 사이 지워졌으면 아무것도 하지 않는다. 이미 SUCCEEDED 면 되돌리지 않는다.
      * 처음 행을 넣다 겹치면 유일 키 위반이 난다. 호출부가 한 번 더 부르면 된다.
      */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void markAnalysis(Long articleId, MealAnalysisStatus next) {
+        markAnalysis(articleId, null, next);
+    }
+
+    /** imageUrl 이 지금 글 사진과 다르면(옛 사진 작업) 상태를 바꾸지 않는다. null 이면 비교하지 않는다. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void markAnalysis(Long articleId, String imageUrl, MealAnalysisStatus next) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
+        if (isStalePhoto(articleId, imageUrl)) return;
         if (existing.isPresent()) {
             existing.get().moveAnalysis(next);
             return;
@@ -114,6 +138,9 @@ public class MealSuggestionService {
     public MealSuggestionResponse choose(Long articleId, Long meId, String code, Integer expectedRevision) {
         // 첫 문장으로 잠근다. 같은 글에 PUT 두 개가 겹쳐도 차례로 돌아 meal_log 를 두 번 넣지 않는다
         Optional<MealSuggestion> locked = suggestionRepository.lockByArticleId(articleId);
+        // 그다음 글 행을 잠근다(후보 → 글 순서, 추론 저장과 같음). 태그 수락도 글 행을 잠가서
+        // 메뉴 고르기와 수락이 겹쳐도 수락한 사람 기록이 옛 메뉴로 남지 않는다(#350).
+        articleRepository.findByIdForUpdate(articleId);
         Article article = authoredArticle(articleId, meId);
         int revisionNow = locked.map(MealSuggestion::getRevision).orElse(0);
         if (expectedRevision != null && expectedRevision != revisionNow) {
@@ -135,6 +162,18 @@ public class MealSuggestionService {
         mealLogService.confirmMealLog(article, code, label);
         suggestion.confirm(code);
         return responseOf(suggestion, new MealSuggestionResponse.Current(code, label));
+    }
+
+    /**
+     * 인식한 사진이 지금 글 사진과 다른가. 후보 행을 잠근 뒤에 부른다. 사진 바꾸기(ArticleEditService)도
+     * 후보 행을 먼저 잠그므로, 잠근 뒤 읽는 글 사진은 바꾸기 전이거나 바꾼 뒤 둘 중 하나로 확정돼 있다.
+     * 글이 지워졌으면 false(그 뒤 처리가 알아서 404·무시한다).
+     */
+    private boolean isStalePhoto(Long articleId, String imageUrl) {
+        if (imageUrl == null) return false;
+        return articleRepository.findImageUrlById(articleId)
+                .map(current -> !current.equals(imageUrl))
+                .orElse(false);
     }
 
     /** 예전 글처럼 후보 행이 없으면 만든다. 동시에 둘이 만들면 유일 키 위반이 나고, 컨트롤러가 한 번 더 부른다. */

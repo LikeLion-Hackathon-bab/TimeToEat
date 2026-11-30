@@ -11,6 +11,19 @@ import java.util.Optional;
 
 public interface PushTokenRepository extends JpaRepository<PushToken, Long> {
     Optional<PushToken> findByToken(String token);
+
+    /**
+     * 토큰을 넣거나, 이미 있으면 이 회원으로 옮기고 '최근 사용'으로 올린다(한 문장, uk_push_token_token 기준).
+     * 읽고 나서 넣으면 같은 토큰이 동시에 들어올 때 유일 키 충돌이 났다(#401).
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = """
+            insert into push_token (member_id, token, platform, created_at, updated_at)
+            values (:memberId, :token, :platform, :now, :now)
+            on duplicate key update member_id = :memberId, platform = :platform, updated_at = :now
+            """, nativeQuery = true)
+    int upsert(@Param("memberId") Long memberId, @Param("token") String token,
+               @Param("platform") String platform, @Param("now") java.time.LocalDateTime now);
     List<PushToken> findByMemberId(Long memberId);
     void deleteByMemberIdAndToken(Long memberId, String token);
 

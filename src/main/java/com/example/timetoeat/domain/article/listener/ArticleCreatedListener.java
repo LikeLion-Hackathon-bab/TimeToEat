@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.article.listener;
 
 import com.example.timetoeat.domain.article.event.ArticleCreatedEvent;
+import com.example.timetoeat.domain.article.event.ArticleEditedEvent;
 import com.example.timetoeat.infra.ai.AiProperties;
 import com.example.timetoeat.infra.ai.FoodInferenceRunner;
 import lombok.RequiredArgsConstructor;
@@ -31,5 +32,18 @@ public class ArticleCreatedListener {
             return;
         }
         foodInferenceRunner.submit(e.getArticleId(), e.getAuthorId(), e.getImageUrl(), e.getMealAtKst());
+    }
+
+    // 글쓴이가 사진을 바꿨다(#423). 새 사진으로 다시 인식한다. 후보 행은 고치기 트랜잭션에서 PENDING 으로 돌려 두었다.
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void afterPhotoChanged(ArticleEditedEvent e) {
+        if (e.newImageUrl() == null) return;
+        if (!aiProperties.isEnabled()) {
+            log.info("AI disabled (no AI_OUTBOUND_KEY), skip inference for new photo. articleId={}", e.articleId());
+            foodInferenceRunner.markSkipped(e.articleId(), e.newImageUrl());
+            return;
+        }
+        foodInferenceRunner.submit(e.articleId(), e.authorId(), e.newImageUrl(), e.mealAtKst());
     }
 }
