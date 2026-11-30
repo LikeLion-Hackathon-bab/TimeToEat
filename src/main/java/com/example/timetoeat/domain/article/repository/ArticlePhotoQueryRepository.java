@@ -18,6 +18,7 @@ public interface ArticlePhotoQueryRepository extends JpaRepository<Article, Long
                       a.mealDate as mealDate, a.mealTime as mealTime
                from Article a
                where a.author.id = :memberId
+                 and a.hiddenAt is null
                  and (:since is null or a.createdAt >= :since)
                order by a.createdAt desc, a.id desc
             """)
@@ -30,6 +31,8 @@ public interface ArticlePhotoQueryRepository extends JpaRepository<Article, Long
                from ArticleTag t
                  join t.article a
                where t.taggedMember.id = :memberId
+                 and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED
+                 and a.hiddenAt is null
                  and (:since is null or a.createdAt >= :since)
                order by a.createdAt desc, a.id desc
             """)
@@ -42,13 +45,16 @@ public interface ArticlePhotoQueryRepository extends JpaRepository<Article, Long
             FROM article a
             WHERE a.member_id = :memberId
               AND a.created_at >= :since
+              AND a.hidden_at IS NULL
             UNION
             SELECT a.id AS articleId, a.image_url AS imageUrl, a.created_at AS createdAt,
                    a.meal_date AS mealDate, a.meal_time AS mealTime
             FROM article_tag t
             JOIN article a ON t.article_id = a.id
             WHERE t.tagged_member_id = :memberId
+              AND t.status = 'ACCEPTED'
               AND a.created_at >= :since
+              AND a.hidden_at IS NULL
         ) AS combined_articles
         ORDER BY createdAt DESC, articleId DESC
     """)

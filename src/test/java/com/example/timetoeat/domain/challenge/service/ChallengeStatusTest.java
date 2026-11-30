@@ -26,11 +26,11 @@ class ChallengeStatusTest {
 
     private static ChallengeQueryService service(LocalDate today, Set<LocalDate> postedDays, ChallengeRewardHistoryRepository rewards) {
         var repo = mock(ArticleRepository.class);
-        when(repo.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(eq(1L), any(), any())).thenAnswer(inv -> {
+        when(repo.findPostedDates(eq(1L), any(), any())).thenAnswer(inv -> {
             LocalDateTime start = inv.getArgument(1), end = inv.getArgument(2);
-            assertEquals(LocalTime.MIDNIGHT, start.toLocalTime(), "하루 구간은 KST 자정부터");
-            assertEquals(start.plusDays(1), end, "[자정, 다음 자정) 반열린 구간");
-            return postedDays.contains(start.toLocalDate()) ? 1L : 0L;
+            assertEquals(LocalTime.MIDNIGHT, start.toLocalTime(), "구간은 KST 자정부터");
+            assertEquals(today.plusDays(1).atStartOfDay(), end, "오늘 다음 자정까지 반열린 구간");
+            return postedDays.stream().filter(d -> !d.atStartOfDay().isBefore(start) && d.atStartOfDay().isBefore(end)).toList();
         });
         Clock clock = Clock.fixed(today.atTime(9, 0).atZone(KST).toInstant(), KST);
         return new ChallengeQueryService(clock, repo, rewards);
@@ -136,15 +136,23 @@ class ChallengeStatusTest {
     }
 
     @Test
-    void streakLoopStopsAtSafetyLimit() {
+    void streakStopsAtSafetyLimitWithOneQuery() {
         var repo = mock(ArticleRepository.class);
-        when(repo.countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(anyLong(), any(), any())).thenReturn(1L);
+        LocalDate today = LocalDate.of(2026, 11, 28);
+        when(repo.findPostedDates(anyLong(), any(), any())).thenAnswer(inv -> {
+            LocalDate d = ((LocalDateTime) inv.getArgument(1)).toLocalDate();
+            var all = new java.util.ArrayList<LocalDate>();
+            for (; d.isBefore(today.plusDays(1)); d = d.plusDays(1)) all.add(d);
+            return all;
+        });
         Clock clock = Clock.fixed(Instant.parse("2026-11-28T00:00:00Z"), KST);
         var rewards = mock(ChallengeRewardHistoryRepository.class);
         ChallengeStatusResponse r = new ChallengeQueryService(clock, repo, rewards).getMyStatus(1L);
         assertTrue(r.isWeekRewardAvailable());
-        // 7(주) + 28(월) + 401(연속, 안전장치) 회. 성능 참고용 상한.
-        verify(repo, times(7 + 28 + 401)).countByAuthor_IdAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(anyLong(), any(), any());
+        assertEquals(ChallengeQueryService.STREAK_LIMIT_DAYS, ChallengeQueryService.streak(
+                ChallengeQueryService.postedDays(repo, 1L, today), today));
+        // 날짜 조회는 상태 조회 한 번에 1번(예전에는 7 + 28 + 401번)
+        verify(repo, times(2)).findPostedDates(anyLong(), any(), any());
         verify(rewards, times(1)).existsByMember_IdAndTypeAndAchievedAtBetween(anyLong(), any(), any(), any());
         verifyNoMoreInteractions(rewards);
     }

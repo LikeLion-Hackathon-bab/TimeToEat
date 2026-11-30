@@ -21,6 +21,7 @@ import java.util.List;
  * - 내가 참여한 대기실(마감됐지만 확정 전 공고): 일반 나가기와 같게 처리한다(혼자 남으면 다시 모집, 소켓 방 정리).
  * - 대기 중(PENDING) 초대: 보낸 것·받은 것 모두 CANCELLED.
  * - 수락됐지만 확정 전 초대 방: 일반 나가기와 같게 CANCELLED + 소켓 방 정리.
+ * - 그룹 초대(#399): 보낸 그룹은 취소·해산, 받은 그룹은 내 초대만 취소(남은 사람으로 확정·종료·해산). 결과 있는 그룹은 그대로.
  * - 확정된 약속은 여기서 건드리지 않는다. 참여자 칸에는 '탈퇴한 회원'으로 보인다(약속 취소·철회 기능이 들어오면 거기서 처리).
  */
 @Slf4j
@@ -31,14 +32,17 @@ public class WithdrawalActivityCleanup {
     private final TransactionTemplate tx;
     private final RoomLeaveService rooms;
     private final MatchingPostService socket;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationService groups;
 
     public WithdrawalActivityCleanup(org.springframework.transaction.PlatformTransactionManager txManager, RoomLeaveService rooms,
-                                     MatchingPostService socket) {
+                                     MatchingPostService socket,
+                                     com.example.timetoeat.domain.invitation.group.GroupInvitationService groups) {
         // 탈퇴 커밋 뒤(AFTER_COMMIT)에도 부르므로 늘 새 트랜잭션으로 연다. 단계마다 따로 커밋해 한 단계 실패가 다른 단계를 되돌리지 않는다.
         this.tx = new TransactionTemplate(txManager);
         this.tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.rooms = rooms;
         this.socket = socket;
+        this.groups = groups;
     }
 
     /** @return 모든 단계가 오류 없이 끝났으면 true */
@@ -78,12 +82,18 @@ public class WithdrawalActivityCleanup {
                 + "AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)) {
             ok &= step("대기실 나가기 post=" + postId, () -> tx.executeWithoutResult(s -> rooms.leaveAnnouncement(memberId, postId)));
         }
+        // 그룹 초대(#399)는 그룹 행을 잠그고 그룹 규칙대로 정리한다(해산·확정·Socket 방). 아래 1:1 정리에서는 뺀다.
+        for (Long groupId : tx.execute(s -> groups.activeGroupsOf(memberId))) {
+            ok &= step("그룹 초대 정리 group=" + groupId, () -> tx.executeWithoutResult(s -> groups.withdraw(memberId, groupId)));
+        }
         ok &= step("대기 중 초대 취소", () -> tx.executeWithoutResult(s -> em.createNativeQuery(
-                "UPDATE invitation SET status = 'CANCELLED' WHERE status = 'PENDING' AND (inviter_id = :id OR invitee_id = :id)")
+                "UPDATE invitation SET status = 'CANCELLED' WHERE status = 'PENDING' AND (inviter_id = :id OR invitee_id = :id) "
+                        + "AND id NOT IN (SELECT invitation_id FROM invitation_group_member)")
                 .setParameter("id", memberId).executeUpdate()));
         for (Long invitationId : ids("SELECT i.id FROM invitation i WHERE i.status = 'APPROVED' "
                 + "AND (i.inviter_id = :id OR i.invitee_id = :id) "
-                + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id)", memberId)) {
+                + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id) "
+                + "AND NOT EXISTS (SELECT 1 FROM invitation_group_member gm WHERE gm.invitation_id = i.id)", memberId)) {
             ok &= step("초대 방 나가기 invitation=" + invitationId, () -> tx.executeWithoutResult(s -> rooms.cancelInvitation(memberId, invitationId)));
         }
         return ok;

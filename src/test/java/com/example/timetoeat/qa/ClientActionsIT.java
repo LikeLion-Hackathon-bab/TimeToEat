@@ -116,7 +116,9 @@ class ClientActionsIT extends QaIntegrationSupport {
         var tagged = member("태그된친구");
         var a = articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/x.png")
                 .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).build());
-        tags.save(ArticleTag.of(tagged, a));
+        var tag = ArticleTag.of(tagged, a);
+        tag.accept(java.time.LocalDateTime.now()); // 함께한 친구 목록에는 수락된 태그만 나온다(#350)
+        tags.save(tag);
         mvc.perform(get("/api/v1/articles/" + a.getId()).with(as(author.getId())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.taggedMemberIds[0]").value(tagged.getId()));

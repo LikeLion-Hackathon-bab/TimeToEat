@@ -24,6 +24,7 @@ public class InvitationRoomService {
     private final MatchingPostService socket;
     private final com.example.timetoeat.domain.plans.meeting.ConfirmedInvitationRepository results;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
 
     public void enter(Long viewer, long id) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -32,6 +33,8 @@ public class InvitationRoomService {
                 .filter(i -> i.status() == InvitationStatus.APPROVED &&
                         (person.equals(i.inviterId()) || person.equals(i.inviteeId())))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        // 그룹 초대는 그룹 대기실(/invitations/groups/{id}/enter)로만 들어간다(#399)
+        if (groups.groupOf(id).isPresent()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         // 결과가 저장된 초대는 끝난 방이다. Socket이 방을 지운 뒤 다시 시드하면 같은 초대로 재진행된다.
         if (results.existsById(id)) throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 확정된 초대입니다.");
         prepare(invitation);

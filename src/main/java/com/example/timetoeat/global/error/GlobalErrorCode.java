@@ -34,6 +34,8 @@ public enum GlobalErrorCode implements BaseError {
     EXPIRED_TOKEN(HttpStatus.UNAUTHORIZED, "REQUEST_012", "로그인이 만료되었습니다. 다시 로그인해 주세요."),
     PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_013", "지원하지 않는 로그인 방식입니다."),
     COOKIE_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_014", "로그인 정보를 찾을 수 없습니다. 다시 로그인해 주세요."),
+    SESSION_REVOKED(HttpStatus.UNAUTHORIZED, "REQUEST_015", "모든 기기에서 로그아웃되었습니다. 다시 로그인해 주세요."),
+    DEMO_LOGOUT_ALL_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "REQUEST_016", "시연 계정은 이 기기에서만 로그아웃할 수 있어요."),
 
     /**
      * 500 : 응답 실패
