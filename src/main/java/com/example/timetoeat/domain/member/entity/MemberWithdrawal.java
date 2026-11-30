@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
  * - reason: 고른 탈퇴 이유(선택, 정해진 코드만). 서비스 개선 통계용.
  * - cleanup_done_at: 공고·대기실·초대 정리가 끝난 시각. 비어 있으면 정리 작업이 다시 시도한다.
  * - kakao_user_id: 카카오 연결 끊기를 마칠 때까지만 둔다. 끊거나 포기하면 지운다.
+ * - photos_deleted_at: 올린 사진 원본을 S3 에서 지운 시각(처리방침: 30일 안). 비어 있으면 다시 시도한다.
  */
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -43,6 +44,12 @@ public class MemberWithdrawal {
     @Column(name = "kakao_unlinked_at")
     private LocalDateTime kakaoUnlinkedAt;
 
+    @Column(name = "photos_deleted_at")
+    private LocalDateTime photosDeletedAt;
+
+    @Column(name = "photos_attempts", nullable = false)
+    private int photosAttempts;
+
     public MemberWithdrawal(Long memberId, String reason, LocalDateTime withdrawnAt, String kakaoUserId) {
         this.memberId = memberId;
         this.reason = reason;
@@ -61,4 +68,8 @@ public class MemberWithdrawal {
         this.kakaoUnlinkedAt = unlinkedAt;
         this.kakaoUserId = null;
     }
+
+    public void photosTried() { this.photosAttempts++; }
+
+    public void photosDeleted(LocalDateTime at) { this.photosDeletedAt = at; }
 }
