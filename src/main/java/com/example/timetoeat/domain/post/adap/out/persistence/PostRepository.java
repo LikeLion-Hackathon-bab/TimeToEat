@@ -32,6 +32,12 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
            nativeQuery = true)
     List<Long> findInvolvedPostIds(@org.springframework.data.repository.query.Param("viewer") long viewer);
 
+    /** 이 회원이 지금 모집 중인 공고가 있는지(OPEN이고 만료 전). 지연 만료로 OPEN에 남은 공고는 세지 않는다(#461). */
+    @Query("SELECT count(p) > 0 FROM PostEntity p WHERE p.member.id = :memberId " +
+           "AND p.status = com.example.timetoeat.domain.post.domain.Status.OPEN AND p.expiredAt > :now")
+    boolean existsOpenByMember(@org.springframework.data.repository.query.Param("memberId") long memberId,
+                               @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
     /** 신청 가능한 공고만(OPEN이고 만료 전), 최신순. 지연 만료로 OPEN에 남은 공고도 제외한다. */
     @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
            "AND p.expiredAt > :now ORDER BY p.createdAt DESC, p.id DESC")
