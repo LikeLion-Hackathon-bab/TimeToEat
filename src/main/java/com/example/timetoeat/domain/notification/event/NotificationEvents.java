@@ -43,7 +43,7 @@ public final class NotificationEvents {
     /** 작성자가 신청을 승인(approved=true)하거나 거절함(신청자에게). */
     public record JoinDecided(Long postId, Long requestId, Long requesterId, boolean approved, String location) {}
 
-    public enum RoomKind { ANNOUNCEMENT, INVITATION }
+    public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}

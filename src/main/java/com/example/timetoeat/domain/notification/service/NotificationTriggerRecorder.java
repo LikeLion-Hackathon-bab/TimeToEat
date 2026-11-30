@@ -39,14 +39,14 @@ public class NotificationTriggerRecorder {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    // 1. 식사 인증에 태그됨
+    // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
-                    author + "님이 함께한 식사를 올렸어요.",
+                    author + "님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.",
                     "/post/" + articleId,
                     "POST_TAGGED:" + articleId + ":" + tagged);
         }
@@ -132,6 +132,15 @@ public class NotificationTriggerRecorder {
                         "/announcement/waiting/" + e.roomId(),
                         "MEETING_COORDINATING:A:" + e.roomId() + ":" + round + ":" + r);
             }
+        } else if (e.kind() == RoomKind.INVITATION_GROUP) {
+            for (Long r : groupMembers(e.roomId())) {
+                if (Objects.equals(r, e.enteredBy())) continue;
+                notifications.notify(r, NotificationType.MEETING_COORDINATING,
+                        "약속 조율이 시작됐어요",
+                        who + "님이 그룹 초대 대기실에 들어왔어요.",
+                        "/invitation/waiting/g" + e.roomId(),
+                        "MEETING_COORDINATING:G:" + e.roomId() + ":" + r);
+            }
         } else {
             for (Long r : invitationMembers(e.roomId())) {
                 if (Objects.equals(r, e.enteredBy())) continue;
@@ -199,6 +208,9 @@ public class NotificationTriggerRecorder {
         for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
                 + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
+        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
+                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+            sent += remind(RoomKind.INVITATION_GROUP, id);
         return sent;
     }
 
@@ -293,7 +305,14 @@ public class NotificationTriggerRecorder {
                     "/meeting?type=ANNOUNCEMENT&id=" + id,
                     announcementMembers(id, ((Number) row.get("member_id")).longValue())));
         }
-        var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
+        if (kind == RoomKind.INVITATION_GROUP) {
+            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?", id);
+            if (rows.isEmpty()) return Optional.empty();
+            var row = rows.get(0);
+            return Optional.of(new Meeting("G", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
+                    "/meeting?type=INVITATION_GROUP&id=" + id, groupMembers(id)));
+        }
+                var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
         if (rows.isEmpty()) return Optional.empty();
         var row = rows.get(0);
         return Optional.of(new Meeting("I", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
@@ -312,6 +331,16 @@ public class NotificationTriggerRecorder {
         if (rows.isEmpty()) return List.of();
         var row = rows.get(0);
         return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
+    }
+
+    /** 그룹 대기실 명단: 보낸 사람 + 수락한 사람(#399). */
+    private List<Long> groupMembers(Long groupId) {
+        var set = new LinkedHashSet<Long>();
+        set.addAll(jdbc.queryForList("select inviter_id from invitation_group where id=?", Long.class, groupId));
+        if (set.isEmpty()) return List.of();
+        set.addAll(jdbc.queryForList("select i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                + "where gm.group_id=? and i.status='APPROVED' order by i.id", Long.class, groupId));
+        return List.copyOf(set);
     }
 
     private static LocalDateTime toLocal(Object v) {

@@ -58,6 +58,23 @@ class MeetingController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 초대 번호가 다릅니다.");
         service.recordInvitation(id, result.meetingAt(), result.location(), result.restaurant());
     }
+    record InvitationGroupResult(Long groupId, @NotNull java.time.OffsetDateTime meetingAt,
+                                 @NotBlank @Size(max=255) String location, @NotBlank @Size(max=255) String restaurant) {}
+    /** 그룹 초대 대기실 결과(#399). Socket 이 방 이름 invitation:g{id} 일 때 부른다. */
+    @PostMapping("/invitation-groups/{id}/result")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void recordInvitationGroup(@PathVariable long id, @RequestHeader("X-Room-Key") String provided,
+                               @Valid @RequestBody InvitationGroupResult result) {
+        requireRoomKey(provided);
+        if (result.groupId() != null && result.groupId() != id)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 그룹 번호가 다릅니다.");
+        service.recordInvitationGroup(id, result.meetingAt(), result.location(), result.restaurant());
+    }
+    @GetMapping("/invitation-groups/{id}")
+    ApiResponse<MeetingService.View> invitationGroupDetail(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(service.invitationGroupDetail(viewer == null ? null : viewer.getMemberId(), id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)), "밥약 상세");
+    }
     @GetMapping("/invitations/{id}")
     ApiResponse<MeetingService.View> invitationDetail(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
         return ApiResponse.success(service.invitationDetail(viewer == null ? null : viewer.getMemberId(), id)
