@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.post.application.service;
 
 import com.example.timetoeat.domain.article.dto.response.RecentMealsResponse;
 import com.example.timetoeat.domain.article.service.ArticleMealQueryService;
+import com.example.timetoeat.domain.article.service.MenuName;
 import com.example.timetoeat.domain.post.adap.in.dto.MenuItemDto;
 import com.example.timetoeat.domain.post.adap.in.dto.RecentMenuDto;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
@@ -37,7 +38,9 @@ public class RecentMenuService {
                     Long id = memberId.getId();
                     RecentMealsResponse mealsResponse = articleMealQueryService.getMyRecentMeals(id);
 
+                    // 직접 적은 메뉴(#454)는 투표 후보가 될 수 없어 빼도 뺄 게 없다. 메뉴 제외 단계에 보이지 않게 한다
                     List<MenuItemDto> menuItems = mealsResponse.getItems().stream()
+                            .filter(item -> !MenuName.isCustomCode(item.getCode()))
                             .map(item -> new MenuItemDto(
                                     item.getCode(),
                                     item.getLabel()

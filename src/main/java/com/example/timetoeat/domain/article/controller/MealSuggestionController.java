@@ -35,7 +35,7 @@ public class MealSuggestionController {
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
-    // {"code":"01014004","revision":0} 후보나 메뉴 목록에서 고르기, {"code":null} 다 아니에요
+    // {"code":"01014004","revision":0} 후보나 메뉴 목록에서 고르기, {"customName":"시나몬 와플"} 직접 적기, {"code":null} 다 아니에요
     @PutMapping
     public MealSuggestionResponse choose(
             @PathVariable @Positive Long articleId,
@@ -43,11 +43,11 @@ public class MealSuggestionController {
             @AuthenticationPrincipal(expression = "memberId") Long meId
     ) {
         try {
-            return mealSuggestionService.choose(articleId, meId, request.code(), request.revision());
+            return mealSuggestionService.choose(articleId, meId, request.code(), request.customName(), request.revision());
         } catch (DataIntegrityViolationException | CannotAcquireLockException firstRowRace) {
             // 후보 행이 없는 예전 글에 두 요청이 동시에 첫 행을 넣었다. MySQL 은 없는 행의 FOR UPDATE 가 간격 잠금이라
             // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 한 번 더 한다
-            return mealSuggestionService.choose(articleId, meId, request.code(), request.revision());
+            return mealSuggestionService.choose(articleId, meId, request.code(), request.customName(), request.revision());
         }
     }
 }

@@ -136,6 +136,20 @@ public class MealSuggestionService {
      * expectedRevision 을 주면, 그 사이 다른 기기에서 바꿨을 때 409 로 알린다.
      */
     public MealSuggestionResponse choose(Long articleId, Long meId, String code, Integer expectedRevision) {
+        return choose(articleId, meId, code, null, expectedRevision);
+    }
+
+    /**
+     * customName 은 목록에 없어 글쓴이가 직접 적은 이름(#454). 다듬은 이름이 목록 이름이나 다른 이름과 같으면 그 목록 메뉴로,
+     * 아니면 직접 적은 메뉴 코드(U…)로 기록한다. 직접 적은 메뉴는 추천·투표 후보가 아니다.
+     */
+    public MealSuggestionResponse choose(Long articleId, Long meId, String code, String customName,
+                                         Integer expectedRevision) {
+        if (code != null && customName != null) {
+            throw new CustomException(ArticleErrorCode.INVALID_MEAL_CANDIDATE);
+        }
+        // 잠그기 전에 이름부터 본다. 잘못된 이름으로 행을 잠그거나 만들지 않게
+        CustomPick custom = customName == null ? null : customPick(customName);
         // 첫 문장으로 잠근다. 같은 글에 PUT 두 개가 겹쳐도 차례로 돌아 meal_log 를 두 번 넣지 않는다
         Optional<MealSuggestion> locked = suggestionRepository.lockByArticleId(articleId);
         // 그다음 글 행을 잠근다(후보 → 글 순서, 추론 저장과 같음). 태그 수락도 글 행을 잠가서
@@ -145,6 +159,13 @@ public class MealSuggestionService {
         int revisionNow = locked.map(MealSuggestion::getRevision).orElse(0);
         if (expectedRevision != null && expectedRevision != revisionNow) {
             throw new CustomException(ArticleErrorCode.MEAL_SUGGESTION_CONFLICT);
+        }
+
+        if (custom != null) {
+            MealSuggestion suggestion = locked.orElseGet(() -> newManualRow(article));
+            mealLogService.confirmMealLog(article, custom.code(), custom.label());
+            suggestion.confirm(custom.code());
+            return responseOf(suggestion, new MealSuggestionResponse.Current(custom.code(), custom.label()));
         }
 
         if (code == null) {
@@ -162,6 +183,18 @@ public class MealSuggestionService {
         mealLogService.confirmMealLog(article, code, label);
         suggestion.confirm(code);
         return responseOf(suggestion, new MealSuggestionResponse.Current(code, label));
+    }
+
+    private record CustomPick(String code, String label) {
+    }
+
+    /** 직접 적은 이름을 다듬어 목록 메뉴나 직접 적은 메뉴 코드로 바꾼다. 받을 수 없는 이름이면 400. */
+    private CustomPick customPick(String raw) {
+        String name = MenuName.display(raw)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.INVALID_CUSTOM_MENU_NAME));
+        return menuCatalog.codeOfName(name)
+                .map(c -> new CustomPick(c, menuCatalog.labelOf(c).orElseThrow()))
+                .orElseGet(() -> new CustomPick(MenuName.customCode(name), name));
     }
 
     /**
