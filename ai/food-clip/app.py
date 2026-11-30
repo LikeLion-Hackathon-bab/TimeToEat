@@ -18,6 +18,8 @@ TOP_K = int(os.environ.get("FOOD_CLIP_TOP_K", "3"))
 MAX_BYTES = int(os.environ.get("FOOD_CLIP_MAX_BYTES", str(15 * 1024 * 1024)))
 # Spring 은 25MP 까지만 보낸다. 그보다 큰 사진은 풀기 전에 막는다(88MP 를 풀면 1.9GB 를 쓴다).
 Image.MAX_IMAGE_PIXELS = int(os.environ.get("FOOD_CLIP_MAX_PIXELS", "30000000"))
+# Spring 은 JPEG·PNG 만 보낸다(다른 형식은 JPEG 로 바꿔 보냄). 그 밖의 형식은 디코더를 거치지 않고 400 으로 돌려보낸다.
+FORMATS = ("JPEG", "PNG")
 
 META = json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
 _rows = [l.split("\t") for l in (DATA / "labels.tsv").read_text(encoding="utf-8").splitlines()[1:] if l.strip()]
@@ -72,7 +74,7 @@ async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
         with warnings.catch_warnings():
             # MAX_IMAGE_PIXELS 를 넘으면 경고가 아니라 오류로 받아 400 으로 돌려준다
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            img = Image.open(io.BytesIO(raw))
+            img = Image.open(io.BytesIO(raw), formats=FORMATS)
         w, h = img.size
         if img.getexif().get(0x0112) in (5, 6, 7, 8):
             w, h = h, w

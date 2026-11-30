@@ -33,6 +33,10 @@ import java.util.UUID;
         "invitation.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
+        // 추천 보상 주기 점검도 끈다. 시험은 ReferralRewardSweeper.sweep() 을 직접 부른다
+        "app.referral.sweep-enabled=false",
+        // 사용 코드 만료 정리도 끈다. 시험은 CouponCodeExpirer.expire() 를 직접 부른다
+        "app.coupon.expire-enabled=false",
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
         "logging.level.org.hibernate.SQL=warn",
@@ -74,5 +78,16 @@ public abstract class QaIntegrationSupport {
 
     protected int participationRows(long postId) {
         return jdbc.queryForObject("select count(*) from participation where post_id=?", Integer.class, postId);
+    }
+
+    @Autowired private org.redisson.api.RedissonClient redisson;
+
+    /**
+     * 지운 알림 표시(DeletedNotificationKeys, Redis)를 시험마다 비운다. 시험 컨텍스트마다 표를 새로 만들어 id 가 1부터
+     * 다시 쓰이므로, 앞 시험에서 지운 알림의 dedup_key 가 뒤 시험의 새 알림을 막을 수 있다.
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void clearDeletedNotificationMarks() {
+        redisson.getKeys().deleteByPattern("notification:deleted:*");
     }
 }

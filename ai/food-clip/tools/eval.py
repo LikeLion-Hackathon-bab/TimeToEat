@@ -1,7 +1,8 @@
 """사진 폴더를 /v1/infer 에 보내 정확도와 지연을 잰다. 파일 이름 앞 8자리가 정답 메뉴 코드다(예: 01011001-480.webp).
   python tools/eval.py <사진 폴더> <결과.json> [http://localhost:8000/v1/infer]"""
-import glob, json, os, sys, time
+import glob, io, json, os, sys, time
 import requests
+from PIL import Image
 
 d, out = sys.argv[1], sys.argv[2]
 url = sys.argv[3] if len(sys.argv) > 3 else "http://localhost:8000/v1/infer"
@@ -14,8 +15,9 @@ for f in sorted(glob.glob(os.path.join(d, os.environ.get("EVAL_GLOB", "*-480.web
     code = os.path.basename(f).split("-")[0]
     code = ALIAS.get(code, code)
     t = time.time()
-    with open(f, "rb") as fp:
-        r = requests.post(url, data={"user_id": "1"}, files={"image": ("a.jpg", fp, "image/jpeg")}, timeout=30)
+    # 서버는 JPEG·PNG만 연다(Spring 이 다른 형식은 JPEG로 바꿔 보내는 것과 같게)
+    b = io.BytesIO(); Image.open(f).convert("RGB").save(b, "JPEG", quality=95)
+    r = requests.post(url, data={"user_id": "1"}, files={"image": ("a.jpg", b.getvalue(), "image/jpeg")}, timeout=30)
     j = r.json()
     res.append({"code": code, "status": r.status_code, "ms": int((time.time() - t) * 1000),
                 "decided": (j.get("decided") or {}).get("code"), "dconf": (j.get("decided") or {}).get("confidence"),

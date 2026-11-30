@@ -84,41 +84,41 @@ public class FoodInferenceRunner {
             log.warn("No image to infer. articleId={}", articleId);
             return;
         }
-        mark(articleId, MealAnalysisStatus.PENDING);
+        mark(articleId, imageUrl, MealAnalysisStatus.PENDING);
         if (executor.getQueue().size() >= MAX_PENDING) {
             log.warn("food-ai queue full ({}), hand over to retry queue if enabled. articleId={}", MAX_PENDING, articleId);
             // 재시도 큐가 있으면 거기서 처리되니 PENDING 그대로, 없으면 여기서 끝이다
             aiRetryProducer.ifPresentOrElse(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst),
-                    () -> mark(articleId, MealAnalysisStatus.FAILED));
+                    () -> mark(articleId, imageUrl, MealAnalysisStatus.FAILED));
             return;
         }
         try {
             executor.execute(() -> attempt(articleId, authorId, imageUrl, mealAtKst, 0));
         } catch (RejectedExecutionException ex) { // 서버 종료 중
             log.warn("food-ai runner is shutting down, skip. articleId={}", articleId);
-            mark(articleId, MealAnalysisStatus.FAILED);
+            mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
         }
     }
 
     private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
         try {
-            mark(articleId, MealAnalysisStatus.PROCESSING);
+            mark(articleId, imageUrl, MealAnalysisStatus.PROCESSING);
             inferAndSave(articleId, authorId, imageUrl, mealAtKst);
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
-            mark(articleId, MealAnalysisStatus.FAILED);
+            mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
         } catch (AiRequestRejectedException ex) {
             // food-ai 가 요청을 거절했다(4xx). 다시 보내도 같아 재시도하지 않고 큐에도 넣지 않는다.
             log.warn("AI inference rejected, no retry. articleId={}, reason={}", articleId, ex.getMessage());
-            mark(articleId, MealAnalysisStatus.FAILED);
+            mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
         } catch (AiProperties.AiDisabledException ex) {
             log.info("AI disabled, skip inference. articleId={}", articleId);
-            mark(articleId, MealAnalysisStatus.SKIPPED);
+            mark(articleId, imageUrl, MealAnalysisStatus.SKIPPED);
         } catch (CustomException ex) {
             // 글이 그 사이 지워진 경우 등 업무 오류. 다시 해도 같다.
             log.info("AI inference result not saved. articleId={}, reason={}", articleId, ex.getMessage());
-            mark(articleId, MealAnalysisStatus.FAILED); // 글이 지워졌으면 행도 없어 아무 일도 없다
+            mark(articleId, imageUrl, MealAnalysisStatus.FAILED); // 글이 지워졌으면 행도 없어 아무 일도 없다
         } catch (Exception ex) {
             if (tried < retryDelays.size()) {
                 long delay = retryDelays.get(tried);
@@ -127,12 +127,12 @@ public class FoodInferenceRunner {
                     executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException shuttingDown) {
                     log.warn("food-ai runner is shutting down, drop retry. articleId={}", articleId);
-                    mark(articleId, MealAnalysisStatus.FAILED);
+                    mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 }
             } else {
                 log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
                 // 재시도 큐가 있어도 지금은 실패로 보인다. 큐에서 성공하면 SUCCEEDED 로 바뀐다
-                mark(articleId, MealAnalysisStatus.FAILED);
+                mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
             }
         }
@@ -149,17 +149,17 @@ public class FoodInferenceRunner {
         try {
             var result = aiGateway.inferFoodSync(articleId, authorId, image.toString(), mealAtKst);
             if (result == null) { // 응답 본문이 없음. 다시 해도 같을 가능성이 커서 실패로 둔다
-                mark(articleId, MealAnalysisStatus.FAILED);
+                mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 return;
             }
             boolean saved;
             try {
-                saved = mealSuggestionService.saveInference(articleId, result);
+                saved = mealSuggestionService.saveInference(articleId, imageUrl, result);
             } catch (DataIntegrityViolationException | CannotAcquireLockException firstInsertRace) {
                 // 같은 글의 추론 두 개가 처음 후보 행을 동시에 넣으려 했다. MySQL 은 행이 없을 때 FOR UPDATE 가 간격 잠금을 잡아
                 // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 잠그고 다시 한다.
                 log.info("meal_suggestion insert raced, retry under lock. articleId={}", articleId);
-                saved = mealSuggestionService.saveInference(articleId, result);
+                saved = mealSuggestionService.saveInference(articleId, imageUrl, result);
             }
             if (!saved) {
                 log.info("Nothing saved (no sure food, no candidates, or author already chose). articleId={}", articleId);
@@ -175,24 +175,30 @@ public class FoodInferenceRunner {
 
     /** 인식이 꺼져 있어 돌리지 않은 글. */
     public void markSkipped(Long articleId) {
-        mark(articleId, MealAnalysisStatus.SKIPPED);
+        mark(articleId, null, MealAnalysisStatus.SKIPPED);
     }
 
-    /** 재시도 큐가 메시지를 버릴 때(다시 해도 같은 오류). */
-    public void markFailed(Long articleId) {
-        mark(articleId, MealAnalysisStatus.FAILED);
+    /** 사진을 바꾼 글인데 인식이 꺼져 있을 때. 그사이 또 바꿨으면 옛 주소라 바꾸지 않는다. */
+    public void markSkipped(Long articleId, String imageUrl) {
+        mark(articleId, imageUrl, MealAnalysisStatus.SKIPPED);
+    }
+
+    /** 재시도 큐가 메시지를 버릴 때(다시 해도 같은 오류). imageUrl 이 지금 사진이 아니면 바꾸지 않는다. */
+    public void markFailed(Long articleId, String imageUrl) {
+        mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
     }
 
     /**
      * 작업 상태를 남긴다. 상태 기록이 실패해도 인식은 계속한다(화면이 기다리는 시간만 길어진다).
      * 같은 글의 첫 행을 동시에 넣다 겹치면 한 번 더 한다.
+     * imageUrl 은 이 작업이 인식하는 사진. 글쓴이가 그사이 사진을 바꿨으면(#423) 옛 작업이라 상태를 쓰지 않는다.
      */
-    private void mark(Long articleId, MealAnalysisStatus status) {
+    private void mark(Long articleId, String imageUrl, MealAnalysisStatus status) {
         try {
             try {
-                mealSuggestionService.markAnalysis(articleId, status);
+                mealSuggestionService.markAnalysis(articleId, imageUrl, status);
             } catch (DataIntegrityViolationException | CannotAcquireLockException firstInsertRace) {
-                mealSuggestionService.markAnalysis(articleId, status);
+                mealSuggestionService.markAnalysis(articleId, imageUrl, status);
             }
         } catch (Exception ex) {
             log.warn("meal analysis status not saved. articleId={}, status={}, msg={}", articleId, status, ex.toString());

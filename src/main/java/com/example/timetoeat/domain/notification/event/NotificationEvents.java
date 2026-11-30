@@ -58,11 +58,15 @@ public final class NotificationEvents {
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
                                    java.util.List<Long> receivers) {}
 
-    /** 공고 밥약 참여자가 약속에서 빠짐(#331). receivers 는 남은 참가자, remaining 은 남은 인원. */
-    public record MeetingLeft(Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+    /** 참가자가 약속에서 빠짐(#331 공고, #441 그룹 초대). receivers 는 남은 참가자, remaining 은 남은 인원. */
+    public record MeetingLeft(RoomKind kind, Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
 
     /** 추천 코드 수령. */
-    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}
+    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId, boolean rewardEligible) {
+        public ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {
+            this(referralCodeId, inviterId, redeemerId, true);
+        }
+    }
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}

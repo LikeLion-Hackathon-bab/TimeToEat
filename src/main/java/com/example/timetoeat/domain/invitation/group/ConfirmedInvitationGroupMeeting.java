@@ -25,4 +25,18 @@ public class ConfirmedInvitationGroupMeeting {
 
     @Column(nullable = false)
     private String restaurant;
+
+    // 취소 상태(#441). 결과 저장은 native insert 라 열 기본값 CONFIRMED 를 쓴다. db/invitation_group_meeting_cancel.sql
+    @org.hibernate.annotations.ColumnDefault("'CONFIRMED'")
+    @Column(nullable = false, length = 16)
+    private String status = "CONFIRMED";
+
+    @Column(name = "cancelled_at")
+    private LocalDateTime cancelledAt;
+
+    @Column(name = "cancelled_by")
+    private Long cancelledBy;
+
+    @Column(name = "cancel_reason", length = 16)
+    private String cancelReason;
 }

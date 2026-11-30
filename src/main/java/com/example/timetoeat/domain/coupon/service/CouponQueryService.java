@@ -50,11 +50,13 @@ public class CouponQueryService {
                 .toList();
     }
 
-    static CouponResponse toResponse(MemberCoupon c) {
+    public static CouponResponse toResponse(MemberCoupon c) {
         return CouponResponse.builder()
                 .couponId(c.getId()).title(c.getTitle()).shopName(c.getShopName()).type(c.getType())
                 .condition(c.getConditionText()).expiresAt(c.getExpiresAt()).used(c.isUsed())
                 .thumbnailUrl(c.getThumbnailUrl())
+                .validFrom(c.getValidFrom()).usableFrom(c.getUsableFrom()).usableUntil(c.getUsableUntil())
+                .minOrderAmount(c.getMinOrderAmount()).merchantOnly(c.getMerchantId() != null)
                 .build();
     }
 }

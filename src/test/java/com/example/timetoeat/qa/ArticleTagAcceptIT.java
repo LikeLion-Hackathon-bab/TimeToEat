@@ -223,7 +223,10 @@ class ArticleTagAcceptIT extends QaIntegrationSupport {
                 jdbc.update("update article_tag set status='ACCEPTED', responded_at=now(6) where id=?", tag);
             }));
             assertTrue(acceptHolding.await(30, TimeUnit.SECONDS));
-            Future<Boolean> infer = pool.submit(() -> suggestions.saveInference(article, result));
+            // 인식 작업(FoodInferenceRunner)이 부르는 그대로 사진 주소를 넘긴다. 이 경로는 잠근 뒤 사진을 평범하게
+            // 읽으므로(#423 옛 사진 확인), 읽기 확정이 빠지면 여기서 스냅숏이 고정돼 수락을 못 본다(재리뷰 지적).
+            String imageUrl = jdbc.queryForObject("select image_url from article where id=?", String.class, article);
+            Future<Boolean> infer = pool.submit(() -> suggestions.saveInference(article, imageUrl, result));
             Thread.sleep(700); // AI 저장이 후보 행을 넣고 글 행 잠금을 기다리게 둔다
             assertFalse(infer.isDone(), "AI 저장이 글 행 잠금을 기다려야 한다");
             release.countDown();

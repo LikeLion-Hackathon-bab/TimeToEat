@@ -33,6 +33,7 @@ class ChallengeRewardClaimTest {
     private ChallengeRewardHistoryRepository rewards;
     private MemberJpaRepository members;
     private CouponCommandService coupons;
+    private com.example.timetoeat.domain.reward.service.RewardStockService stock;
     private ChallengeRewardCommandService service;
 
     @BeforeEach
@@ -41,7 +42,9 @@ class ChallengeRewardClaimTest {
         rewards = mock(ChallengeRewardHistoryRepository.class);
         members = mock(MemberJpaRepository.class);
         coupons = mock(CouponCommandService.class);
-        service = new ChallengeRewardCommandService(statusService, rewards, members, coupons,
+        stock = mock(com.example.timetoeat.domain.reward.service.RewardStockService.class);
+        when(stock.tryTake(anyString())).thenReturn(true);
+        service = new ChallengeRewardCommandService(statusService, rewards, members, coupons, stock,
                 Clock.fixed(NOW.atZone(KST).toInstant(), KST));
         when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("나").build()));
         when(rewards.save(any())).thenAnswer(i -> i.getArgument(0));
@@ -66,6 +69,15 @@ class ChallengeRewardClaimTest {
         assertEquals(NOW, saved.getValue().getClaimedAt());
         assertEquals(RewardType.WEEK, saved.getValue().getType());
         verify(coupons).issueRewardCoupon(1L, "WEEK");
+    }
+
+    /** 보상 재고가 없으면 409, 쿠폰을 만들지 않는다(기록은 같은 트랜잭션이라 함께 롤백, #354) */
+    @Test
+    void outOfStockIsConflictAndIssuesNoCoupon() {
+        available(true, false);
+        when(stock.tryTake("CHALLENGE_WEEK")).thenReturn(false);
+        assertEquals(ChallengeErrorCode.REWARD_OUT_OF_STOCK, code(() -> service.claim(1L, RewardType.WEEK)));
+        verifyNoInteractions(coupons);
     }
 
     @Test

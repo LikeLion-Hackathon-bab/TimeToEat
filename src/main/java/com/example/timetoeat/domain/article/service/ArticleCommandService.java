@@ -68,21 +68,7 @@ public class ArticleCommandService {
                 return existing.get();
             }
         }
-        // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
-        java.net.URI imageUri = imageUrlPolicy.parseAllowed(req.getImageUrl());
-        if (imageUri == null) {
-            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
-        }
-        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
-        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
-        // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
-        if (!isCanonicalPath(imageUri)) {
-            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
-        }
-        Long uploaderId = uploaderIdOf(imageUri);
-        if (uploaderId != null && !uploaderId.equals(authorId)) {
-            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
-        }
+        validateImage(req.getImageUrl(), authorId);
         // 태그 대상은 실제 회원이어야 한다. 가짜 시연 친구(음수 id)나 없는 회원이면 FK 위반 500 대신 400.
         var ids = new HashSet<>(req.getTaggedMemberIds());
         ids.remove(authorId);
@@ -138,6 +124,27 @@ public class ArticleCommandService {
         );
 
         return id;
+    }
+
+    /**
+     * 글에 넣을 사진 주소를 검사한다. 글 작성과 글 고치기(ArticleEditService)가 같이 쓴다.
+     */
+    void validateImage(String imageUrl, Long authorId) {
+        // 사진 주소는 다른 회원 화면에 그대로 뜨고 AI 가 내려받는다. 업로드 CDN(허용 호스트) https 주소만 저장한다.
+        java.net.URI imageUri = imageUrlPolicy.parseAllowed(imageUrl);
+        if (imageUri == null) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
+        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
+        if (!isCanonicalPath(imageUri)) {
+            throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
+        }
+        Long uploaderId = uploaderIdOf(imageUri);
+        if (uploaderId != null && !uploaderId.equals(authorId)) {
+            throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
+        }
     }
 
     /** 같은 키로 먼저 저장된 글의 id. 동시에 온 같은 요청이 유일 키에 걸린 뒤 컨트롤러가 부른다. */

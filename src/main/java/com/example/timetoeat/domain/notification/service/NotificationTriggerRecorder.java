@@ -41,8 +41,13 @@ public class NotificationTriggerRecorder {
 
     // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
+        onTagsAdded(articleId, authorId, tags.findAllTaggedMemberIdsByArticleId(articleId));
+    }
+
+    // 1-1. 글 고치기에서 새로 태그됨(#423). 알림 키가 같아 글쓴이가 뺐다 다시 넣어도 한 번만 간다.
+    public void onTagsAdded(Long articleId, Long authorId, Collection<Long> taggedIds) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(taggedIds)) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
@@ -184,14 +189,14 @@ public class NotificationTriggerRecorder {
 
     // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
     public void onLeft(MeetingLeft e) {
-        meeting(RoomKind.ANNOUNCEMENT, e.roomId(), false).ifPresent(m -> {
+        meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
                     + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.leftBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_LEFT,
                         "참가자가 약속에서 빠졌어요", body, m.url(),
-                        "MEETING_LEFT:A:" + e.roomId() + ":" + e.leftBy() + ":" + r);
+                        "MEETING_LEFT:" + m.code() + ":" + e.roomId() + ":" + e.leftBy() + ":" + r);
             }
         });
     }
@@ -209,7 +214,7 @@ public class NotificationTriggerRecorder {
                 + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
         for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
-                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION_GROUP, id);
         return sent;
     }
@@ -233,7 +238,8 @@ public class NotificationTriggerRecorder {
         if (Objects.equals(e.inviterId(), e.redeemerId())) return;
         notifications.notify(e.inviterId(), NotificationType.REFERRAL_ACTIVITY,
                 "추천한 친구가 밥먹댕에 왔어요",
-                nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요.",
+                nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요."
+                        + (e.rewardEligible() ? " 첫 밥 인증을 하면 두 분 모두 쿠폰을 받아요." : ""),
                 "/profile",
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
     }
@@ -306,7 +312,7 @@ public class NotificationTriggerRecorder {
                     announcementMembers(id, ((Number) row.get("member_id")).longValue())));
         }
         if (kind == RoomKind.INVITATION_GROUP) {
-            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?", id);
+            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?" + onlyConfirmed, id);
             if (rows.isEmpty()) return Optional.empty();
             var row = rows.get(0);
             return Optional.of(new Meeting("G", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
