@@ -1,8 +1,8 @@
 package com.example.timetoeat.domain.member.export;
 
 import com.example.timetoeat.global.error.exception.CustomException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -84,7 +84,7 @@ public class DataExportService {
         try {
             body = objectMapper.writerWithDefaultPrettyPrinter()
                     .writeValueAsBytes(builder.build(memberId, now.toOffsetDateTime()));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("내려받기 파일을 만들지 못했습니다.", e);
         }
         log.info("내 정보 내려받기 member={} request={} count={}", memberId, id, r.getDownloadCount());

@@ -14,7 +14,7 @@ import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationRespons
 import com.example.timetoeat.domain.recommendation.service.MenuProfiles;
 import com.example.timetoeat.domain.recommendation.service.MenuRecommendationService;
 import com.example.timetoeat.infra.ai.RecommendGateway;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;

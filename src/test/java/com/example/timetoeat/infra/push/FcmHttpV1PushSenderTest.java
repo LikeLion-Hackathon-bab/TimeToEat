@@ -2,8 +2,8 @@ package com.example.timetoeat.infra.push;
 
 import com.example.timetoeat.domain.push.entity.PushToken;
 import com.example.timetoeat.domain.push.repository.PushTokenRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import io.jsonwebtoken.Claims;

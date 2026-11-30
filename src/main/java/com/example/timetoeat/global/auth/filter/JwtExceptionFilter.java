@@ -4,7 +4,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import com.example.timetoeat.global.error.BaseError;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import com.example.timetoeat.global.error.exception.CustomException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

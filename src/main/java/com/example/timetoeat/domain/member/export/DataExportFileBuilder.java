@@ -1,7 +1,7 @@
 package com.example.timetoeat.domain.member.export;
 
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
