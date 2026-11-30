@@ -197,7 +197,7 @@ class MealSuggestionServiceTest {
     @Test
     void 받을_수_없는_이름과_코드_이름_함께는_400() {
         MealSuggestion s = pending();
-        for (String bad : List.of("", "   ", "가".repeat(21), "와플🧇", "<b>와플</b>", "---")) {
+        for (String bad : List.of("", "   ", "가".repeat(21), "와플🧇", "<b>와플</b>", "---", "\u3164", "\u3164 \uFFA0")) {
             assertEquals(ArticleErrorCode.INVALID_CUSTOM_MENU_NAME, errorOf(() -> service.choose(ARTICLE, AUTHOR, null, bad, null)), bad);
         }
         assertEquals(ArticleErrorCode.INVALID_MEAL_CANDIDATE, errorOf(() -> service.choose(ARTICLE, AUTHOR, "01011001", "와플", null)));

@@ -23,7 +23,8 @@ public final class MenuName {
     private static final Pattern ALLOWED = Pattern.compile("[\\p{L}\\p{N} &'()+,./·-]+");
     private static final Pattern HAS_LETTER = Pattern.compile(".*[\\p{L}\\p{N}].*");
     private static final Pattern SPACES = Pattern.compile("\\s+");
-    private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\p{Cc}&&[^\\s]]");
+    // 한글 채움 문자(ㅤ 등)는 글자로 잡히지만 보이지 않는다. 빈 이름 꼼수를 막으려고 같이 지운다
+    private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cf}\\p{Cc}\\u115F\\u1160\\u3164\\uFFA0&&[^\\s]]");
 
     private MenuName() {
     }
