@@ -309,7 +309,10 @@ class DataExportIT extends QaIntegrationSupport {
                     + "answered_at DATETIME(6) NULL, idempotency_key VARCHAR(64) NULL, created_at DATETIME(6) NOT NULL, "
                     + "updated_at DATETIME(6) NOT NULL, PRIMARY KEY (id))");
 
-            jdbc.update("insert into notification_setting values (?, 1, 1, 0, 1, 0, 1, '22:00:00', '08:00:00', now(6), now(6))", a.getId());
+            // 열 이름을 적는다: 표가 엔티티로 만들어지면(ddl-auto=create) 열 순서가 SQL 파일과 다르다
+            jdbc.update("insert into notification_setting (member_id, push_enabled, activity_enabled, meal_enabled, benefit_enabled, "
+                    + "news_enabled, quiet_enabled, quiet_start, quiet_end, created_at, updated_at) "
+                    + "values (?, 1, 1, 0, 1, 0, 1, '22:00:00', '08:00:00', now(6), now(6))", a.getId());
             jdbc.update("insert into menu_recommendation (member_id, request_hash, recent_mode, items_json, excluded_codes_json, "
                     + "selected_code, selected_label, selected_at, created_at, updated_at) values (?, 'h', 'EXCLUDE', "
                     + "'[{\"code\":\"A1\",\"label\":\"비빔밥\",\"score\":0.9,\"reasons\":[],\"rank\":1}]', '[]', 'A1', '비빔밥', now(6), now(6), now(6))",
