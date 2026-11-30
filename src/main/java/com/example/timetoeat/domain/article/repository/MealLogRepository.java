@@ -20,6 +20,11 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
     // 글쓴이가 "다 아니에요"를 고르면 이 글의 기록(글쓴이·태그된 사용자)을 모두 지운다. 행은 몇 개뿐이다.
     void deleteByArticle_Id(Long articleId);
 
+    // 글쓴이가 끼니를 바꾸면 이 글로 남은 기록(글쓴이·태그된 사용자)의 식사 시각을 같이 바꾼다.
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update MealLog m set m.tsUtc = :tsUtc where m.article.id = :articleId")
+    int updateTsByArticleId(@Param("articleId") Long articleId, @Param("tsUtc") Instant tsUtc);
+
     @Query("select distinct m.code from MealLog m where m.member.id = :memberId and m.tsUtc >= :since")
     List<String> findCodesSince(@Param("memberId") Long memberId, @Param("since") Instant since);
 
