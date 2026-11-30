@@ -89,6 +89,90 @@ public class CustomExceptionHandler {
                 .code("HTTP_" + status.value()).message(message).build());
     }
 
+    /**
+     * 동시 요청이 유일 키·외래 키에 걸렸거나(예: 같은 요청 두 번), 읽은 뒤 다른 요청이 행을 바꾼 경우는 409(이전 500, #401).
+     * 응답·로그에 DB 문구를 그대로 쓰지 않는다. "Duplicate entry 'x@y'" 처럼 값이 들어 있다. 로그에는 제약 이름만 남긴다.
+     * 길이 초과·NOT NULL 같은 나머지 위반은 입력 검증 누락이나 코드 버그라 409 로 덮지 않고 500 + 스택으로 남긴다.
+     */
+    @ExceptionHandler({org.springframework.dao.DataIntegrityViolationException.class,
+            org.springframework.dao.OptimisticLockingFailureException.class})
+    public ResponseEntity<ApiResponse<Object>> handleConflict(Exception e) {
+        if (e instanceof org.springframework.dao.DataIntegrityViolationException && !isRaceConflict(e)) {
+            log.error("Data integrity violation {} : {}", e.getClass().getSimpleName(), constraintOf(e), e);
+            return ResponseEntity.status(GlobalErrorCode.INTERNAL_SERVER_ERROR.getHttpStatus())
+                    .body(ApiResponse.fail(GlobalErrorCode.INTERNAL_SERVER_ERROR));
+        }
+        log.warn("Conflict {} : {}", e.getClass().getSimpleName(), constraintOf(e));
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
+                .body(ApiResponse.builder().code("HTTP_409").message(defaultMessage(409)).build());
+    }
+
+    /** MySQL 1062 유일 키 중복, 1451·1452 외래 키(같이 지운 부모·자식). 동시 요청에서 생기는 충돌만 409 로 본다. */
+    private static boolean isRaceConflict(Throwable e) {
+        if (e instanceof org.springframework.dao.DuplicateKeyException) return true;
+        Throwable root = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e);
+        if (!(root instanceof java.sql.SQLException sql)) return false;
+        int code = sql.getErrorCode();
+        return code == 1062 || code == 1451 || code == 1452;
+    }
+
+    /**
+     * 행 잠금 대기 초과(1205)·교착(1213)은 잠시 뒤 다시 하면 되는 일이라 503 + Retry-After(이전 500, #401).
+     * 클라이언트 입력 문제가 아니라 서버 쪽 혼잡이므로 ERROR 한 줄(스택 없음).
+     */
+    @ExceptionHandler({org.springframework.dao.PessimisticLockingFailureException.class,
+            jakarta.persistence.PessimisticLockException.class,
+            jakarta.persistence.LockTimeoutException.class,
+            org.springframework.dao.QueryTimeoutException.class})
+    public ResponseEntity<ApiResponse<Object>> handleLockBusy(Exception e) {
+        log.error("Lock unavailable {} : {}", e.getClass().getSimpleName(), rootSummary(e));
+        return unavailable(LOCK_RETRY_AFTER_SECONDS);
+    }
+
+    /**
+     * Redis 에 붙지 못하거나 응답이 늦으면 503 + Retry-After(이전 500, #401).
+     * Redisson 예외 전체(Lua 오류·WRONGTYPE 등 코드 버그 포함)가 아니라 연결 실패·시간 초과만 잡는다.
+     */
+    @ExceptionHandler({org.springframework.data.redis.RedisConnectionFailureException.class,
+            org.redisson.client.RedisConnectionException.class,
+            org.redisson.client.RedisTimeoutException.class})
+    public ResponseEntity<ApiResponse<Object>> handleRedisDown(Exception e) {
+        log.error("Redis unavailable {} : {}", e.getClass().getSimpleName(), rootSummary(e));
+        return unavailable(REDIS_RETRY_AFTER_SECONDS);
+    }
+
+    /** 잠금 경합은 곧 풀린다. */
+    static final int LOCK_RETRY_AFTER_SECONDS = 1;
+    /** Redis 재접속(Redisson 재연결 주기)을 기다린다. */
+    static final int REDIS_RETRY_AFTER_SECONDS = 5;
+
+    private static ResponseEntity<ApiResponse<Object>> unavailable(int retryAfterSeconds) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds))
+                .body(ApiResponse.builder().code("HTTP_503").message(defaultMessage(503)).build());
+    }
+
+    /** 원인 사슬에서 제약 이름만 찾는다. 없으면 가장 안쪽 예외의 종류와 SQL 오류 번호. */
+    private static String constraintOf(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException cve && cve.getConstraintName() != null) {
+                return "constraint=" + cve.getConstraintName();
+            }
+            if (t.getCause() == t) break;
+        }
+        Throwable root = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e);
+        return root instanceof java.sql.SQLException sql
+                ? root.getClass().getSimpleName() + " errorCode=" + sql.getErrorCode()
+                : root.getClass().getSimpleName();
+    }
+
+    /** 가장 안쪽 예외의 종류와 SQL 오류 번호. 문구는 남기지 않는다(Redisson 시간 초과 문구에는 키·값이 들어 있다). */
+    private static String rootSummary(Throwable e) {
+        Throwable root = org.springframework.core.NestedExceptionUtils.getMostSpecificCause(e);
+        String code = root instanceof java.sql.SQLException sql ? " errorCode=" + sql.getErrorCode() : "";
+        return root.getClass().getSimpleName() + code;
+    }
+
     /** 없는 경로(정적 리소스 탐색 실패 포함)는 404. 이전에는 아래 Exception 처리로 500이었다. */
     @ExceptionHandler({org.springframework.web.servlet.resource.NoResourceFoundException.class,
             org.springframework.web.servlet.NoHandlerFoundException.class})
