@@ -65,7 +65,12 @@ public class PostQueryService implements GetPostUseCase {
 
     @Override
     public List<PostRes> getPosts(Long viewerId) {
-        List<PostData> postDataList = loadPost.findAllPosts();
+        return getPosts(viewerId, false);
+    }
+
+    @Override
+    public List<PostRes> getPosts(Long viewerId, boolean includeFull) {
+        List<PostData> postDataList = loadPost.findAllPosts(includeFull);
         ViewerState state = viewerState(postDataList, viewerId);
 
         return postDataList.stream()
