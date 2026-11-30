@@ -25,6 +25,8 @@ import java.util.List;
  * 공고 밥약: 공고를 올린 사람만 취소한다. 참여자는 빠질(leave) 수 있고, 올린 사람 혼자 남으면 자동 취소다.
  *           올린 사람은 빠질 수 없다(공고의 주인이 바뀌면 글쓴이가 바뀌는 셈이라 위임 대신 취소로 한다).
  * 초대 밥약: 두 사람뿐이라 누구든 취소하면 끝난다(빠지기 = 취소).
+ * 그룹 초대 밥약(#441): 공고와 같다. 초대를 보낸 사람만 취소하고, 수락해서 들어온 친구는 빠진다(내 초대가 CANCELLED가 되어
+ *           명단에서 빠진다). 보낸 사람 혼자 남으면 자동 취소. 잠금은 그룹 행(결과 저장·참석 확인과 같은 행).
  * 지난 약속(만남 시각이 지금 이전)은 취소·철회하지 않는다. 이미 취소된 약속을 다시 취소하면 204(재전송 안전).
  *
  * 잠금: 공고/초대 행을 FOR UPDATE로 잡는다. 결과 저장(MeetingService.record), 대기실 나가기(RoomLeaveService)와
@@ -41,6 +43,7 @@ public class MeetingCancelService {
     private final ConfirmedInvitationRepository invitationResults;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
 
     public enum Outcome { CANCELLED, LEFT, LEFT_AND_CANCELLED }
 
@@ -82,7 +85,7 @@ public class MeetingCancelService {
             events.publishEvent(new MeetingCancelled(RoomKind.ANNOUNCEMENT, postId, viewer, true, List.copyOf(remaining)));
             return Outcome.LEFT_AND_CANCELLED;
         }
-        events.publishEvent(new MeetingLeft(postId, viewer, remaining.size(), List.copyOf(remaining)));
+        events.publishEvent(new MeetingLeft(RoomKind.ANNOUNCEMENT, postId, viewer, remaining.size(), List.copyOf(remaining)));
         return Outcome.LEFT;
     }
 
@@ -100,6 +103,46 @@ public class MeetingCancelService {
         events.publishEvent(new MeetingCancelled(RoomKind.INVITATION, invitationId, viewer, false,
                 List.of(inv.getInviter().getId(), inv.getInvitee().getId())));
         return Outcome.CANCELLED;
+    }
+
+    /** 그룹 초대 밥약 취소(#441). 초대를 보낸 사람만. */
+    @Transactional
+    public Outcome cancelInvitationGroup(Long viewer, long groupId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        var group = groups.lock(groupId).orElseThrow(MeetingCancelService::notFound);
+        var roster = groups.roster(group);
+        if (!roster.contains(viewer)) throw notFound();
+        var meeting = groups.result(groupId).orElseThrow(MeetingCancelService::notFound);
+        if (group.inviterId() != viewer)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "초대를 보낸 사람만 약속을 취소할 수 있어요.");
+        if (meeting.cancelled()) return Outcome.CANCELLED;
+        requireUpcoming(meeting.meetingAt());
+        groups.cancelMeeting(groupId, viewer, MeetingStatus.CancelReason.BY_MEMBER.name(), LocalDateTime.now(clock));
+        events.publishEvent(new MeetingCancelled(RoomKind.INVITATION_GROUP, groupId, viewer, false, List.copyOf(roster)));
+        return Outcome.CANCELLED;
+    }
+
+    /** 그룹 초대 밥약에서 빠지기(#441). 수락해서 들어온 친구만. 보낸 사람 혼자 남으면 약속도 취소한다. */
+    @Transactional
+    public Outcome leaveInvitationGroup(Long viewer, long groupId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        var group = groups.lock(groupId).orElseThrow(MeetingCancelService::notFound);
+        if (!groups.roster(group).contains(viewer)) throw notFound();
+        var meeting = groups.result(groupId).orElseThrow(MeetingCancelService::notFound);
+        if (group.inviterId() == viewer)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "초대를 보낸 사람은 빠질 수 없어요. 약속을 취소해 주세요.");
+        if (meeting.cancelled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 취소된 약속이에요.");
+        requireUpcoming(meeting.meetingAt());
+        var mine = groups.invitationOf(groupId, viewer).orElseThrow(MeetingCancelService::notFound);
+        groups.moveInvitation(mine, "APPROVED", "CANCELLED"); // 명단·목록·리마인더에서 빠진다
+        var remaining = groups.roster(group);
+        if (remaining.size() < 2) {
+            groups.cancelMeeting(groupId, viewer, MeetingStatus.CancelReason.TOO_FEW_MEMBERS.name(), LocalDateTime.now(clock));
+            events.publishEvent(new MeetingCancelled(RoomKind.INVITATION_GROUP, groupId, viewer, true, List.copyOf(remaining)));
+            return Outcome.LEFT_AND_CANCELLED;
+        }
+        events.publishEvent(new MeetingLeft(RoomKind.INVITATION_GROUP, groupId, viewer, remaining.size(), List.copyOf(remaining)));
+        return Outcome.LEFT;
     }
 
     private void requireUpcoming(LocalDateTime meetingAt) {

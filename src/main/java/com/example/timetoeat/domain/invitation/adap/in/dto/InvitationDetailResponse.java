@@ -19,6 +19,8 @@ public record InvitationDetailResponse(
     String status,
     LocalDateTime createdAt,
     LocalDateTime expiresAt,
-    boolean hasMeeting
+    boolean hasMeeting,
+    /** 그룹 초대(#399)면 그룹 id, 1:1 초대면 null */
+    Long groupId
 ) {
 }

@@ -17,18 +17,19 @@ public interface ArticleStatisticsRepository extends Repository<Article, Long> {
     @Query("select count(distinct a.mealDate) from Article a where a.author.id = :memberId and a.mealDate between :from and :to")
     long countWrittenDays(@Param("memberId") Long memberId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 
-    // 태그가 1명 이상 있는 내 글
+    // 수락된 태그가 1명 이상 있는 내 글(대기·거절 태그는 함께 먹은 걸로 세지 않음)
     @Query("""
             select count(a) from Article a
             where a.author.id = :memberId and a.mealDate between :from and :to
-              and exists (select t.id from ArticleTag t where t.article = a)
+              and exists (select t.id from ArticleTag t where t.article = a and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
             """)
     long countWrittenWithTags(@Param("memberId") Long memberId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 
-    // 내가 태그된 남의 글(같은 글은 한 번)
+    // 내가 태그를 수락한 남의 글(같은 글은 한 번)
     @Query("""
             select count(distinct t.article.id) from ArticleTag t
             where t.taggedMember.id = :memberId and t.article.author.id <> :memberId
+              and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED
               and t.article.mealDate between :from and :to
             """)
     long countTaggedByOthers(@Param("memberId") Long memberId, @Param("from") LocalDate from, @Param("to") LocalDate to);

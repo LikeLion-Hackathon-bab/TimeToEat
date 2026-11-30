@@ -50,6 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {"app.ai.outbound-key=qa-ai-key", "app.ai.food-retry-delays-millis=50,50"})
 class MealSuggestionIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
+    @Autowired com.example.timetoeat.domain.article.service.ArticleTagService tagService;
     @Autowired ArticleCommandService articles;
     @Autowired FoodInferenceRunner runner;
     @Autowired com.example.timetoeat.domain.article.service.MealSuggestionService suggestionService;
@@ -74,12 +75,18 @@ class MealSuggestionIT extends QaIntegrationSupport {
     }
 
     private long article(long authorId, List<Long> tagged) {
-        return articles.createArticle(CreateArticleRequest.builder()
+        long id = articles.createArticle(CreateArticleRequest.builder()
                 .imageUrl("https://cdn.example.com/articles/qa-pick.jpg")
                 .mealTime(LocalTime.of(0, 30))
                 .taggedMemberIds(tagged)
                 .method(UploadMethod.ALBUM)
                 .build(), authorId);
+        // 태그는 대기로 만들어진다(#350). 여기 시험은 수락된 친구 기록까지 보므로 미리 수락해 둔다.
+        for (Long t : tagged) {
+            Long tagId = jdbc.queryForObject("select id from article_tag where article_id=? and tagged_member_id=?", Long.class, id, t);
+            tagService.accept(tagId, t);
+        }
+        return id;
     }
 
     // 글을 올리면 바로 대기(PENDING) 행이 생긴다. 후보가 저장되는 건 인식이 끝난(SUCCEEDED) 뒤다

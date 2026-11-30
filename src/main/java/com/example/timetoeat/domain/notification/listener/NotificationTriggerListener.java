@@ -93,6 +93,13 @@ public class NotificationTriggerListener {
         });
     }
 
+    // 글 고치기에서 새로 태그한 사람에게 태그 요청 알림(#423). 글 작성 때와 같은 알림이라 같은 사람에게 두 번 가지 않는다.
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(com.example.timetoeat.domain.article.event.ArticleEditedEvent e) {
+        if (e.addedTagIds().isEmpty()) return;
+        later("article-edited-tags", () -> recorder.onTagsAdded(e.articleId(), e.authorId(), e.addedTagIds()));
+    }
+
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(PostLiked e) { later("post-liked", () -> recorder.onLiked(e)); }
 
@@ -125,4 +132,10 @@ public class NotificationTriggerListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(CouponIssued e) { later("coupon", () -> recorder.onCoupon(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(FriendRequested e) { later("friend-requested", () -> recorder.onFriendRequested(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(FriendRequestAccepted e) { later("friend-accepted", () -> recorder.onFriendAccepted(e)); }
 }
