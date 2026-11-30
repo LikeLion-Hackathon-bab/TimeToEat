@@ -8,7 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** 개인정보 처리방침 2번에 적은 대로 탈퇴 때 차단·친구 끊기·알림 설정은 지우고 신고 행은 내용만 지운다. */
+/** 개인정보 처리방침 2번에 적은 대로 탈퇴 때 내가 한 차단·친구 끊기·알림 설정은 지우고 신고 행은 내용만 지운다. */
 class WithdrawalRetentionIT extends QaIntegrationSupport {
     @Autowired WithdrawalDataEraser eraser;
     @Autowired PlatformTransactionManager tm;
@@ -36,7 +36,9 @@ class WithdrawalRetentionIT extends QaIntegrationSupport {
 
         new TransactionTemplate(tm).executeWithoutResult(s -> eraser.erase(a));
 
-        assertEquals(0, count("select count(*) from member_block where blocker_id=? or blocked_id=?", a, a));
+        assertEquals(0, count("select count(*) from member_block where blocker_id=?", a));
+        // 남이 나를 한 차단은 남아 내 댓글을 계속 숨긴다
+        assertEquals(1, count("select count(*) from member_block where blocker_id=? and blocked_id=?", b, a));
         assertEquals(0, count("select count(*) from friend_unlink where member_low_id=? and member_high_id=?", low, high));
         assertEquals(0, count("select count(*) from notification_setting where member_id=?", a));
         // 내가 한 신고: 행은 남고 내용만 지움
