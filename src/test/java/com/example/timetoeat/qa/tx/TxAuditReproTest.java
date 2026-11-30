@@ -75,6 +75,7 @@ import static org.junit.jupiter.api.Assertions.*;
         ArticleCommandService.class, MealStatusService.class, com.example.timetoeat.domain.meal.service.MealStatusRowCreator.class, com.example.timetoeat.domain.meal.service.ShortLockWait.class, MealStatusOnArticleCreatedListener.class,
         JwtService.class, JwtProvider.class, RefreshRotationGrace.class, MemberService.class,
         com.example.timetoeat.domain.friend.service.FriendDirectory.class,
+        com.example.timetoeat.domain.block.service.BlockQueryService.class,
         com.example.timetoeat.domain.article.service.ArticleAccess.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // 서비스가 스스로 커밋하게 한다
 class TxAuditReproTest {
@@ -286,7 +287,11 @@ class TxAuditReproTest {
         MemberEntity author = member();
         MemberEntity friend = member();
         Article a = article(author);
-        tx(() -> tags.save(ArticleTag.of(members.getReferenceById(friend.getId()), articles.getReferenceById(a.getId()))));
+        tx(() -> {
+            ArticleTag t = ArticleTag.of(members.getReferenceById(friend.getId()), articles.getReferenceById(a.getId()));
+            t.accept(java.time.LocalDateTime.now()); // 수락된 태그만 식사 상태에 들어간다(#350)
+            return tags.save(t);
+        });
         // 다른 요청이 글쓴이 상태 행을 먼저 만들어 커밋했다
         new TransactionTemplate(txManager).executeWithoutResult(s ->
                 mealStatuses.save(com.example.timetoeat.domain.meal.entity.MemberMealStatus.of(members.findById(author.getId()).orElseThrow())));

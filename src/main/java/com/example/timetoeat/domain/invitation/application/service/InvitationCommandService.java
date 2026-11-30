@@ -30,6 +30,8 @@ public class InvitationCommandService implements InvitationUseCase {
     private final FriendDirectory friendDirectory;
     private final com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving;
     private final java.time.Clock clock;
+    /** 그룹 초대(#399). 그룹에 묶인 초대는 수락·거절·취소 앞에서 그룹 행을 먼저 잠근다. */
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationService groups;
     /** 받은 사람이 답할 수 있는 시간(#344). 기본 24시간. */
     private final java.time.Duration responseTime;
     /** 같은 친구에게 24시간 안에 보낼 수 있는 초대 수. 취소·만료된 것도 센다(보안 재검토, 알림 반복 막기). */
@@ -40,7 +42,8 @@ public class InvitationCommandService implements InvitationUseCase {
                                     PublishEventPort publishEventPort, FriendDirectory friendDirectory,
                                     com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving,
                                     java.time.Clock clock,
-                                    @org.springframework.beans.factory.annotation.Value("${invitation.response-hours:24}") long responseHours) {
+                                    @org.springframework.beans.factory.annotation.Value("${invitation.response-hours:24}") long responseHours,
+                                    com.example.timetoeat.domain.invitation.group.GroupInvitationService groups) {
         this.saveInvitation = saveInvitation;
         this.loadInvitation = loadInvitation;
         this.publishEventPort = publishEventPort;
@@ -48,6 +51,23 @@ public class InvitationCommandService implements InvitationUseCase {
         this.leaving = leaving;
         this.clock = clock;
         this.responseTime = java.time.Duration.ofHours(responseHours);
+        this.groups = groups;
+    }
+
+    /** 그룹 초대 없이 쓰는 생성자(단위 시험). */
+    public InvitationCommandService(SaveInvitation saveInvitation, LoadInvitation loadInvitation,
+                                    PublishEventPort publishEventPort, FriendDirectory friendDirectory,
+                                    com.example.timetoeat.domain.plans.meeting.RoomLeaveService leaving,
+                                    java.time.Clock clock, long responseHours) {
+        this(saveInvitation, loadInvitation, publishEventPort, friendDirectory, leaving, clock, responseHours, null);
+    }
+
+    /** 그룹 소속이면 그룹 행을 잠근다. 그룹이 이미 확정·종료됐으면 늦은 답은 409. */
+    private java.util.Optional<com.example.timetoeat.domain.invitation.group.GroupInvitationStore.Group> openGroupOf(InvitationId id) {
+        if (groups == null) return java.util.Optional.empty();
+        var group = groups.lockGroupOf(id.id());
+        if (group.isPresent() && !group.get().open()) throw new CustomException(InvitationErrorCode.GROUP_CLOSED);
+        return group;
     }
 
     @Override
@@ -89,6 +109,7 @@ public class InvitationCommandService implements InvitationUseCase {
 
     @Override
     public String acceptInvitation(MemberId memberId, InvitationId invitationId) {
+        var group = openGroupOf(invitationId);
         Invitation invitation = pendingForRecipient(memberId, invitationId);
         // 초대를 받은 뒤 친구를 끊었으면 수락할 수 없다(거절은 된다). 초대는 친구에게만 보내므로 지금 친구인지 다시 본다.
         if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())) {
@@ -99,16 +120,19 @@ public class InvitationCommandService implements InvitationUseCase {
         Invitation savedInvitation = saveInvitation.save(acceptedInvitation);
         InvitationMatchingResult invitationMatchingResult = InvitationMatchingResult.create(savedInvitation);
         publishEventPort.publishEvent(new InvitationAcceptedEvent(invitationMatchingResult));
+        group.ifPresent(groups::afterAnswer); // 모두 답했으면 바로 확정
         return String.valueOf(savedInvitation.invitationId().id());
     }
 
     @Override
     public void rejectInvitation(MemberId memberId, InvitationId invitationId) {
+        var group = openGroupOf(invitationId);
         Invitation invitation = pendingForRecipient(memberId, invitationId);
 
         Invitation rejectedInvitation = invitation.reject();
         Invitation savedInvitation = saveInvitation.save(rejectedInvitation);
         publishEventPort.publishEvent(new InvitationRejectedEvent(savedInvitation));
+        group.ifPresent(groups::afterAnswer);
     }
     private Invitation pendingForRecipient(MemberId viewer, InvitationId id) {
         var invitation = loadInvitation.findById(id).orElseThrow(() ->
@@ -133,6 +157,9 @@ public class InvitationCommandService implements InvitationUseCase {
     @Override
     public void cancelInvitation(MemberId viewer, InvitationId invitationId) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        // 그룹 행을 먼저 잠근다(잠금 순서: 그룹 → 초대). 확정·종료된 그룹도 나가기는 받으므로 상태로 거르지 않는다.
+        var group = groups == null ? java.util.Optional.<com.example.timetoeat.domain.invitation.group.GroupInvitationStore.Group>empty()
+                : groups.lockGroupOf(invitationId.id());
         var invitation = loadInvitation.findForUpdate(invitationId)
                 .filter(i -> viewer.equals(i.inviterId()) || viewer.equals(i.inviteeId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
@@ -144,6 +171,13 @@ public class InvitationCommandService implements InvitationUseCase {
             // 잠금을 잡은 뒤라 대기 중·마감 전이 그대로다. 조건부 UPDATE 는 마지막 방어.
             if (!saveInvitation.cancelPending(invitationId, viewer, now))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 초대입니다.");
+            group.ifPresent(groups::afterAnswer);
+            return;
+        }
+        if (group.isPresent()) {
+            // 그룹 초대의 수락 뒤 취소 = 그룹 대기실에서 나가기(1:1 방은 없다)
+            if (invitation.status() == InvitationStatus.CANCELLED) return;
+            groups.leaveByInvitation(viewer.getId(), group.get(), invitationId.id());
             return;
         }
         leaving.cancelInvitation(viewer.getId(), invitationId.id());

@@ -76,9 +76,19 @@ public class MatchingPostService {
     public void ensureInvitation(InvitationId invitationId,
                                List<ParticipationSocketDto> participations,
                                List<RecentMenuDto> recentMenus) {
+        ensureInvitationRoom(String.valueOf(invitationId.id()), participations, recentMenus);
+    }
+
+    /**
+     * 초대 대기실 준비. roomName 은 1:1 초대면 초대 id("12"), 그룹 초대면 "g" + 그룹 id("g3", #399).
+     * Socket 은 방 이름을 invitation:{roomName} 로 쓰고, 결과 저장 때 이 값으로 1:1·그룹을 가른다.
+     */
+    public void ensureInvitationRoom(String roomName,
+                                     List<ParticipationSocketDto> participations,
+                                     List<RecentMenuDto> recentMenus) {
 
         InvitationSocketRequestDto requestDto = new InvitationSocketRequestDto(
-                String.valueOf(invitationId.id()),
+                roomName,
                 participations,
                 recentMenus
         );
@@ -112,7 +122,12 @@ public class MatchingPostService {
         leave("/api/invitation/{id}/leave", invitationId, userId, true);
     }
 
-    private void leave(String path, long id, long userId, boolean dissolve) {
+    /** 그룹 초대 대기실 나가기(#399). 방 이름은 invitation:g{groupId}. */
+    public void leaveInvitationGroup(long groupId, long userId, boolean dissolve) {
+        leave("/api/invitation/{id}/leave", "g" + groupId, userId, dissolve);
+    }
+
+    private void leave(String path, Object id, long userId, boolean dissolve) {
         webClient.post()
                 .uri(socketBaseUrl + path, id)
                 .header("X-Room-Key", roomKey)

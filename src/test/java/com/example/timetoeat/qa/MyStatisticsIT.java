@@ -66,7 +66,11 @@ class MyStatisticsIT extends QaIntegrationSupport {
     private Article article(MemberEntity author, LocalDate date, LocalTime time, MemberEntity... tagged) {
         var a = articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/s.png")
                 .mealDate(date).mealTime(time).build());
-        for (var t : tagged) tags.save(ArticleTag.of(t, a));
+        for (var t : tagged) { // 통계·목록은 수락된 태그만 센다(#350)
+            var tag = ArticleTag.of(t, a);
+            tag.accept(java.time.LocalDateTime.now());
+            tags.save(tag);
+        }
         return a;
     }
 

@@ -36,10 +36,6 @@ import java.util.UUID;
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
         "logging.level.org.hibernate.SQL=warn",
-        // 캐시된 컨텍스트마다 연결 10개를 쥐고 있으면 MySQL 기본 상한(151)을 넘어 뒤 시험이 연결을 못 얻는다.
-        // 쉬는 컨텍스트는 10초 뒤 1개만 남긴다. 한 시험 안에서는 필요한 만큼(최대 10) 다시 늘어난다.
-        "spring.datasource.hikari.minimum-idle=1",
-        "spring.datasource.hikari.idle-timeout=10000",
         // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY
 })
