@@ -42,6 +42,19 @@ class AiImageFilesTest {
         assertNotNull(javax.imageio.ImageIO.read(p.toFile()));
     }
 
+    @Test void bmpAndTiffAreConvertedToJpeg() throws Exception {
+        var img = new java.awt.image.BufferedImage(8, 8, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (String fmt : new String[]{"bmp", "tiff"}) {
+            var bos = new java.io.ByteArrayOutputStream();
+            assertTrue(javax.imageio.ImageIO.write(img, fmt, bos), fmt);
+            Path p = AiImageFiles.download(new ByteArrayInputStream(bos.toByteArray()));
+            assertTrue(p.toString().endsWith(".jpg"), fmt);
+            byte[] b = Files.readAllBytes(p);
+            assertEquals(0xFF, b[0] & 0xFF, fmt);
+            assertEquals(0xD8, b[1] & 0xFF, fmt);
+        }
+    }
+
     @Test void unknownFormatFails() {
         assertThrows(IOException.class, () -> AiImageFiles.download(new ByteArrayInputStream("not an image".getBytes())));
     }

@@ -50,11 +50,19 @@ public class ArticleAccess {
      * 차단 관계(어느 쪽이 했든)면 태그된 회원이어도 볼 수 없다.
      */
     public void requireView(Long viewerId, Article article) {
-        if (viewerId != null && blockQuery.isBlockedEitherWay(viewerId, article.getAuthor().getId())) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
-        if (canViewAuthor(viewerId, article.getAuthor().getId())) return;
-        if (viewerId != null && tagRepository.findTaggedMemberIdsByArticleId(article.getId()).contains(viewerId)) return;
-        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        if (!canView(viewerId, article)) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+    }
+
+    /** 글을 볼 수 있는지. 알림처럼 받는 사람이 글을 볼 수 있을 때만 보내야 하는 곳에서도 쓴다. */
+    public boolean canView(Long viewerId, Article article) {
+        if (viewerId == null) return false;
+        Long authorId = article.getAuthor().getId();
+        // 나만 보기 글은 글쓴이만 본다. 태그된 친구도 못 본다(#347).
+        if (article.isPrivate()) return viewerId.equals(authorId);
+        // 차단 관계(어느 쪽이든)면 태그돼 있어도 못 본다.
+        if (blockQuery.isBlockedEitherWay(viewerId, authorId)) return false;
+        if (canViewAuthor(viewerId, authorId)) return true;
+        // 대기 중인 태그도 연다(수락하려면 글을 봐야 함). 거절·해제·빼기로 끝난 태그로는 열지 않는다(#350).
+        return tagRepository.isOpenlyTagged(article.getId(), viewerId);
     }
 }

@@ -79,4 +79,15 @@ public abstract class QaIntegrationSupport {
     protected int participationRows(long postId) {
         return jdbc.queryForObject("select count(*) from participation where post_id=?", Integer.class, postId);
     }
+
+    @Autowired private org.redisson.api.RedissonClient redisson;
+
+    /**
+     * 지운 알림 표시(DeletedNotificationKeys, Redis)를 시험마다 비운다. 시험 컨텍스트마다 표를 새로 만들어 id 가 1부터
+     * 다시 쓰이므로, 앞 시험에서 지운 알림의 dedup_key 가 뒤 시험의 새 알림을 막을 수 있다.
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void clearDeletedNotificationMarks() {
+        redisson.getKeys().deleteByPattern("notification:deleted:*");
+    }
 }

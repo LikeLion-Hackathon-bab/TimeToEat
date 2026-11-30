@@ -65,18 +65,35 @@ public class Article extends BaseTimeEntity {
     @Column(name = "idempotency_key", length = 64)
     private String idempotencyKey;
 
+    // 공개 범위. VARCHAR 로 둬 값이 늘어도 ALTER 가 필요 없다(article_visibility.sql).
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @org.hibernate.annotations.ColumnDefault("'FRIENDS'") // SQL 과 같은 기본값. 공개 범위를 모르는 INSERT 도 친구 공개가 된다
+    @Column(name = "visibility", nullable = false, length = 16)
+    private ArticleVisibility visibility = ArticleVisibility.FRIENDS;
+
     @Column(nullable = false)
     private int likeCount = 0;
 
     @Column(nullable = false)
     private int commentCount = 0;
 
+    /** 관리자가 숨긴 시각. 숨긴 글은 피드·프로필·상세에서 빠진다(TimeToEat#334). */
+    @Column(name = "hidden_at")
+    private java.time.LocalDateTime hiddenAt;
+
+    // 글쓴이가 마지막으로 고친 시각(KST). 고친 적 없으면 NULL. 화면이 "수정됨"을 보일 때 쓴다(db/article_edit.sql).
+    @Column(name = "edited_at")
+    private LocalDateTime editedAt;
+
+    // 고치기 요청의 version 과 비교한다(다른 기기에서 먼저 고쳤으면 409).
+    // 좋아요·댓글 수는 원자 UPDATE 라 이 값을 올리지 않는다.
     @Version
     private Long version;
 
     @Builder
     private Article(MemberEntity author, String imageUrl, LocalDate mealDate, LocalTime mealTime, RestaurantSnapshot restaurant,
-                    UploadMethod method, String idempotencyKey) {
+                    UploadMethod method, String idempotencyKey, ArticleVisibility visibility) {
         this.author = Objects.requireNonNull(author, "author must not be null");
         this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
         this.mealDate = Objects.requireNonNull(mealDate, "mealDate must not be null");
@@ -84,6 +101,31 @@ public class Article extends BaseTimeEntity {
         this.restaurant = restaurant; // 선택값
         this.method = method;         // 선택값(요청에서는 필수)
         this.idempotencyKey = idempotencyKey; // 선택값
+        this.visibility = (visibility != null) ? visibility : ArticleVisibility.FRIENDS;
+    }
+
+    public boolean isPrivate() {
+        return visibility == ArticleVisibility.PRIVATE;
+    }
+
+    /** 사진을 바꾼다. 올린 방법(CAMERA/ALBUM)도 새 사진 기준으로 바꾼다. */
+    public void replacePhoto(String imageUrl, UploadMethod method) {
+        this.imageUrl = Objects.requireNonNull(imageUrl, "imageUrl must not be null");
+        this.method = method;
+    }
+
+    /** 끼니(식사 시각)를 바꾼다. 날짜(mealDate)는 올린 날 그대로 둔다. */
+    public void changeMealTime(LocalTime mealTime) {
+        this.mealTime = Objects.requireNonNull(mealTime, "mealTime must not be null");
+    }
+
+    /** 식당을 바꾸거나 뺀다(null). */
+    public void changeRestaurant(RestaurantSnapshot restaurant) {
+        this.restaurant = restaurant;
+    }
+
+    public void markEdited(LocalDateTime now) {
+        this.editedAt = now;
     }
 
     // 권한 체크
@@ -101,4 +143,9 @@ public class Article extends BaseTimeEntity {
     public boolean isExpiredForHome(LocalDateTime now) {
         return getExpiresAt().isBefore(now);
     }
+
+    public boolean isHidden() { return hiddenAt != null; }
+
+    /** 관리자 숨김·복구. */
+    public void setHidden(boolean hidden, java.time.LocalDateTime now) { this.hiddenAt = hidden ? now : null; }
 }
