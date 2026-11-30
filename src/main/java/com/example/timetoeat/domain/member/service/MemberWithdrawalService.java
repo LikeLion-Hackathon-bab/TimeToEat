@@ -69,7 +69,10 @@ public class MemberWithdrawalService {
                         + "AND NOT EXISTS (SELECT 1 FROM confirmed_meeting c WHERE c.post_id = p.id)", memberId)
                         + count("SELECT COUNT(*) FROM invitation i WHERE i.status IN ('PENDING','APPROVED') "
                         + "AND (i.inviter_id = :id OR i.invitee_id = :id) "
-                        + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id)", memberId),
+                        + "AND NOT EXISTS (SELECT 1 FROM confirmed_invitation_meeting c WHERE c.invitation_id = i.id) "
+                        // 결과가 저장된 그룹 초대(#399)는 끝난 밥약이다
+                        + "AND NOT EXISTS (SELECT 1 FROM invitation_group_member gm JOIN confirmed_invitation_group_meeting cg "
+                        + "ON cg.group_id = gm.group_id WHERE gm.invitation_id = i.id)", memberId),
                 count("SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
                         + "AND (p.member_id = :id OR EXISTS (SELECT 1 FROM participation pa WHERE pa.post_id = p.id AND pa.member_id = :id))", memberId)
                         + count("SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "

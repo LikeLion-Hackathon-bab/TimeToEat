@@ -31,7 +31,7 @@ public final class NotificationEvents {
     /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
     public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
 
-    public enum RoomKind { ANNOUNCEMENT, INVITATION }
+    public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}
@@ -46,8 +46,8 @@ public final class NotificationEvents {
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
                                    java.util.List<Long> receivers) {}
 
-    /** 공고 밥약 참여자가 약속에서 빠짐(#331). receivers 는 남은 참가자, remaining 은 남은 인원. */
-    public record MeetingLeft(Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+    /** 참가자가 약속에서 빠짐(#331 공고, #441 그룹 초대). receivers 는 남은 참가자, remaining 은 남은 인원. */
+    public record MeetingLeft(RoomKind kind, Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
 
     /** 추천 코드 수령. */
     public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}

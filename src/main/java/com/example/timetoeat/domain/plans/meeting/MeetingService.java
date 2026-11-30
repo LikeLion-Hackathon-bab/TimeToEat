@@ -22,6 +22,8 @@ public class MeetingService {
     private final org.springframework.context.ApplicationEventPublisher events;
     private final java.time.Clock clock; // KST. 취소 가능 여부(canCancel)를 MeetingCancelService 와 같은 시계로 본다
     private final MeetingAttendanceService attendance;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
     record Room(long id, String location) {}
     @Transactional(readOnly=true)
     public List<Room> rooms(Long viewer) {
@@ -109,6 +111,9 @@ public class MeetingService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (invitation.getStatus() != com.example.timetoeat.domain.invitation.domain.InvitationStatus.APPROVED)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "수락된 초대가 아닙니다.");
+        // 그룹 초대의 결과는 그룹에 하나만 저장한다(/invitation-groups/{id}/result)
+        if (groups != null && groups.groupOf(id).isPresent())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "그룹 초대는 그룹 결과로 저장합니다.");
         // 같은 순간을 한국 벽시계로 저장(post.meeting_at과 같은 규칙). DATETIME(6) 정밀도에 맞춘다.
         var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         invitationResults.record(id, local, location, restaurant);
@@ -122,6 +127,60 @@ public class MeetingService {
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION, id)); // F25: 커밋 뒤 확정 알림
     }
 
+    /**
+     * 그룹 초대 결과 저장(#399). 1:1 과 같은 규칙: 같은 값 재전송은 성공, 다른 값은 409(저장된 값),
+     * 확정된 그룹이 아니거나 남은 수락자가 없으면 409(본문 data 없음), 없는 그룹은 404.
+     * 그룹 행을 잠가 나가기·해산과 직렬화한다.
+     */
+    @Transactional
+    public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
+        var group = groups.lock(groupId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
+        if (!group.confirmed() || groups.roster(group).size() < 2)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "대기실이 없는 그룹 초대입니다.");
+        var local = meetingAt.atZoneSameInstant(SEOUL).toLocalDateTime().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        var stored = groups.recordResult(groupId, local, location, restaurant);
+        // 취소된 그룹 밥약에 같은 결과가 다시 와도 확정 알림을 다시 내지 않는다(#441, 1:1·공고와 같은 409)
+        if (stored.cancelled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
+        if (!stored.meetingAt().equals(local) || !stored.location().equals(location) || !stored.restaurant().equals(restaurant))
+            throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
+                    stored.meetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.location(), stored.restaurant()));
+        events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION_GROUP, groupId)); // F25
+    }
+
+    @Transactional(readOnly=true)
+    public Optional<View> invitationGroupDetail(Long viewer, long groupId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return groupRows(viewer, groupId).stream().map(Map.Entry::getValue).findFirst();
+    }
+
+    private List<Map.Entry<LocalDateTime, View>> groupRows(long viewer, Long groupId) {
+        var out = new ArrayList<Map.Entry<LocalDateTime, View>>();
+        var ids = groups.visibleResults(viewer, groupId);
+        var records = attendance.records(MeetingAttendanceService.INVITATION_GROUP, ids);
+        for (Long id : ids) {
+            var group = groups.find(id).orElse(null);
+            var result = groups.result(id).orElse(null);
+            if (group == null || result == null) continue;
+            var people = new ArrayList<Person>();
+            for (MemberEntity m : members.findAllById(groups.roster(group))) people.add(new Person(m));
+            people.sort(Comparator.comparing(p -> p.userId() == group.inviterId() ? 0 : 1)); // 보낸 사람 먼저
+            var now = LocalDateTime.now(clock);
+            boolean cancelled = result.cancelled();
+            boolean open = !cancelled && result.meetingAt().isAfter(now);
+            var a = Attendance.of(List.copyOf(people), records.getOrDefault(id, Map.of()), viewer, cancelled, result.meetingAt(), now);
+            // 취소는 보낸 사람, 빠지기는 수락한 친구(#441, 공고 밥약과 같은 나눔)
+            boolean inviter = group.inviterId() == viewer;
+            out.add(Map.entry(result.meetingAt(), new View(id, a.people(), result.location(),
+                    result.meetingAt().format(TIME), result.restaurant(),
+                    result.meetingAt().isBefore(now) || cancelled, "",
+                    "INVITATION_GROUP", "/meetings/invitation-groups/" + id,
+                    cancelled ? "CANCELLED" : "CONFIRMED", open && inviter, open && !inviter,
+                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count())));
+        }
+        return out;
+    }
+
     /** 내 밥약 목록: 공고 밥약 + 초대 밥약, 만남 시각 내림차순. */
     @Transactional(readOnly=true)
     public List<View> all(Long viewer) {
@@ -129,6 +188,7 @@ public class MeetingService {
         var merged = new ArrayList<Map.Entry<LocalDateTime, View>>();
         merged.addAll(announcementRows(viewer, null));
         merged.addAll(invitationRows(viewer, null));
+        merged.addAll(groupRows(viewer, null));
         merged.sort(Comparator.<Map.Entry<LocalDateTime, View>, LocalDateTime>comparing(Map.Entry::getKey).reversed()
                 .thenComparing(e -> e.getValue().type())
                 .thenComparing(e -> e.getValue().id(), Comparator.reverseOrder()));
