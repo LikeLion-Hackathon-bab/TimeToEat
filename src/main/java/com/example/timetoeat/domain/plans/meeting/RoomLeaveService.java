@@ -93,8 +93,9 @@ public class RoomLeaveService {
     }
 
     private boolean authorHasOtherOpenPost(long authorId, LocalDateTime now) {
+        // 이 트랜잭션은 이미 공고·참여 행을 읽어 스냅샷이 잡혔다. 잠금 읽기로 먼저 커밋된 새 공고까지 본다
         members.findByIdForUpdate(authorId);
-        return posts.existsOpenByMember(authorId, now);
+        return posts.existsOpenByMemberLocked(authorId, now);
     }
 
     /** 수락된 초대 방에서 나간다. 이미 취소된 초대는 204(재전송 안전). */

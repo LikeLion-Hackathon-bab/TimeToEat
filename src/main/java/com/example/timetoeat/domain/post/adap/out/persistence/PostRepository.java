@@ -33,15 +33,25 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
     List<Long> findInvolvedPostIds(@org.springframework.data.repository.query.Param("viewer") long viewer);
 
     /**
-     * 이 회원이 지금 모집 중인 공고 수(OPEN이고 만료 전). 지연 만료로 OPEN에 남은 공고는 세지 않는다(#461).
-     * 잠금 읽기(FOR SHARE)라 트랜잭션 스냅샷과 상관없이 먼저 커밋된 공고까지 본다. 회원 행 잠금 뒤에 부른다.
+     * 이 회원이 지금 모집 중인 공고가 있는지(OPEN이고 만료 전). 지연 만료로 OPEN에 남은 공고는 세지 않는다(#461).
+     * 일반 읽기다. 회원 행 잠금이 트랜잭션의 첫 읽기일 때만 먼저 커밋된 공고까지 본다(공고 작성 경로).
+     * 앞서 다른 읽기를 한 트랜잭션은 existsOpenByMemberLocked 를 쓴다.
+     */
+    @Query("SELECT count(p) > 0 FROM PostEntity p WHERE p.member.id = :memberId " +
+           "AND p.status = com.example.timetoeat.domain.post.domain.Status.OPEN AND p.expiredAt > :now")
+    boolean existsOpenByMember(@org.springframework.data.repository.query.Param("memberId") long memberId,
+                               @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
+    /**
+     * existsOpenByMember 의 잠금 읽기(FOR SHARE). 트랜잭션 스냅샷과 상관없이 먼저 커밋된 공고를 본다.
+     * 마감 공고를 다시 열 때(RoomLeaveService) 쓴다. 공고 작성은 이 행들을 잠그지 않으므로 교착이 생기지 않는다.
      */
     @Query(value = "select count(*) from post where member_id = :memberId and status = 'OPEN' and expired_at > :now for share",
            nativeQuery = true)
     long countOpenByMemberLocked(@org.springframework.data.repository.query.Param("memberId") long memberId,
                                  @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
-    default boolean existsOpenByMember(long memberId, java.time.LocalDateTime now) {
+    default boolean existsOpenByMemberLocked(long memberId, java.time.LocalDateTime now) {
         return countOpenByMemberLocked(memberId, now) > 0;
     }
 
