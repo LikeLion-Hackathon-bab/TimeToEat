@@ -126,7 +126,7 @@ class NotificationSettingIT extends QaIntegrationSupport {
 
     @Test
     void adsAreNotPushedWithoutConsent() {
-        long me = member("광고").getId();
+        long me = memberWithoutAgreements("광고").getId();
         notifications.notify(me, NotificationType.DISCOUNT_NEWS, "할인", "본문", "/noti", "DISCOUNT_NEWS:qa-setting-" + me);
         verify(push, never()).send(eq(me), any());
     }
@@ -134,7 +134,7 @@ class NotificationSettingIT extends QaIntegrationSupport {
     /** 광고 동의는 약관 동의 기록(MARKETING)의 마지막 줄을 따른다. 지난 버전 동의는 동의로 보지 않는다. */
     @Test
     void marketingConsentFollowsTheLatestAgreementRow() {
-        long me = member("광고동의").getId();
+        long me = memberWithoutAgreements("광고동의").getId();
         assertFalse(marketingConsent.agreed(me));
 
         String sql = "insert into member_agreement(member_id, terms_type, terms_version, agreed, created_at) values (?,?,?,?,now())";
