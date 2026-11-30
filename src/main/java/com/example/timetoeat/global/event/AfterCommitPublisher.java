@@ -2,8 +2,11 @@ package com.example.timetoeat.global.event;
 
 import com.example.timetoeat.global.util.DomainEvent;
 import lombok.extern.slf4j.Slf4j;
+import com.rabbitmq.client.ShutdownSignalException;
+import org.springframework.amqp.AmqpAuthenticationException;
 import org.springframework.amqp.AmqpConnectException;
 import org.springframework.amqp.AmqpIOException;
+import org.springframework.amqp.AmqpTimeoutException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -44,12 +47,19 @@ import static com.example.timetoeat.global.config.RabbitMqConfig.DOMAIN_EVENTS_E
  * 발행은 요청 스레드가 아니라 전용 단일 스레드에서 한다(R18-1: 브로커가 멈추면 마감 참여 응답이 20초 넘게 걸렸다).
  * 바로 보내기와 다시 보내기가 같은 스레드에서 돌아서 둘이 동시에 같은 행을 보내지 않는다.
  * 서버 한 대 기준이다. 여러 대로 늘리면 다시 보내기 조회에 행 잠금(FOR UPDATE SKIP LOCKED)이 필요하다.
+ *
+ * 다시 보내기는 브로커 연결이 안 될 때만 멈춘다. 그 행만 실패하면(#402) 건너뛰고 다음 행을 보낸다. 예전에는 첫 실패에서 멈춰
+ * 계속 실패하는 행 하나가 뒤의 모든 이벤트를 막았다. 건너뛴 행은 지우지 않고 다음 차례에 다시 시도하며,
+ * {@link #ALERT_ATTEMPTS}번째와 그 뒤 100번마다 ERROR 로그를 남긴다.
  */
 @Slf4j
 @Component
 public class AfterCommitPublisher implements DisposableBean {
     static final int QUEUE_CAPACITY = 1_000;
     private static final int RELAY_BATCH = 100;
+    static final int ALERT_ATTEMPTS = 10;
+
+    private enum Result { SENT, ROW_FAILED, BROKER_DOWN }
 
     private final RabbitTemplate rabbitTemplate;
     private final DomainEventOutboxRepository outbox;
@@ -107,7 +117,7 @@ public class AfterCommitPublisher implements DisposableBean {
             executor.execute(() -> {
                 if (brokerRecentlyFailed()) return; // 행은 남아 있다. 다시 보내기가 순서대로 보낸다
                 if (!outbox.existsById(id)) return; // 다시 보내기가 먼저 보냈다
-                trySend(id, routingKey, message);
+                trySend(id, routingKey, message, 1);
             });
         } catch (RejectedExecutionException e) {
             log.warn("도메인 이벤트 발행 대기열이 가득 참. 저장된 이벤트는 다시 보내기가 보낸다: {} #{}", routingKey, id);
@@ -128,10 +138,12 @@ public class AfterCommitPublisher implements DisposableBean {
 
     private void drain() {
         try {
+            long after = 0; // 건너뛴 행을 같은 차례에 다시 읽지 않게 id 순으로 넘어간다
             while (true) {
-                List<DomainEventOutbox> rows = outbox.findTop100ByOrderByIdAsc();
+                List<DomainEventOutbox> rows = outbox.findTop100ByIdGreaterThanOrderByIdAsc(after);
                 for (DomainEventOutbox row : rows) {
-                    if (!trySend(row.getId(), row.getRoutingKey(), toMessage(row))) return; // 브로커가 아직 멈춤. 다음 차례에
+                    after = row.getId();
+                    if (send(row) == Result.BROKER_DOWN) return; // 브로커가 아직 멈춤. 다음 차례에
                 }
                 if (rows.size() < RELAY_BATCH) return;
             }
@@ -142,7 +154,18 @@ public class AfterCommitPublisher implements DisposableBean {
         }
     }
 
-    private boolean trySend(Long id, String routingKey, Message message) {
+    private Result send(DomainEventOutbox row) {
+        Message message;
+        try {
+            message = toMessage(row);
+        } catch (RuntimeException e) {
+            return failed(row.getId(), row.getRoutingKey(), row.getAttempts() + 1, e);
+        }
+        return trySend(row.getId(), row.getRoutingKey(), message, row.getAttempts() + 1);
+    }
+
+    /** @param attempt 이번 시도가 몇 번째인지(실패 기록 뒤 attempts 값) */
+    private Result trySend(Long id, String routingKey, Message message, int attempt) {
         try {
             rabbitTemplate.invoke(ops -> {
                 ops.send(DOMAIN_EVENTS_EXCHANGE, routingKey, message);
@@ -150,14 +173,7 @@ public class AfterCommitPublisher implements DisposableBean {
                 return null;
             });
         } catch (RuntimeException e) {
-            if (e instanceof AmqpConnectException || e instanceof AmqpIOException) lastFailureAtMs = System.currentTimeMillis();
-            log.warn("도메인 이벤트 발행 실패. 저장해 두고 다시 보낸다: {} #{} {}", routingKey, id, e.getMessage());
-            try {
-                outbox.recordFailure(id, truncate(e.getClass().getSimpleName() + ": " + e.getMessage()));
-            } catch (RuntimeException dbError) {
-                log.warn("발행 실패 기록 못 함 #{}: {}", id, dbError.getMessage());
-            }
-            return false;
+            return failed(id, routingKey, attempt, e);
         }
         lastFailureAtMs = 0;
         try {
@@ -165,7 +181,34 @@ public class AfterCommitPublisher implements DisposableBean {
         } catch (RuntimeException e) {
             log.warn("보낸 이벤트 행 삭제 실패 #{}(다시 보내질 수 있음, 소비자는 중복에 안전): {}", id, e.getMessage());
         }
-        return true;
+        return Result.SENT;
+    }
+
+    private Result failed(Long id, String routingKey, int attempt, RuntimeException e) {
+        boolean brokerDown = brokerDown(e);
+        if (brokerDown) lastFailureAtMs = System.currentTimeMillis();
+        if (!brokerDown && attempt >= ALERT_ATTEMPTS && (attempt == ALERT_ATTEMPTS || attempt % 100 == 0)) {
+            log.error("도메인 이벤트 #{} {} 가 {}번 실패. 건너뛰고 계속 다시 시도한다. 원인을 확인할 것: {}", id, routingKey, attempt, e.toString());
+        } else {
+            log.warn("도메인 이벤트 발행 실패. 저장해 두고 다시 보낸다: {} #{} {}", routingKey, id, e.getMessage());
+        }
+        try {
+            outbox.recordFailure(id, truncate(e.getClass().getSimpleName() + ": " + e.getMessage()));
+        } catch (RuntimeException dbError) {
+            log.warn("발행 실패 기록 못 함 #{}: {}", id, dbError.getMessage());
+        }
+        return brokerDown ? Result.BROKER_DOWN : Result.ROW_FAILED;
+    }
+
+    /**
+     * 브로커 자체가 안 되는 실패인지. 이때는 뒤 행도 똑같이 실패하니 멈추고 다음 차례에 다시 한다.
+     * 채널만 닫힌 경우(그 메시지를 브로커가 거절함 등)는 연결이 살아 있으니 그 행만의 실패로 본다.
+     */
+    static boolean brokerDown(RuntimeException e) {
+        if (e instanceof AmqpConnectException) {
+            return !(e.getCause() instanceof ShutdownSignalException s) || s.isHardError();
+        }
+        return e instanceof AmqpIOException || e instanceof AmqpTimeoutException || e instanceof AmqpAuthenticationException;
     }
 
     private boolean brokerRecentlyFailed() {

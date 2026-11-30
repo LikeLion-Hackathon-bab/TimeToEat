@@ -8,7 +8,11 @@ import com.example.timetoeat.domain.member.exception.MemberErrorCode;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.preference.entity.PreferenceType;
 import com.example.timetoeat.domain.preference.entity.MemberCustomAllergy;
+import com.example.timetoeat.domain.preference.entity.MemberCustomFood;
+import com.example.timetoeat.domain.preference.entity.MemberPreferenceProfile;
 import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRepository;
+import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
+import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +27,9 @@ public class MemberProfileQueryService {
     private final MemberJpaRepository memberJpaRepository;
     private final MemberFoodPreferenceRepository foodPreferenceRepository;
     private final MemberCustomAllergyRepository customAllergyRepository;
+    private final MemberCustomFoodRepository customFoodRepository;
     private final AllergyVisibility allergyVisibility;
+    private final MemberPreferenceProfileRepository preferenceProfileRepository;
 
     public ProfileResponse getMyProfile(Long meId) {
         return getProfile(meId);
@@ -49,8 +55,12 @@ public class MemberProfileQueryService {
         var dislikes = foodPreferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(memberId, PreferenceType.DISLIKE).stream()
                 .map(p -> new ProfileDetailResponse.PreferenceItem(p.getFoodCode().getCode(), p.getFoodCode().getLabel()))
                 .toList();
+        // 직접 입력 음식은 좋아요·싫어요와 같이 누구에게나 보인다
+        var customLikes = customFoodLabels(memberId, PreferenceType.LIKE);
+        var customDislikes = customFoodLabels(memberId, PreferenceType.DISLIKE);
         if (!allergyVisibility.canSee(viewerId, memberId)) {
-            return ProfileDetailResponse.of(target, likes, dislikes, java.util.List.of(), java.util.List.of(), true);
+            return ProfileDetailResponse.of(target, likes, dislikes, java.util.List.of(), java.util.List.of(),
+                    customLikes, customDislikes, true);
         }
 
         var allergies = foodPreferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(memberId, PreferenceType.ALLERGY).stream()
@@ -61,6 +71,19 @@ public class MemberProfileQueryService {
                 .map(MemberCustomAllergy::getLabel)
                 .toList();
 
-        return ProfileDetailResponse.of(target, likes, dislikes, allergies, customAllergies, false);
+        if (memberId.equals(viewerId)) {
+            long revision = preferenceProfileRepository.findById(memberId)
+                    .map(MemberPreferenceProfile::getRevision).orElse(0L);
+            return ProfileDetailResponse.ofMine(target, likes, dislikes, allergies, customAllergies,
+                    customLikes, customDislikes, revision);
+        }
+        return ProfileDetailResponse.of(target, likes, dislikes, allergies, customAllergies,
+                customLikes, customDislikes, false);
+    }
+
+    private java.util.List<String> customFoodLabels(Long memberId, PreferenceType type) {
+        return customFoodRepository.findByMember_IdAndTypeOrderBySortOrderAscIdAsc(memberId, type).stream()
+                .map(MemberCustomFood::getLabel)
+                .toList();
     }
 }

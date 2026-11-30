@@ -34,12 +34,18 @@ class MemberSummaryIT extends QaIntegrationSupport {
         return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
     }
 
-    private void meal(com.example.timetoeat.domain.member.entity.MemberEntity owner,
+    private long meal(com.example.timetoeat.domain.member.entity.MemberEntity owner,
                       com.example.timetoeat.domain.member.entity.MemberEntity friend, LocalDateTime meetingAt) throws Exception {
         var p = savePost(owner, 1, Status.CLOSED, LocalDateTime.now(), meetingAt);
         participations.save(new ParticipationEntity(p, friend));
         mvc.perform(post("/api/v1/meetings/" + p.getId() + "/result").header("X-Room-Key", ROOM_KEY)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"국밥집\"}")).andExpect(status().isNoContent());
+        return p.getId();
+    }
+
+    private void attended(long postId, com.example.timetoeat.domain.member.entity.MemberEntity who, boolean value) {
+        jdbc.update("insert into meeting_attendance (kind, meeting_id, member_id, attended, responded_at) values ('ANNOUNCEMENT', ?, ?, ?, now())",
+                postId, who.getId(), value);
     }
 
     @Test
@@ -48,14 +54,21 @@ class MemberSummaryIT extends QaIntegrationSupport {
         befriend(me, a);
         befriend(b, me);
         LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
-        meal(me, a, now.minusDays(2));
+        long together = meal(me, a, now.minusDays(2)); // 둘 다 참석 확인 → 함께 먹은 밥약
+        attended(together, me, true); attended(together, a, true);
+        long iMissed = meal(me, b, now.minusHours(3)); // 완료됐지만 나는 못 갔다고 남김 → 세지 않음
+        participations.save(new ParticipationEntity(posts.findById(iMissed).orElseThrow(), a));
+        attended(iMissed, a, true); attended(iMissed, b, true); attended(iMissed, me, false);
+        meal(me, a, now.minusDays(3)); // 아무도 확인 안 해 완료 안 됨 → 세지 않음
+        long cancelled = meal(me, a, now.minusDays(4)); // 취소된 약속 → 세지 않음
+        jdbc.update("update confirmed_meeting set status='CANCELLED' where post_id=?", cancelled);
         meal(b, me, now.plusDays(1));
         meal(stranger, a, now.plusDays(2)); // 내 밥약 아님
 
         mvc.perform(get("/api/v1/members/me/summary").with(as(me.getId())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.friends").value(2))
-                .andExpect(jsonPath("$.data.meetingsDone").value(1))
+                .andExpect(jsonPath("$.data.meetingsDone").value(1)) // 참석 확인으로 완료된 1건만
                 .andExpect(jsonPath("$.data.meetingsPlanned").value(1));
 
         mvc.perform(get("/api/v1/members/me/summary").with(as(stranger.getId())))
