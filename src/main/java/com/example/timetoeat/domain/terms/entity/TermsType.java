@@ -15,7 +15,7 @@ public enum TermsType {
     ALLERGY("알레르기 정보 수집·이용 동의", false, true, "2026-11-29"),
     MARKETING("광고성 정보 수신 동의", false, true, "2026-11-29"),
     /** 동의 대상이 아니라 누구나 볼 수 있게 공개하는 문서(법 제30조). */
-    PRIVACY_POLICY("개인정보 처리방침", false, false, "2026-11-29");
+    PRIVACY_POLICY("개인정보 처리방침", false, false, "2026-11-30");
 
     private final String title;
     private final boolean required;

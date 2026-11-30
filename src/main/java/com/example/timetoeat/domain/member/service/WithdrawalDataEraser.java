@@ -17,10 +17,12 @@ import java.util.Map;
  * 지우는 것: 로그인 기기·소셜 계정 연결·푸시 토큰, 취향·알레르기(건강 정보), 식사 가능 상태, 받은 알림,
  * 내가 일으켜 다른 회원에게 간 알림(본문에 내 이름이 있음: 좋아요·댓글·답글·태그·공고 참여·추천 가입·대기실 입장·초대·수락·거절),
  * 쿠폰, 챌린지 보상 기록, 공고 구독, 내 식사 인증 글(달린 댓글·좋아요·태그·식사 기록은 DB가 같이 지움),
- * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드, 약속 '못 갔어요' 기록.
+ * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드, 약속 '못 갔어요' 기록,
+ * 내가 한 차단, 친구 끊기 기록, 알림 설정, 피드에서 숨긴 글, 내가 쓴 신고 내용, 공고·초대에 쓴 한마디.
  *
  * 남기는 것: 남의 글에 단 댓글(작성자는 '탈퇴한 회원'), 이미 쓰인 추천 코드(상대의 가입 기록),
- * 공고·참여·초대·확정 약속 행(상대의 기록, 정리는 {@link WithdrawalActivityCleanup}), 약속 '참석' 기록(상대의 완료 기록), 약관 동의 이력.
+ * 공고·참여·초대·확정 약속 행(상대의 기록, 정리는 {@link WithdrawalActivityCleanup}), 약속 '참석' 기록(상대의 완료 기록), 약관 동의 이력,
+ * 남이 나를 한 차단(내 댓글을 계속 숨김), 신고 행(내용 없이). 개인정보 처리방침 2번과 맞춰 둔다.
  *
  * 표 이름은 엔티티의 @Table 과 같다. 표가 아직 없는 환경(예: 새 기능 표)은 건너뛴다.
  */
@@ -101,7 +103,19 @@ public class WithdrawalDataEraser {
             new String[]{"meeting_attendance", "DELETE FROM meeting_attendance WHERE member_id = :id AND attended = 0"},
             // 내 글. 달린 댓글·좋아요·태그·식사 기록은 ON DELETE CASCADE 로 같이 지워진다.
             new String[]{"article", "DELETE FROM article WHERE author_id = :id"},
-            new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"}
+            new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"},
+            // 차단·친구 끊기·알림 설정·숨긴 글은 탈퇴한 사람에게 더는 쓸 일이 없다(개인정보 처리방침 2번).
+            // 내가 한 차단만 지운다. 남이 나를 한 차단은 남겨야 '탈퇴한 회원'으로 남은 내 댓글이 그 사람에게 계속 숨겨진다.
+            new String[]{"member_block", "DELETE FROM member_block WHERE blocker_id = :id"},
+            new String[]{"article_feed_hide", "DELETE FROM article_feed_hide WHERE member_id = :id"},
+            new String[]{"friend_unlink", "DELETE FROM friend_unlink WHERE member_low_id = :id OR member_high_id = :id"},
+            new String[]{"notification_setting", "DELETE FROM notification_setting WHERE member_id = :id"},
+            // 신고 행은 되풀이되는 문제를 보려고 남기되, 내가 직접 쓴 신고 내용은 지운다.
+            new String[]{"report", "UPDATE report SET detail = NULL WHERE reporter_id = :id AND detail IS NOT NULL"},
+            // 공고·초대 행은 상대의 기록이라 남기되, 내가 자유롭게 쓴 한마디는 지운다.
+            new String[]{"post", "UPDATE post SET message = '' WHERE member_id = :id AND message <> ''"},
+            new String[]{"invitation", "UPDATE invitation SET message = NULL WHERE inviter_id = :id AND message IS NOT NULL"},
+            new String[]{"invitation_group", "UPDATE invitation_group SET message = NULL WHERE inviter_id = :id AND message IS NOT NULL"}
     );
 
     @Transactional(propagation = Propagation.MANDATORY)
