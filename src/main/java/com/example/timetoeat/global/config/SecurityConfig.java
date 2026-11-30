@@ -116,8 +116,11 @@ public class SecurityConfig {
                         // Socket → Spring 결과 저장(X-Room-Key). POST만 연다. 같은 경로의 GET 상세는 인증 필요.
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/meetings/*/result",
-                                "/api/v1/meetings/invitations/*/result"
+                                "/api/v1/meetings/invitations/*/result",
+                                "/api/v1/meetings/invitation-groups/*/result"
                         ).permitAll()
+                        // 관리자 API. 서비스에서 DB 역할도 다시 본다(역할을 내린 뒤 남은 토큰 대비)
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 );
 
@@ -142,6 +145,8 @@ public class SecurityConfig {
                 "Idempotency-Key"
         ));
         configuration.addExposedHeader("X-Access-Token");
+        // 내 정보 내려받기 파일 이름을 Client 가 읽는다
+        configuration.addExposedHeader("Content-Disposition");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;

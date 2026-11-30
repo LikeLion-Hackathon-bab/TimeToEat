@@ -8,17 +8,22 @@ import com.example.timetoeat.domain.post.application.service.PostExpirySweeper;
 import com.example.timetoeat.domain.post.domain.event.PostExpiredEvent;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.domain.post.domain.vo.post.PostId;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.*;
 
@@ -31,18 +36,42 @@ import static org.mockito.Mockito.*;
  * 브로커 대신 발행 시점에 ExpiredEventHandler를 바로 실행해, 만료 → Socket 방 생성 요청까지 한 번에 본다.
  * 발행은 커밋 뒤 별도 스레드에서 일어나므로(R18-1) Socket 호출은 timeout 으로 기다리고, '한 번만'은 after 로 본다.
  */
+@Import(PostExpirySchedulerIT.InlineExpiredEvents.class)
 class PostExpirySchedulerIT extends QaIntegrationSupport {
     @Autowired PostExpirySweeper sweeper;
     @Autowired ExpiredEventHandler expiredHandler;
     @Autowired ParticipationUseCase participation;
     @Autowired ApplicationContext context;
-    @MockitoSpyBean RabbitTemplate rabbit;
 
-    @BeforeEach
-    void runExpiredHandlerInline() {
-        doNothing().when(rabbit).send(anyString(), anyString(), any(Message.class)); // 실제 브로커로는 보내지 않는다
-        doAnswer(inv -> { expiredHandler.handle((PostExpiredEvent) rabbit.getMessageConverter().fromMessage(inv.getArgument(2))); return null; })
-                .when(rabbit).send(anyString(), eq("post.event.expired"), any(Message.class));
+    /**
+     * RabbitTemplate 을 감싸 send(교환, 키, 메시지)는 브로커로 보내지 않고, 만료 이벤트만 그 자리에서 처리한다.
+     * 예전에는 @BeforeEach 에서 spy 에 doAnswer 를 걸었는데, 그 사이 다른 스레드(커밋 뒤 발행, outbox 재전송)가
+     * 같은 spy 의 send 를 부르면 Mockito 스터빙이 엉켜 UnfinishedStubbingException 이 가끔 났다.
+     * 처음 만들 때 기본 응답으로 넣어 두면 테스트 중에 스터빙을 하지 않으므로 이 경합이 없다.
+     */
+    @TestConfiguration
+    static class InlineExpiredEvents {
+        @Bean
+        static BeanPostProcessor inlineExpiredEventsProcessor(ObjectProvider<ExpiredEventHandler> handler) {
+            return new BeanPostProcessor() {
+                @Override
+                public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof RabbitTemplate real)) return bean;
+                    return mock(real.getClass(), withSettings().spiedInstance(real).defaultAnswer(inv -> {
+                        if (!isSendToExchange(inv.getMethod())) return inv.callRealMethod();
+                        if ("post.event.expired".equals(inv.getArgument(1))) {
+                            handler.getObject().handle((PostExpiredEvent) real.getMessageConverter().fromMessage(inv.getArgument(2)));
+                        }
+                        return null; // 실제 브로커로는 보내지 않는다
+                    }));
+                }
+            };
+        }
+
+        private static boolean isSendToExchange(Method m) {
+            return m.getName().equals("send")
+                    && Arrays.equals(m.getParameterTypes(), new Class<?>[]{String.class, String.class, Message.class});
+        }
     }
 
     private String status(long postId) {

@@ -53,7 +53,12 @@ public class NotificationEventRecorder {
                 "식사 초대가 도착했어요",
                 nameOf(inv.inviterId()) + "님이 함께 밥 먹자고 초대했어요.",
                 "/read-invitation/" + id,
-                "INVITATION_SENT:" + id);
+                // 같은 사람이 같은 친구에게 한 시간 안에 다시 보내면 알림은 한 번만(취소·재전송 반복 막기). 초대장은 목록에 보인다.
+                "INVITATION_SENT:" + inv.inviterId().getId() + ":" + inv.inviteeId().getId() + ":" + hourOf(inv.createdAt()));
+    }
+
+    private static String hourOf(java.time.LocalDateTime at) {
+        return at == null ? "-" : at.truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString();
     }
 
     private void onInvitationAccepted(Invitation inv) {

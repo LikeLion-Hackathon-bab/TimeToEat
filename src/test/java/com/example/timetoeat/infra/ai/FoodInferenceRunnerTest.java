@@ -2,6 +2,7 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.entity.MealAnalysisStatus;
 import com.example.timetoeat.domain.article.service.MealSuggestionService;
 import com.example.timetoeat.infra.ai.retry.AiRetryProducer;
 import org.junit.jupiter.api.Test;
@@ -49,7 +50,7 @@ class FoodInferenceRunnerTest {
             release.await(5, TimeUnit.SECONDS);
             return food("01011001");
         });
-        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any());
+        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any(), any());
 
         long t0 = System.nanoTime();
         r.submit(1L, 7L, URL, MEAL);
@@ -67,7 +68,7 @@ class FoodInferenceRunnerTest {
 
         r.inferAndSave(1L, 7L, URL, MEAL);
 
-        verify(suggestions).saveInference(eq(1L), any()); // 저장 여부는 서비스가 정한다(식별불가는 식사 기록 없음)
+        verify(suggestions).saveInference(eq(1L), any(), any()); // 저장 여부는 서비스가 정한다(식별불가는 식사 기록 없음)
         assertFalse(Files.exists(tmp.get()), "임시 파일은 지운다");
     }
 
@@ -78,7 +79,7 @@ class FoodInferenceRunnerTest {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any()))
                 .thenThrow(new RuntimeException("timeout"))
                 .thenReturn(food("01011001"));
-        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any());
+        doAnswer(i -> { saved.countDown(); return null; }).when(suggestions).saveInference(eq(1L), any(), any());
 
         r.submit(1L, 7L, URL, MEAL);
 
@@ -122,7 +123,9 @@ class FoodInferenceRunnerTest {
         Thread.sleep(300);
 
         verify(ai, times(1)).inferFoodSync(anyLong(), anyLong(), anyString(), any());
-        verifyNoInteractions(producer, suggestions);
+        verifyNoInteractions(producer);
+        verify(suggestions, never()).saveInference(anyLong(), any(), any());
+        verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.FAILED)); // 화면은 기다리지 않고 직접 고르기를 보인다
     }
 
     @Test
@@ -131,7 +134,7 @@ class FoodInferenceRunnerTest {
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
         doThrow(new com.example.timetoeat.global.error.exception.CustomException(
                 com.example.timetoeat.domain.article.exception.ArticleErrorCode.ARTICLE_NOT_FOUND))
-                .when(suggestions).saveInference(anyLong(), any());
+                .when(suggestions).saveInference(anyLong(), any(), any());
 
         r.submit(1L, 7L, URL, MEAL);
         Thread.sleep(300);
@@ -145,6 +148,7 @@ class FoodInferenceRunnerTest {
         var r = runner(List.of());
         r.shutdown();
         assertDoesNotThrow(() -> r.submit(1L, 7L, URL, MEAL));
+        verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.FAILED)); // 종료 중이라 못 받은 작업은 실패로 남긴다
     }
 
     @Test
@@ -156,19 +160,93 @@ class FoodInferenceRunnerTest {
 
         r.inferAndSave(1L, 7L, URL, MEAL);
 
-        verify(suggestions, times(1)).saveInference(1L, result);
+        verify(suggestions, times(1)).saveInference(1L, URL, result);
     }
 
     @Test
     void firstInsertRaceIsRetriedOnce() throws Exception {
         var r = runner(List.of());
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
-        when(suggestions.saveInference(eq(1L), any()))
+        when(suggestions.saveInference(eq(1L), any(), any()))
                 .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_meal_suggestion_article"))
                 .thenReturn(true);
 
         r.inferAndSave(1L, 7L, URL, MEAL);
 
-        verify(suggestions, times(2)).saveInference(eq(1L), any());
+        verify(suggestions, times(2)).saveInference(eq(1L), any(), any());
+    }
+
+    @Test
+    void analysisStatusGoesPendingProcessingThenServiceSaves() throws Exception {
+        var r = runner(List.of());
+        CountDownLatch saved = new CountDownLatch(1);
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        doAnswer(i -> { saved.countDown(); return true; }).when(suggestions).saveInference(eq(1L), any(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        assertTrue(saved.await(5, TimeUnit.SECONDS));
+
+        var order = inOrder(suggestions);
+        order.verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
+        order.verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PROCESSING));
+        order.verify(suggestions).saveInference(eq(1L), any(), any()); // SUCCEEDED 는 저장과 같은 트랜잭션
+        verify(suggestions, never()).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.FAILED));
+    }
+
+    @Test
+    void giveUpMarksFailedBeforeHandingToRetryQueue() throws Exception {
+        var r = runner(List.of(10L));
+        CountDownLatch queued = new CountDownLatch(1);
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenThrow(new RuntimeException("down"));
+        doAnswer(i -> { queued.countDown(); return null; }).when(producer).sendInfer(anyLong(), anyLong(), anyString(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        assertTrue(queued.await(5, TimeUnit.SECONDS));
+
+        var order = inOrder(suggestions, producer);
+        order.verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.FAILED));
+        order.verify(producer).sendInfer(1L, 7L, URL, MEAL);
+        verify(suggestions, times(2)).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PROCESSING)); // 첫 시도 + 재시도 1번
+    }
+
+    @Test
+    void rejectedImageMarksFailedWithoutRetry() throws Exception {
+        var r = runner(List.of(10L, 10L));
+        when(fetcher.fetch(anyString())).thenThrow(new AiImageFiles.RejectedImageException("not allowed"));
+        CountDownLatch failed = new CountDownLatch(1);
+        doAnswer(i -> { if (i.getArgument(2) == MealAnalysisStatus.FAILED) failed.countDown(); return null; })
+                .when(suggestions).markAnalysis(anyLong(), any(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        assertTrue(failed.await(5, TimeUnit.SECONDS));
+        Thread.sleep(100);
+        verify(ai, never()).inferFoodSync(anyLong(), anyLong(), anyString(), any());
+        verifyNoInteractions(producer);
+    }
+
+    @Test
+    void statusWriteFailureDoesNotStopInference() throws Exception {
+        var r = runner(List.of());
+        CountDownLatch saved = new CountDownLatch(1);
+        doThrow(new RuntimeException("db hiccup")).when(suggestions).markAnalysis(anyLong(), any(), any());
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        doAnswer(i -> { saved.countDown(); return true; }).when(suggestions).saveInference(eq(1L), any(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        assertTrue(saved.await(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void firstStatusRowRaceIsRetriedOnce() throws Exception {
+        var r = runner(List.of());
+        doThrow(new org.springframework.dao.DataIntegrityViolationException("uk_meal_suggestion_article"))
+                .doNothing().when(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
+        when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
+        CountDownLatch saved = new CountDownLatch(1);
+        doAnswer(i -> { saved.countDown(); return true; }).when(suggestions).saveInference(eq(1L), any(), any());
+
+        r.submit(1L, 7L, URL, MEAL);
+        assertTrue(saved.await(5, TimeUnit.SECONDS));
+        verify(suggestions, times(2)).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
     }
 }

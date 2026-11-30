@@ -21,4 +21,10 @@ public interface ConfirmedInvitationRepository extends JpaRepository<ConfirmedIn
            "where (i.inviter.id = :viewer or i.invitee.id = :viewer) and (:id is null or m.invitationId = :id) " +
            "order by m.meetingAt desc, m.invitationId desc")
     List<ConfirmedInvitationMeeting> visible(@Param("viewer") long viewer, @Param("id") Long id);
+
+    /** 내가 초대한 사람이거나 받은 사람인 확정 약속 중 만날 시각이 [from, to) 인 것. */
+    @Query("select count(m) from ConfirmedInvitationMeeting m join m.invitation i " +
+           "where (i.inviter.id = :viewer or i.invitee.id = :viewer) and m.meetingAt >= :from and m.meetingAt < :to " +
+           "and m.status = com.example.timetoeat.domain.plans.meeting.MeetingStatus.CONFIRMED")
+    long countVisibleBetween(@Param("viewer") long viewer, @Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 }

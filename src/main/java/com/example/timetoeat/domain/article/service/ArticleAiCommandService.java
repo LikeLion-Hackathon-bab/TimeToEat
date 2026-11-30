@@ -40,10 +40,32 @@ public class ArticleAiCommandService {
 
     public void upsertMealLog(Long articleId, AiInferenceUpsertRequest req) {
 
-        Article article = articleRepository.findById(articleId)
+        // 글 행을 먼저 잠근다. 태그 수락(ArticleTagService)도 같은 행을 먼저 잠가, 수락과 저장이 겹쳐도
+        // 수락한 사람의 기록이 빠지지 않는다(잠금 뒤 첫 조회라 수락 결과를 본다).
+        Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
 
         Instant tsUtc = notAfterNow(req.getTimestamp().withOffsetSameInstant(ZoneOffset.UTC).toInstant());
+
+        for (Long memberId : targetMemberIds(article)) {
+            upsertOne(article, memberId, req, tsUtc);
+        }
+    }
+
+    /**
+     * 서버가 돌린 인식 결과를 저장한다. 시각은 요청 값이 아니라 잠근 글의 끼니로 다시 정한다(올린 시각을 넘지 않게).
+     * 인식이 도는 사이 글쓴이가 끼니를 고쳤으면(#423) 작업이 들고 있던 옛 시각 대신 고친 끼니로 남는다.
+     */
+    public void upsertInferredMealLog(Long articleId, AiInferenceUpsertRequest req) {
+        Article article = articleRepository.findByIdForUpdate(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 후보 행이 없던 글은 잠그기 전에 글을 이미 읽어 두었다(같은 엔티티가 돌아온다). 잠근 뒤 값으로 다시 읽는다.
+        em.refresh(article);
+
+        LocalDateTime mealAtKst = LocalDateTime.of(article.getMealDate(), article.getMealTime());
+        LocalDateTime posted = article.getCreatedAt();
+        if (posted != null && mealAtKst.isAfter(posted)) mealAtKst = posted;
+        Instant tsUtc = notAfterNow(mealAtKst.atZone(KST).toInstant());
 
         for (Long memberId : targetMemberIds(article)) {
             upsertOne(article, memberId, req, tsUtc);
