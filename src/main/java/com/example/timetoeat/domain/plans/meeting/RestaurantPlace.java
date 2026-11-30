@@ -4,7 +4,8 @@ import java.util.Optional;
 
 /**
  * 결과 저장 때 Socket 이 함께 보내는 식당 위치(#470). 선택 값이다.
- * 값이 이상해도 결과 저장을 실패시키지 않는다(400이면 대기실이 닫힌다). 대신 저장하지 않는다.
+ * 좌표가 없거나 한국 밖, 문자열이 너무 길면 결과는 저장하고 위치만 버린다(400이면 대기실이 닫힌다).
+ * 단, 타입이 다른 값(lat 에 글자 등)은 JSON 변환에서 400이 된다. Socket 은 카카오 검색 결과의 숫자·문자열만 보낸다.
  */
 public record RestaurantPlace(String placeId, Double lat, Double lng, String address, String placeUrl) {
     /** 한국과 그 주변만 받는다. 0,0 같은 빈 값도 걸러진다. */

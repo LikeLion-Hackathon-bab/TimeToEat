@@ -106,6 +106,23 @@ class MeetingPlaceIT extends QaIntegrationSupport {
         assertEquals(0, jdbc.queryForObject("select count(*) from meeting_place where ref_id=?", Integer.class, meal[0]));
     }
 
+    /** 운영은 ddl-auto=validate 라 db/meeting_place.sql 로 표를 만든다. 그 SQL 이 엔티티와 맞는 표를 만드는지 본다. */
+    @Test
+    void migrationSqlCreatesATableTheEntityCanUse() throws Exception {
+        jdbc.execute("drop table if exists meeting_place");
+        var sql = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.FileSystemResource("db/meeting_place.sql"));
+        sql.execute(jdbc.getDataSource());
+        sql.execute(jdbc.getDataSource()); // 여러 번 실행해도 된다
+        long[] meal = closedMeal();
+        announcementResult(meal[0], "{\"restaurant\":\"지우개 구리점\"," + PLACE + "}");
+        mvc.perform(get("/api/v1/meetings/" + meal[0]).with(as(meal[1])))
+                .andExpect(jsonPath("$.data.restaurantPlace.address").value("경기 구리시 건원대로 34번길 5"));
+        assertEquals(java.util.List.of("kind", "ref_id", "place_id", "lat", "lng", "address", "place_url"),
+                jdbc.queryForList("select column_name from information_schema.columns where table_schema = database() " +
+                        "and table_name = 'meeting_place' order by ordinal_position", String.class));
+    }
+
     @Test
     void invitationPlaceIsShownInItsDetail() throws Exception {
         MemberEntity inviter = member("보낸사람"), invitee = member("받은사람");

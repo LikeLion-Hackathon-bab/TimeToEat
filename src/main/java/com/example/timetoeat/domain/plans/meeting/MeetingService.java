@@ -94,8 +94,6 @@ public class MeetingService {
     record StoredRestaurant(String restaurant) {}
     record StoredInvitationResult(String meetingAt, String location, String restaurant) {}
 
-    public void record(long id, String restaurant) { record(id, restaurant, null); }
-
     @Transactional
     public void record(long id, String restaurant, RestaurantPlace place) {
         // 공고 행을 잠근 뒤 상태를 본다. 대기실 나가기(RoomLeaveService)가 마지막 참여자를 빼고 공고를 다시 OPEN으로
@@ -117,10 +115,6 @@ public class MeetingService {
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id)); // F25: 커밋 뒤 확정 알림
     }
     /** 개별 초대 결과 저장. 같은 값 재전송은 성공, 다른 값은 409, 수락 안 된 초대는 409, 없는 초대는 404. */
-    public void recordInvitation(long id, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
-        recordInvitation(id, meetingAt, location, restaurant, null);
-    }
-
     @Transactional
     public void recordInvitation(long id, java.time.OffsetDateTime meetingAt, String location, String restaurant,
                                  RestaurantPlace place) {
@@ -150,10 +144,6 @@ public class MeetingService {
      * 확정된 그룹이 아니거나 남은 수락자가 없으면 409(본문 data 없음), 없는 그룹은 404.
      * 그룹 행을 잠가 나가기·해산과 직렬화한다.
      */
-    public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
-        recordInvitationGroup(groupId, meetingAt, location, restaurant, null);
-    }
-
     @Transactional
     public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant,
                                       RestaurantPlace place) {

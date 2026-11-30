@@ -29,7 +29,7 @@ class MeetingController {
         this.attendance = attendance;
         this.key = key;
     }
-    /** restaurantPlace: 확정한 식당 위치(선택, #470). 이상한 값은 저장하지 않고 결과는 그대로 저장한다. */
+    /** restaurantPlace: 확정한 식당 위치(선택, #470). 좌표가 이상하면 위치만 버리고 결과는 저장한다(RestaurantPlace 참고). */
     record Selection(@NotBlank @Size(max=255) String restaurant, RestaurantPlace restaurantPlace) {}
     /** 409 바디: 기존 형식 {code, message}에 data(저장된 결과)를 더한다. 기존 클라이언트는 data를 무시해도 된다. */
     @ExceptionHandler(MeetingService.AlreadyConfirmed.class)
