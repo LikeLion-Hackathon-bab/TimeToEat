@@ -45,6 +45,7 @@ public class ArticleTagService {
     private final ArticleTagRepository tagRepository;
     private final MealLogRepository mealLogRepository;
     private final FriendDirectory friendDirectory;
+    private final ArticleAccess articleAccess;
     private final MealStatusService mealStatusService;
     private final EntityManager em;
     private final Clock clock;
@@ -57,12 +58,10 @@ public class ArticleTagService {
     public List<ArticleTagResponse> list(Long articleId, Long meId) {
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 글을 볼 수 있는 사람만(글 상세와 같은 기준). 끝난 태그만 남은 친구 아닌 사람은 404.
+        articleAccess.requireView(meId, article);
         List<ArticleTag> tags = tagRepository.findByArticle_Id(articleId);
         boolean author = article.isAuthoredBy(meId);
-        boolean tagged = tags.stream().anyMatch(t -> t.isTagged(meId));
-        if (!author && !tagged && !friendDirectory.areFriends(article.getAuthor().getId(), meId)) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
-        }
         return tags.stream()
                 .filter(t -> author || t.getStatus() == TagStatus.ACCEPTED || t.isTagged(meId))
                 .map(ArticleTagResponse::from)

@@ -62,6 +62,7 @@ public class ArticleAccess {
         // 차단 관계(어느 쪽이든)면 태그돼 있어도 못 본다.
         if (blockQuery.isBlockedEitherWay(viewerId, authorId)) return false;
         if (canViewAuthor(viewerId, authorId)) return true;
-        return tagRepository.findTaggedMemberIdsByArticleId(article.getId()).contains(viewerId);
+        // 대기 중인 태그도 연다(수락하려면 글을 봐야 함). 거절·해제·빼기로 끝난 태그로는 열지 않는다(#350).
+        return tagRepository.isOpenlyTagged(article.getId(), viewerId);
     }
 }
