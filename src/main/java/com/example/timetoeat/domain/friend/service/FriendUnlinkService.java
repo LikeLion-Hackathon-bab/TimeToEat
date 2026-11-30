@@ -61,6 +61,16 @@ public class FriendUnlinkService {
         ).orElse(true);
     }
 
+    /**
+     * 두 사람이 since 뒤에 친구를 끊었는지. 끊기 전에 보낸 친구 요청은 끊은 뒤에 수락할 수 없게 쓴다(#352).
+     * 그렇지 않으면 끊은 사람의 뜻과 달리 끊기 전 요청 하나로 다시 친구가 된다.
+     */
+    @Transactional(readOnly = true)
+    public boolean unlinkedAfter(Long a, Long b, LocalDateTime since) {
+        requirePair(a, b);
+        return unlinkRepo.findPair(a, b).map(u -> !u.getCreatedAt().isBefore(since)).orElse(false);
+    }
+
     /** 추천 코드 등록으로 다시 맺어졌을 때 끊은 기록을 지운다. 먼저 {@link #mayRelinkOnRedeem}으로 확인한다. */
     public void relink(Long a, Long b) {
         requirePair(a, b);

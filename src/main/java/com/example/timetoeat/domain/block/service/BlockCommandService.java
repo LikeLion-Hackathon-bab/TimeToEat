@@ -3,6 +3,8 @@ package com.example.timetoeat.domain.block.service;
 import com.example.timetoeat.domain.block.dto.BlockedMemberResponse;
 import com.example.timetoeat.domain.block.exception.BlockErrorCode;
 import com.example.timetoeat.domain.block.repository.MemberBlockRepository;
+import com.example.timetoeat.domain.friend.service.FriendRequestService;
+import com.example.timetoeat.domain.friend.service.FriendUnlinkService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -24,12 +26,15 @@ import java.util.stream.Collectors;
 public class BlockCommandService {
     private final MemberBlockRepository blocks;
     private final MemberJpaRepository members;
+    private final FriendUnlinkService friendUnlink;
+    private final FriendRequestService friendRequests;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
     /**
      * 차단. 이미 차단했으면 그대로 둔다(PUT, 204).
-     * 둘 사이 대기 중인 초대는 양쪽 다 취소한다. 친구 목록·피드에서 빠지는 것은 FriendDirectory가 차단 표를 보고 처리한다.
+     * 친구 관계도 끊는다. 그래서 차단을 풀어도 친구가 저절로 돌아오지 않는다(다시 맺으려면 추천 코드를 다시 등록).
+     * 둘 사이 대기 중인 초대와 친구 요청은 양쪽 다 닫는다. 차단 중에는 FriendDirectory가 차단 표를 보고 서로 뺀다.
      */
     public void block(Long me, Long target) {
         validateTarget(me, target);
@@ -37,6 +42,8 @@ public class BlockCommandService {
         jdbc.queryForList("select id from member where id in (?, ?) order by id for update", Long.class,
                 Math.min(me, target), Math.max(me, target));
         blocks.insertIgnore(me, target, LocalDateTime.now(clock));
+        friendUnlink.unlink(me, target);
+        friendRequests.closePendingBetween(me, target); // 대기 중인 친구 요청도 닫는다(차단을 풀어도 되살리지 않음)
         jdbc.update("update invitation set status='CANCELLED' where status='PENDING' "
                 + "and ((inviter_id=? and invitee_id=?) or (inviter_id=? and invitee_id=?))", me, target, target, me);
     }
