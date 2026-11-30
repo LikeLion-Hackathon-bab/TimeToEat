@@ -61,13 +61,13 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     @EntityGraph(attributePaths = "author")
     Page<Article> findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
-    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 나만 보기 글(#347)과 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
+    // 내가 태그를 수락한 남의 글(#357, 수락 전·거절은 빠짐). from/to 가 null 이면 기간 제한 없음. 나만 보기 글(#347)과 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
               and a.hiddenAt is null
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
@@ -79,7 +79,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             select count(a) from Article a
             where a.author.id <> :memberId
               and a.hiddenAt is null
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
               and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
