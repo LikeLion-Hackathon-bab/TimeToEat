@@ -34,11 +34,12 @@ NEG = np.load(DATA / "neg_emb.npy")
 class SiglipEncoder:
     def __init__(self, path: str):
         import torch
-        from transformers import SiglipImageProcessor, SiglipVisionModel
+        # transformers 5 의 SiglipImageProcessor 는 torchvision 을 쓴다(이미지에 없음). 4.x 때와 같은 PIL 전처리를 쓰려고 Pil 쪽을 쓴다.
+        from transformers import SiglipImageProcessorPil, SiglipVisionModel
         torch.set_num_threads(int(os.environ.get("FOOD_CLIP_THREADS", "2")))
         self.torch = torch
         self.model = SiglipVisionModel.from_pretrained(path).eval()
-        self.proc = SiglipImageProcessor.from_pretrained(path)
+        self.proc = SiglipImageProcessorPil.from_pretrained(path)
 
     def __call__(self, img: Image.Image) -> np.ndarray:
         x = self.proc(images=img, return_tensors="pt")["pixel_values"]
