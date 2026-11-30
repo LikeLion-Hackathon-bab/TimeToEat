@@ -16,6 +16,8 @@ import static org.mockito.Mockito.*;
 class WithdrawalPhotoIT extends QaIntegrationSupport {
     @Autowired WithdrawalSweeper sweeper;
     @MockitoBean WithdrawnPhotoClient photos;
+    // 스위퍼는 KST 시계로 비교한다. JVM 시간대와 상관없이 같은 기준으로 넣는다.
+    private static final java.time.ZoneId KST = java.time.ZoneId.of("Asia/Seoul");
 
     private long withdrawn(LocalDateTime at, boolean cleaned) {
         long id = member("사진탈퇴").getId();
@@ -30,8 +32,8 @@ class WithdrawalPhotoIT extends QaIntegrationSupport {
 
     @Test
     void deletesAfterDelayAndRetriesOnFailure() {
-        long old = withdrawn(LocalDateTime.now().minusHours(3), true);
-        long fresh = withdrawn(LocalDateTime.now().minusMinutes(30), true);
+        long old = withdrawn(LocalDateTime.now(KST).minusHours(3), true);
+        long fresh = withdrawn(LocalDateTime.now(KST).minusMinutes(30), true);
         when(photos.deleteUploads(anyLong())).thenReturn(true);
         when(photos.deleteUploads(old)).thenReturn(false, true);
 
