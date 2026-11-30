@@ -24,6 +24,8 @@ public class MeetingService {
     private final MeetingAttendanceService attendance;
     private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
     private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
+    private final MeetingPlaceRepository places; // 확정한 식당 위치(#470). 단위 시험에서는 null일 수 있다
+    static final String PLACE_ANNOUNCEMENT = "ANNOUNCEMENT", PLACE_INVITATION = "INVITATION", PLACE_GROUP = "INVITATION_GROUP";
     record Room(long id, String location) {}
     @Transactional(readOnly=true)
     public List<Room> rooms(Long viewer) {
@@ -50,7 +52,14 @@ public class MeetingService {
                 boolean isCompleted, String restaurantType, String type, String detailPath,
                 String status, boolean canCancel, boolean canLeave,
                 String completion, String myAttendance, boolean canConfirmAttendance,
-                String attendanceDeadline, int attendedCount) {}
+                String attendanceDeadline, int attendedCount, RestaurantPlace restaurantPlace) {
+        /** restaurantPlace: 확정한 식당 위치(#470). 상세에서만 채운다(목록은 null). 좌표가 없던 옛 밥약도 null. */
+        View withPlace(RestaurantPlace place) {
+            return new View(id, participants, location, time, restaurant, isCompleted, restaurantType, type, detailPath,
+                    status, canCancel, canLeave, completion, myAttendance, canConfirmAttendance,
+                    attendanceDeadline, attendedCount, place);
+        }
+    }
     private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
 
     /** 참석 기록을 붙인 참여자 목록과 완료 상태. */
@@ -85,8 +94,10 @@ public class MeetingService {
     record StoredRestaurant(String restaurant) {}
     record StoredInvitationResult(String meetingAt, String location, String restaurant) {}
 
+    public void record(long id, String restaurant) { record(id, restaurant, null); }
+
     @Transactional
-    public void record(long id, String restaurant) {
+    public void record(long id, String restaurant, RestaurantPlace place) {
         // 공고 행을 잠근 뒤 상태를 본다. 대기실 나가기(RoomLeaveService)가 마지막 참여자를 빼고 공고를 다시 OPEN으로
         // 돌린 직후에 늦은 결과가 오면, 모집 중인 공고에 확정 결과가 붙는다. 그래서 OPEN이면 409(본문 data 없음)를 준다.
         var post = posts.findForUpdate(id)
@@ -102,11 +113,17 @@ public class MeetingService {
         var stored = row.getRestaurant();
         if (!stored.equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 식당으로 확정된 공고입니다.", new StoredRestaurant(stored));
+        savePlace(PLACE_ANNOUNCEMENT, id, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id)); // F25: 커밋 뒤 확정 알림
     }
     /** 개별 초대 결과 저장. 같은 값 재전송은 성공, 다른 값은 409, 수락 안 된 초대는 409, 없는 초대는 404. */
-    @Transactional
     public void recordInvitation(long id, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
+        recordInvitation(id, meetingAt, location, restaurant, null);
+    }
+
+    @Transactional
+    public void recordInvitation(long id, java.time.OffsetDateTime meetingAt, String location, String restaurant,
+                                 RestaurantPlace place) {
         var invitation = invitations.findForUpdate(id) // 취소(RoomLeaveService)와 직렬화하고 커밋된 상태를 읽는다
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (invitation.getStatus() != com.example.timetoeat.domain.invitation.domain.InvitationStatus.APPROVED)
@@ -124,6 +141,7 @@ public class MeetingService {
                 || !stored.getRestaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
                     stored.getMeetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.getLocation(), stored.getRestaurant()));
+        savePlace(PLACE_INVITATION, id, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION, id)); // F25: 커밋 뒤 확정 알림
     }
 
@@ -132,8 +150,13 @@ public class MeetingService {
      * 확정된 그룹이 아니거나 남은 수락자가 없으면 409(본문 data 없음), 없는 그룹은 404.
      * 그룹 행을 잠가 나가기·해산과 직렬화한다.
      */
-    @Transactional
     public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant) {
+        recordInvitationGroup(groupId, meetingAt, location, restaurant, null);
+    }
+
+    @Transactional
+    public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant,
+                                      RestaurantPlace place) {
         var group = groups.lock(groupId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (!group.confirmed() || groups.roster(group).size() < 2)
@@ -145,13 +168,26 @@ public class MeetingService {
         if (!stored.meetingAt().equals(local) || !stored.location().equals(location) || !stored.restaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
                     stored.meetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.location(), stored.restaurant()));
+        savePlace(PLACE_GROUP, groupId, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION_GROUP, groupId)); // F25
+    }
+
+    /** 같은 결과로 저장이 끝난 뒤에만 부른다. 처음 온 위치만 남고, 이상한 값은 버린다(#470). */
+    private void savePlace(String kind, long id, RestaurantPlace place) {
+        if (places == null || place == null) return;
+        place.sanitized().ifPresent(p -> places.record(kind, id, p.placeId(), p.lat(), p.lng(), p.address(), p.placeUrl()));
+    }
+
+    private Optional<View> withPlace(String kind, Optional<View> view) {
+        if (places == null) return view;
+        return view.map(v -> v.withPlace(places.findById(new MeetingPlace.Key(kind, v.id()))
+                .map(RestaurantPlace::of).orElse(null)));
     }
 
     @Transactional(readOnly=true)
     public Optional<View> invitationGroupDetail(Long viewer, long groupId) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        return groupRows(viewer, groupId).stream().map(Map.Entry::getValue).findFirst();
+        return withPlace(PLACE_GROUP, groupRows(viewer, groupId).stream().map(Map.Entry::getValue).findFirst());
     }
 
     private List<Map.Entry<LocalDateTime, View>> groupRows(long viewer, Long groupId) {
@@ -176,7 +212,7 @@ public class MeetingService {
                     result.meetingAt().isBefore(now) || cancelled, "",
                     "INVITATION_GROUP", "/meetings/invitation-groups/" + id,
                     cancelled ? "CANCELLED" : "CONFIRMED", open && inviter, open && !inviter,
-                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count())));
+                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count(), null)));
         }
         return out;
     }
@@ -215,7 +251,7 @@ public class MeetingService {
     @Transactional(readOnly=true)
     public Optional<View> invitationDetail(Long viewer, long id) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        return invitationRows(viewer, id).stream().map(Map.Entry::getValue).findFirst();
+        return withPlace(PLACE_INVITATION, invitationRows(viewer, id).stream().map(Map.Entry::getValue).findFirst());
     }
 
     private List<Map.Entry<LocalDateTime, View>> invitationRows(long viewer, Long id) {
@@ -235,7 +271,7 @@ public class MeetingService {
                     past || row.isCancelled(), "",
                     "INVITATION", "/meetings/invitations/" + row.getInvitationId(),
                     row.getStatus().name(), open, false,
-                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count()));
+                    a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count(), null));
         }).toList();
     }
 
@@ -243,7 +279,10 @@ public class MeetingService {
     @Transactional(readOnly=true)
     public List<View> list(Long viewer, Long id) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        return announcementRows(viewer, id).stream().map(Map.Entry::getValue).toList();
+        var views = announcementRows(viewer, id).stream().map(Map.Entry::getValue).toList();
+        // 상세(id 있음)에만 식당 위치를 붙인다. 목록은 쿼리를 늘리지 않는다(#470)
+        if (id == null) return views;
+        return views.stream().map(v -> withPlace(PLACE_ANNOUNCEMENT, Optional.of(v)).orElseThrow()).toList();
     }
 
     private List<Map.Entry<LocalDateTime, View>> announcementRows(long viewer, Long id) {
@@ -272,7 +311,7 @@ public class MeetingService {
                 past || row.isCancelled(), "",
                 "ANNOUNCEMENT", "/meetings/" + row.getPostId(),
                 row.getStatus().name(), open && owner, open && !owner,
-                a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count()));
+                a.completion(), a.mine(), a.canConfirm(), a.deadline(), a.count(), null));
         }).toList();
     }
 }
