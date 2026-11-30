@@ -43,7 +43,9 @@ public class PostCommandService implements PostUseCase {
         }
         // 모집 중인 공고는 한 사람당 1개(#461). 나의 공고 시트·마감·취소가 1개 기준이고, 모집이 2시간뿐이라
         // 동시에 두 공고를 모으면 둘 다 지키기 어렵다. 같은 회원의 동시 요청은 회원 행 잠금으로 한 줄로 세운다.
-        memberRepository.findByIdForUpdate(memberId.getId());
+        memberRepository.findByIdForUpdate(memberId.getId())
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.UNAUTHORIZED));
         if (postRepository.existsOpenByMember(memberId.getId(), now)) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "모집 중인 공고가 이미 있습니다.");

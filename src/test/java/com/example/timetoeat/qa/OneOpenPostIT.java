@@ -1,5 +1,7 @@
 package com.example.timetoeat.qa;
 
+import com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase;
+import com.example.timetoeat.domain.plans.meeting.RoomLeaveService;
 import com.example.timetoeat.domain.post.application.port.in.command.CreatePostCommand;
 import com.example.timetoeat.domain.post.application.port.in.usecase.EditPostUseCase;
 import com.example.timetoeat.domain.post.application.port.in.usecase.PostUseCase;
@@ -25,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class OneOpenPostIT extends QaIntegrationSupport {
     @Autowired PostUseCase postUseCase;
     @Autowired EditPostUseCase editPostUseCase;
+    @Autowired ParticipationUseCase participation;
+    @Autowired RoomLeaveService roomLeave;
 
     private CreatePostCommand command(String message) {
         return new CreatePostCommand(2, LocalDateTime.now().plusDays(1), "강남역", message);
@@ -103,5 +107,30 @@ class OneOpenPostIT extends QaIntegrationSupport {
         }
         assertEquals(1, openCount(owner.getId()));
         assertEquals(tries - 1, conflicts.get());
+    }
+
+    @Test
+    void fullPostIsNotReopenedWhenTheAuthorAlreadyRecruitsAgain() {
+        var owner = member("다시모집");
+        var joiner = member("나간사람");
+        var full = openPost(owner, 1);
+        participation.apply(new MemberId(joiner.getId()), new PostId(full.getId()));
+        // 다 차서 마감된 사이 새 공고를 올렸다
+        postUseCase.create(new MemberId(owner.getId()), command("새 공고"));
+
+        assertEquals(RoomLeaveService.Outcome.LEFT_AND_DISSOLVED, roomLeave.leaveAnnouncement(joiner.getId(), full.getId()));
+        assertEquals(1, openCount(owner.getId()));
+        assertNotEquals("OPEN", jdbc.queryForObject("select status from post where id=?", String.class, full.getId()));
+    }
+
+    @Test
+    void fullPostIsReopenedWhenTheAuthorHasNoOtherOpenPost() {
+        var owner = member("혼자모집");
+        var joiner = member("나간이");
+        var full = openPost(owner, 1);
+        participation.apply(new MemberId(joiner.getId()), new PostId(full.getId()));
+
+        assertEquals(RoomLeaveService.Outcome.LEFT_AND_REOPENED, roomLeave.leaveAnnouncement(joiner.getId(), full.getId()));
+        assertEquals(1, openCount(owner.getId()));
     }
 }
