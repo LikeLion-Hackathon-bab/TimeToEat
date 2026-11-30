@@ -15,7 +15,8 @@ class AllergyVisibilityTest {
     private final FriendDirectory friends = mock(FriendDirectory.class);
     private final InvitationRepository invitations = mock(InvitationRepository.class);
     private final ParticipationRepository participations = mock(ParticipationRepository.class);
-    private final AllergyVisibility policy = new AllergyVisibility(friends, invitations, participations);
+    private final AllergyVisibility policy = new AllergyVisibility(friends, invitations, participations,
+            org.mockito.Mockito.mock(com.example.timetoeat.domain.invitation.group.GroupInvitationStore.class));
 
     @Test
     void selfAlwaysSeesWithoutQueries() {
