@@ -12,6 +12,7 @@ import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRep
 import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
+import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,8 +40,9 @@ class PreferenceCommandServiceCustomFoodTest {
     private final MemberCustomFoodRepository customFoodRepo = mock(MemberCustomFoodRepository.class);
     private final MemberJpaRepository memberRepo = mock(MemberJpaRepository.class);
     private final EntityManager em = mock(EntityManager.class);
+    private final AgreementQueryService agreements = mock(AgreementQueryService.class);
     private final PreferenceCommandService service = new PreferenceCommandService(
-            prefRepo, foodRepo, profileRepo, customAllergyRepo, customFoodRepo, memberRepo, em);
+            prefRepo, foodRepo, profileRepo, customAllergyRepo, customFoodRepo, memberRepo, em, agreements);
 
     @BeforeEach
     void setUp() {

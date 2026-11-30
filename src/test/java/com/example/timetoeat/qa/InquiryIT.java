@@ -230,7 +230,8 @@ class InquiryIT extends QaIntegrationSupport {
     /** 운영 절차대로 db/inquiry.sql 로 표를 만들고 ddl-auto=validate 로 띄워도 엔티티와 맞는다. */
     @Test
     void migrationSqlMatchesTheEntity() throws Exception {
-        long me = member("문의스키마").getId();
+        // 회원 행을 직접 지우므로 동의 기록(member_agreement, 지우지 않는 기록)이 없는 회원으로 만든다.
+        long me = memberWithoutAgreements("문의스키마").getId();
         jdbc.execute("drop table if exists inquiry");
         new ResourceDatabasePopulator(new FileSystemResource("db/inquiry.sql")).execute(dataSource);
         long id = idOf(mvc.perform(create(me, ok("스키마 확인")).header("Idempotency-Key", "schema"))

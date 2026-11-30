@@ -16,6 +16,7 @@ import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRep
 import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
+import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import com.example.timetoeat.global.error.exception.CustomException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
@@ -38,6 +39,7 @@ public class PreferenceCommandService {
     private final MemberCustomFoodRepository customFoodRepo;
     private final MemberJpaRepository memberRepo;
     private final EntityManager em;
+    private final AgreementQueryService agreementQueryService;
 
     @Transactional
     public void saveOnboarding(Long memberId, OnboardingPreferenceRequest req) {
@@ -77,6 +79,13 @@ public class PreferenceCommandService {
         checkCustomFoods(customDislikes);
         if (customLikes != null && customDislikes != null) {
             checkNoOverlap(customLikes, customDislikes);
+        }
+
+        // 알레르기는 건강 정보라 따로 동의한 회원만 저장한다(개인정보 보호법 제23조).
+        if (!allergies.isEmpty() || !customAllergies.isEmpty()) {
+            // 동의 철회와 줄을 세운다(회원 행 잠금). 가입 저장에서 이미 잠갔으면 같은 트랜잭션이라 그대로 지나간다.
+            em.find(MemberEntity.class, memberId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            agreementQueryService.requireAllergyConsent(memberId);
         }
 
         // 같은 코드(음식)를 선호/비선호로 동시 선택 금지
@@ -123,6 +132,18 @@ public class PreferenceCommandService {
                 .orElseGet(() -> profileRepo.save(MemberPreferenceProfile.create(memberRef)));
         profile.bumpRevision();
         profileRepo.save(profile);
+    }
+
+    /** 알레르기 동의를 철회하면 저장된 알레르기(고른 성분·직접 입력)를 지운다. 좋아요·싫어요는 그대로. */
+    @Transactional
+    public void clearAllergies(Long memberId) {
+        prefRepo.deleteByMember_IdAndType(memberId, PreferenceType.ALLERGY);
+        customAllergyRepo.deleteAllOfMember(memberId);
+        em.flush();
+        profileRepo.findById(memberId).ifPresent(profile -> {
+            profile.bumpRevision();
+            profileRepo.save(profile);
+        });
     }
 
     private void replace(MemberEntity member, PreferenceType type, List<String> codes, Map<String, FoodCode> map) {
