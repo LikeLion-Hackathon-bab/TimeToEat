@@ -17,6 +17,14 @@ public enum NotificationType {
     ANNOUNCEMENT_UPDATED,
     /** 참여한 공고를 작성자가 취소함(E2E-11). */
     ANNOUNCEMENT_CANCELED,
+    /** 빈자리 알림을 켠 공고에 자리가 다시 생김(E2E-12). 자동 참여는 없다. */
+    SEAT_OPENED,
+    /** 승인제 공고에 참가 신청이 옴(작성자에게, E2E-12). */
+    JOIN_REQUESTED,
+    /** 참가 신청이 승인됨(E2E-12). */
+    JOIN_APPROVED,
+    /** 참가 신청이 거절됨(E2E-12). */
+    JOIN_REJECTED,
     MATCHING_COMPLETED,
     INVITATION_SENT,
     INVITATION_ACCEPTED,
@@ -45,5 +53,28 @@ public enum NotificationType {
             case SCHOOL_NEWS, AREA_NEWS, COMMERCIAL_NEWS, DISCOUNT_NEWS, MEAL_NEWS -> NotificationCategory.LOCAL_NEWS;
             default -> NotificationCategory.ALARM;
         };
+    }
+
+    /** 알림 설정에서 이 유형이 속한 묶음. */
+    public NotificationGroup group() {
+        return switch (this) {
+            case POST_TAGGED, POST_LIKED, COMMENT_CREATED, REPLY_CREATED,
+                 FRIEND_REQUEST_RECEIVED, FRIEND_REQUEST_ACCEPTED -> NotificationGroup.ACTIVITY;
+            case ANNOUNCEMENT_JOINED, ANNOUNCEMENT_UPDATED, ANNOUNCEMENT_CANCELED, MATCHING_COMPLETED,
+                 SEAT_OPENED, JOIN_REQUESTED, JOIN_APPROVED, JOIN_REJECTED,
+                 INVITATION_SENT, INVITATION_ACCEPTED, INVITATION_REJECTED,
+                 MEETING_COORDINATING, MEETING_CONFIRMED, MEETING_REMINDER, MEETING_CANCELLED, MEETING_LEFT -> NotificationGroup.MEAL;
+            case REFERRAL_ACTIVITY, CHALLENGE_ACHIEVED, COUPON_ISSUED -> NotificationGroup.BENEFIT;
+            case SCHOOL_NEWS, AREA_NEWS, COMMERCIAL_NEWS, DISCOUNT_NEWS, MEAL_NEWS -> NotificationGroup.NEWS;
+        };
+    }
+
+    /**
+     * 광고성 정보(정보통신망법 제50조). 가게 홍보·할인 소식만 해당한다.
+     * 쿠폰 지급·챌린지 달성처럼 회원 본인의 거래·활동 결과를 알리는 것은 광고가 아니다.
+     * 광고성 알림은 수신 동의한 회원에게만, 밤 9시~아침 8시에는 푸시하지 않는다.
+     */
+    public boolean advertising() {
+        return this == COMMERCIAL_NEWS || this == DISCOUNT_NEWS;
     }
 }

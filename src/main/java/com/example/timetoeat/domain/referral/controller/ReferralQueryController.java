@@ -27,4 +27,12 @@ public class ReferralQueryController {
     ) {
         return ApiResponse.success(queryService.getMyReferrals(meId));
     }
+
+    // 추천 현황: 보상 상태(PENDING·QUALIFIED·REWARDED·EXPIRED), 첫 인증 기한, 초대한 사람 보상 수(#354)
+    @GetMapping("/me/status")
+    public ApiResponse<com.example.timetoeat.domain.referral.dto.response.ReferralStatusResponse> myStatus(
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        return ApiResponse.success(queryService.getMyStatus(meId));
+    }
 }

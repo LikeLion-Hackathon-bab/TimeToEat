@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.post.adap.out.persistence.PostEntity;
 import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
 import com.example.timetoeat.domain.post.application.service.MatchingPostService;
 import com.example.timetoeat.domain.post.domain.Status;
+import com.example.timetoeat.domain.terms.entity.TermsType;
 import com.example.timetoeat.global.auth.model.Role;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,6 +34,10 @@ import java.util.UUID;
         "invitation.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
+        // 추천 보상 주기 점검도 끈다. 시험은 ReferralRewardSweeper.sweep() 을 직접 부른다
+        "app.referral.sweep-enabled=false",
+        // 사용 코드 만료 정리도 끈다. 시험은 CouponCodeExpirer.expire() 를 직접 부른다
+        "app.coupon.expire-enabled=false",
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
         "logging.level.org.hibernate.SQL=warn",
@@ -47,7 +52,19 @@ public abstract class QaIntegrationSupport {
     @Autowired protected JdbcTemplate jdbc;
     @MockitoBean protected MatchingPostService socket;
 
+    /** 약관(필수·선택 모두)에 지금 버전으로 동의한 회원. 가입 저장·알레르기 저장이 동의를 확인하므로 기본은 동의한 회원이다. */
     protected MemberEntity member(String name) {
+        MemberEntity m = memberWithoutAgreements(name);
+        for (TermsType t : TermsType.values()) {
+            if (!t.isConsent()) continue;
+            jdbc.update("insert into member_agreement (member_id, terms_type, terms_version, agreed, created_at) "
+                    + "values (?, ?, ?, ?, ?)", m.getId(), t.name(), t.getVersion(), true, LocalDateTime.now());
+        }
+        return m;
+    }
+
+    /** 약관 동의 기록이 하나도 없는 회원(가입 직후, 또는 약관 기능 전에 가입한 회원) */
+    protected MemberEntity memberWithoutAgreements(String name) {
         return members.save(MemberEntity.builder()
                 .username(name)
                 .email(name + "-" + UUID.randomUUID() + "@qa.test")
@@ -74,5 +91,16 @@ public abstract class QaIntegrationSupport {
 
     protected int participationRows(long postId) {
         return jdbc.queryForObject("select count(*) from participation where post_id=?", Integer.class, postId);
+    }
+
+    @Autowired private org.redisson.api.RedissonClient redisson;
+
+    /**
+     * 지운 알림 표시(DeletedNotificationKeys, Redis)를 시험마다 비운다. 시험 컨텍스트마다 표를 새로 만들어 id 가 1부터
+     * 다시 쓰이므로, 앞 시험에서 지운 알림의 dedup_key 가 뒤 시험의 새 알림을 막을 수 있다.
+     */
+    @org.junit.jupiter.api.BeforeEach
+    void clearDeletedNotificationMarks() {
+        redisson.getKeys().deleteByPattern("notification:deleted:*");
     }
 }

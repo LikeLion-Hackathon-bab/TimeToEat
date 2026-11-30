@@ -20,6 +20,8 @@ public record PostData(
         /** 마감 사유. OPEN이면 null. */
         com.example.timetoeat.domain.post.domain.CloseReason closeReason,
         /** 공고 내용 버전(수정·취소마다 +1). */
-        long version
+        long version,
+        /** 승인제 공고인지(E2E-12). */
+        boolean approvalRequired
 ){
 }

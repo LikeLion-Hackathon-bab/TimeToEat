@@ -45,7 +45,7 @@ class SpringServiceDefectReproTest {
         var members = mock(MemberJpaRepository.class);
         var coupons = mock(CouponCommandService.class);
         var now = LocalDateTime.of(2026, 11, 28, 12, 0);
-        var svc = new ReferralCommandService(codes, members, coupons, org.mockito.Mockito.mock(com.example.timetoeat.domain.friend.service.FriendUnlinkService.class, inv -> inv.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null), org.mockito.Mockito.mock(com.example.timetoeat.domain.block.service.BlockQueryService.class), e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
+        var svc = new ReferralCommandService(codes, members, org.mockito.Mockito.mock(com.example.timetoeat.domain.friend.service.FriendUnlinkService.class, inv -> inv.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null), org.mockito.Mockito.mock(com.example.timetoeat.domain.block.service.BlockQueryService.class), e -> {}, anyIdentity(), Clock.fixed(now.atZone(KST).toInstant(), KST));
         var a = MemberEntity.builder().id(1L).build(); var b = MemberEntity.builder().id(3L).build();
         var me = MemberEntity.builder().id(2L).build();
         var codeA = ReferralCode.builder().inviter(a).code("CODEA00000").expiresAt(now.plusDays(1)).build();
@@ -61,7 +61,7 @@ class SpringServiceDefectReproTest {
         var e = assertThrows(CustomException.class, () -> svc.redeem(2L, "CODEB00000"), "두 번째 추천 코드 등록은 거절돼야 함");
         assertEquals(ReferralErrorCode.ALREADY_REDEEMED, e.getBaseError());
         assertNull(codeB.getUsedBy(), "거절된 코드는 사용 처리되지 않음");
-        verify(coupons, times(1)).issueRewardCoupon(2L, "INVITE");
+        verifyNoInteractions(coupons); // 등록만으로는 쿠폰을 주지 않는다(#354, 첫 식사 인증 뒤 ReferralRewardService)
     }
 
     /** T2: 동시 요청이 사전 검사를 함께 통과해도 유니크 충돌이 나면 409, 쿠폰 없음. */
@@ -71,7 +71,7 @@ class SpringServiceDefectReproTest {
         var members = mock(MemberJpaRepository.class);
         var coupons = mock(CouponCommandService.class);
         var now = LocalDateTime.of(2026, 11, 28, 12, 0);
-        var svc = new ReferralCommandService(codes, members, coupons, org.mockito.Mockito.mock(com.example.timetoeat.domain.friend.service.FriendUnlinkService.class, inv -> inv.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null), org.mockito.Mockito.mock(com.example.timetoeat.domain.block.service.BlockQueryService.class), e -> {}, Clock.fixed(now.atZone(KST).toInstant(), KST));
+        var svc = new ReferralCommandService(codes, members, org.mockito.Mockito.mock(com.example.timetoeat.domain.friend.service.FriendUnlinkService.class, inv -> inv.getMethod().getReturnType() == boolean.class ? Boolean.TRUE : null), org.mockito.Mockito.mock(com.example.timetoeat.domain.block.service.BlockQueryService.class), e -> {}, anyIdentity(), Clock.fixed(now.atZone(KST).toInstant(), KST));
         when(members.findById(2L)).thenReturn(Optional.of(MemberEntity.builder().id(2L).build()));
         when(codes.findForUpdateByCode("CODEB00000")).thenReturn(Optional.of(ReferralCode.builder()
                 .inviter(MemberEntity.builder().id(3L).build()).code("CODEB00000").expiresAt(now.plusDays(1)).build()));
@@ -89,6 +89,12 @@ class SpringServiceDefectReproTest {
     private final List<ChallengeRewardHistory> history = new ArrayList<>();
     private final CouponCommandService rewardCoupons = mock(CouponCommandService.class);
 
+    private static com.example.timetoeat.domain.reward.service.RewardStockService unlimitedStock() {
+        var s = mock(com.example.timetoeat.domain.reward.service.RewardStockService.class);
+        when(s.tryTake(anyString())).thenReturn(true);
+        return s;
+    }
+
     private ChallengeRewardCommandService rewardServiceOn(LocalDate day) {
         return rewardServiceOn(day, true);
     }
@@ -105,7 +111,7 @@ class SpringServiceDefectReproTest {
         when(repo.save(any())).thenAnswer(i -> { history.add(i.getArgument(0)); return i.getArgument(0); });
         var members = mock(MemberJpaRepository.class);
         when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
-        return new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
+        return new ChallengeRewardCommandService(status, repo, members, rewardCoupons, unlimitedStock(),
                 Clock.fixed(day.atTime(20, 0).atZone(KST).toInstant(), KST));
     }
 
@@ -150,7 +156,7 @@ class SpringServiceDefectReproTest {
         var repo = mock(ChallengeRewardHistoryRepository.class);
         var members = mock(MemberJpaRepository.class);
         when(members.findByIdForUpdate(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).build()));
-        var svc = new ChallengeRewardCommandService(status, repo, members, rewardCoupons,
+        var svc = new ChallengeRewardCommandService(status, repo, members, rewardCoupons, unlimitedStock(),
                 Clock.fixed(lastDay.atTime(20, 0).atZone(KST).toInstant(), KST));
         svc.claim(1L, RewardType.MONTH);
         verify(repo, never()).existsByMember_IdAndTypeAndAchievedAtBetween(anyLong(), eq(RewardType.MONTH), any(), any());
@@ -178,5 +184,11 @@ class SpringServiceDefectReproTest {
         assertTrue(item.isHungry());
         assertEquals("공복이에요", manualHungry(Duration.ofMinutes(59)).getLabel());
         assertEquals("1시간 공복이에요", manualHungry(Duration.ofMinutes(60)).getLabel(), "1시간부터는 시간 표시");
+    }
+
+    private static com.example.timetoeat.domain.referral.service.ReferralIdentityGuard anyIdentity() {
+        var g = org.mockito.Mockito.mock(com.example.timetoeat.domain.referral.service.ReferralIdentityGuard.class);
+        org.mockito.Mockito.when(g.claim(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true);
+        return g;
     }
 }

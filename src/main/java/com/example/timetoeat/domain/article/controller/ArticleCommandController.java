@@ -3,6 +3,8 @@ package com.example.timetoeat.domain.article.controller;
 import com.example.timetoeat.domain.article.dto.request.ChangeVisibilityRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
+import com.example.timetoeat.domain.article.dto.request.UpdateArticleRequest;
+import com.example.timetoeat.domain.article.dto.response.ArticleEditResponse;
 import com.example.timetoeat.domain.article.dto.request.UpdateCommentRequest;
 import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
@@ -30,6 +32,7 @@ public class ArticleCommandController {
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private final ArticleCommandService articleCommandService;
+    private final com.example.timetoeat.domain.article.service.ArticleEditService articleEditService;
 
     // 게시글 업로드
     @PostMapping
@@ -54,6 +57,23 @@ public class ArticleCommandController {
         }
 
         return ResponseEntity.created(uriComponentsBuilder.path("/api/v1/articles/{id}").buildAndExpand(id).toUri()).build();
+    }
+
+    // 게시글 고치기 (작성자만, #423). 고친 뒤 모습을 통째로 보낸다. version 이 다르면 409.
+    @PutMapping("/{articleId}")
+    public ArticleEditResponse editArticle(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody UpdateArticleRequest request,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        try {
+            return articleEditService.edit(articleId, meId, request);
+        } catch (org.springframework.dao.DataIntegrityViolationException
+                 | org.springframework.dao.PessimisticLockingFailureException firstRowRace) {
+            // 예전 글(후보 행 없음)의 사진을 바꾸다 인식 작업과 첫 행을 동시에 넣었다. MySQL 에서는 유일 키 위반보다
+            // 교착(CannotAcquireLockException)이 더 흔하다. 이제 행이 있으니 한 번 더 한다.
+            return articleEditService.edit(articleId, meId, request);
+        }
     }
 
     // 공개 범위 바꾸기 (글쓴이만). FRIENDS = 친구 공개, PRIVATE = 나만 보기

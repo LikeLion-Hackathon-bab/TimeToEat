@@ -67,6 +67,18 @@ def test_not_an_image_is_400():
     assert r.status_code == 400
 
 
+def test_only_jpeg_and_png_are_decoded():
+    def saved(fmt):
+        b = io.BytesIO(); Image.new("RGB", (32, 24), (200, 100, 50)).save(b, fmt); return b.getvalue()
+    with client() as c:
+        for fmt in ("JPEG", "PNG"):
+            r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a", saved(fmt), "image/jpeg")})
+            assert r.status_code == 200, fmt
+        for fmt in ("BMP", "TIFF", "GIF", "WEBP", "PPM"):
+            r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.jpg", saved(fmt), "image/jpeg")})
+            assert r.status_code == 400, fmt
+
+
 def test_healthz():
     with client() as c:
         assert c.get("/healthz").json()["labels"] == 398

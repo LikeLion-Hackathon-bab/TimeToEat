@@ -168,6 +168,43 @@ class MealSuggestionServiceTest {
         verify(logs, never()).deleteByArticle_Id(anyLong());
     }
 
+    @Test
+    void 목록에_없는_이름은_직접_적은_메뉴로_기록한다() {
+        MealSuggestion s = pending();
+
+        var res = service.choose(ARTICLE, AUTHOR, null, "  와플스 시나몬와플 ", null);
+
+        assertTrue(res.current().code().startsWith("U"));
+        assertEquals(16, res.current().code().length());
+        assertEquals("와플스 시나몬와플", res.current().label());
+        assertEquals(MealSuggestionStatus.CONFIRMED, s.getStatus());
+        assertEquals(res.current().code(), s.getChosenCode());
+        verify(logs, times(2)).save(any()); // 글쓴이 + 태그된 사람
+        // 띄어쓰기·전각이 달라도 같은 메뉴로 묶인다
+        assertEquals(res.current().code(), MenuName.customCode("와플스시나몬와플"));
+    }
+
+    @Test
+    void 직접_적은_이름이_목록_이름이나_다른_이름이면_목록_메뉴로_기록한다() {
+        pending();
+        assertEquals("91010001", service.choose(ARTICLE, AUTHOR, null, "와플", null).current().code());
+        assertEquals("02011027", service.choose(ARTICLE, AUTHOR, null, "짜 장 면", null).current().code());
+        assertEquals("자장면", service.choose(ARTICLE, AUTHOR, null, "짜장면", null).current().label());
+        // 여러 메뉴에 걸리는 다른 이름("케이크")은 맞추지 않고 직접 적은 메뉴로 둔다
+        assertTrue(service.choose(ARTICLE, AUTHOR, null, "케이크", null).current().code().startsWith("U"));
+    }
+
+    @Test
+    void 받을_수_없는_이름과_코드_이름_함께는_400() {
+        MealSuggestion s = pending();
+        for (String bad : List.of("", "   ", "가".repeat(21), "와플🧇", "<b>와플</b>", "---", "\u3164", "\u3164 \uFFA0")) {
+            assertEquals(ArticleErrorCode.INVALID_CUSTOM_MENU_NAME, errorOf(() -> service.choose(ARTICLE, AUTHOR, null, bad, null)), bad);
+        }
+        assertEquals(ArticleErrorCode.INVALID_MEAL_CANDIDATE, errorOf(() -> service.choose(ARTICLE, AUTHOR, "01011001", "와플", null)));
+        assertEquals(MealSuggestionStatus.PENDING, s.getStatus());
+        verify(logs, never()).save(any());
+    }
+
     private static InferenceResultDto inferred(String code, List<FoodCandidate> candidates) {
         return InferenceResultDto.of(code, code, 0.9, NOW.minusHours(1).toOffsetDateTime(), candidates);
     }
@@ -378,9 +415,9 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 메뉴_목록은_401개이고_식별불가와_시험용_코드가_없다() {
+    void 메뉴_목록은_498개이고_식별불가와_시험용_코드가_없다() {
         var catalog = new MenuCatalog();
-        assertEquals(401, catalog.size());
+        assertEquals(498, catalog.size()); // 원래 401 + 더한 메뉴 97(#454)
         assertEquals("된장찌개", catalog.labelOf("04017001").orElseThrow());
         for (String bad : List.of("00000000", "00000001", "00000002", "spoon", "15011018", "15011019")) {
             assertTrue(catalog.labelOf(bad).isEmpty(), bad);

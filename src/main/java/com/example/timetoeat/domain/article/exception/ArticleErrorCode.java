@@ -24,7 +24,11 @@ public enum ArticleErrorCode implements BaseError {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     NO_PERMISSION(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     INVALID_MEAL_CANDIDATE(HttpStatus.BAD_REQUEST, "고를 수 없는 메뉴입니다."),
-    MEAL_SUGGESTION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 먼저 메뉴를 바꿨습니다.");
+    INVALID_CUSTOM_MENU_NAME(HttpStatus.BAD_REQUEST, "메뉴 이름은 20자 안에서 글자와 숫자로 적어 주세요."),
+    MEAL_SUGGESTION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 먼저 메뉴를 바꿨습니다."),
+    ARTICLE_EDIT_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 먼저 글을 고쳤어요. 새로 불러온 뒤 다시 고쳐 주세요."),
+    ARTICLE_EDIT_WINDOW_CLOSED(HttpStatus.BAD_REQUEST, "사진과 끼니는 올린 뒤 24시간 안에만 바꿀 수 있어요."),
+    TAG_REFUSED(HttpStatus.CONFLICT, "태그를 거절했거나 스스로 푼 친구는 다시 태그할 수 없어요.");
 
     private final HttpStatus status;
     private final String message;

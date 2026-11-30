@@ -58,6 +58,23 @@ class MeetingController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 초대 번호가 다릅니다.");
         service.recordInvitation(id, result.meetingAt(), result.location(), result.restaurant());
     }
+    record InvitationGroupResult(Long groupId, @NotNull java.time.OffsetDateTime meetingAt,
+                                 @NotBlank @Size(max=255) String location, @NotBlank @Size(max=255) String restaurant) {}
+    /** 그룹 초대 대기실 결과(#399). Socket 이 방 이름 invitation:g{id} 일 때 부른다. */
+    @PostMapping("/invitation-groups/{id}/result")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void recordInvitationGroup(@PathVariable long id, @RequestHeader("X-Room-Key") String provided,
+                               @Valid @RequestBody InvitationGroupResult result) {
+        requireRoomKey(provided);
+        if (result.groupId() != null && result.groupId() != id)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 그룹 번호가 다릅니다.");
+        service.recordInvitationGroup(id, result.meetingAt(), result.location(), result.restaurant());
+    }
+    @GetMapping("/invitation-groups/{id}")
+    ApiResponse<MeetingService.View> invitationGroupDetail(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(service.invitationGroupDetail(viewer == null ? null : viewer.getMemberId(), id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)), "밥약 상세");
+    }
     @GetMapping("/invitations/{id}")
     ApiResponse<MeetingService.View> invitationDetail(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
         return ApiResponse.success(service.invitationDetail(viewer == null ? null : viewer.getMemberId(), id)
@@ -95,6 +112,16 @@ class MeetingController {
     ApiResponse<CancelResult> cancelInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
         return ApiResponse.success(new CancelResult(cancels.cancelInvitation(me(viewer), id).name()), "약속을 취소했어요.");
     }
+    /** 그룹 초대 밥약 취소(#441). 초대를 보낸 사람만. */
+    @PostMapping("/invitation-groups/{id}/cancel")
+    ApiResponse<CancelResult> cancelInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(new CancelResult(cancels.cancelInvitationGroup(me(viewer), id).name()), "약속을 취소했어요.");
+    }
+    /** 그룹 초대 밥약에서 빠지기(#441). 수락해서 들어온 친구만. */
+    @PostMapping("/invitation-groups/{id}/leave")
+    ApiResponse<CancelResult> leaveInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(new CancelResult(cancels.leaveInvitationGroup(me(viewer), id).name()), "약속에서 빠졌어요.");
+    }
     /** 참석 확인 본문. 본인 기록만 남기므로 대상 회원 칸이 없다(#345). */
     record AttendanceRequest(@NotNull Boolean attended) {}
     private static String attendanceMessage(MeetingAttendanceService.Result r) {
@@ -112,6 +139,13 @@ class MeetingController {
     ApiResponse<MeetingAttendanceService.Result> attendInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
                                                                   @Valid @RequestBody AttendanceRequest body) {
         var r = attendance.confirmInvitation(me(viewer), id, body.attended());
+        return ApiResponse.success(r, attendanceMessage(r));
+    }
+    /** 그룹 초대 밥약 참석 확인(#441). */
+    @PostMapping("/invitation-groups/{id}/attendance")
+    ApiResponse<MeetingAttendanceService.Result> attendInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
+                                                                       @Valid @RequestBody AttendanceRequest body) {
+        var r = attendance.confirmInvitationGroup(me(viewer), id, body.attended());
         return ApiResponse.success(r, attendanceMessage(r));
     }
     @GetMapping("/{id}")

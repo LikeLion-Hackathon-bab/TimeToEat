@@ -46,7 +46,8 @@ public class PostController {
                 postReq.targetCount(),
                 postReq.meetingAt(),
                 postReq.location(),
-                postReq.message()
+                postReq.message(),
+                postReq.approval()
         );
         command.validateSelf();
 
@@ -119,9 +120,11 @@ public class PostController {
     @GetMapping
     @Operation(summary = "공지 전체 조회 API")
     public ApiResponse<List<PostRes>> getPosts(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId)
+            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            // true 면 다시 열릴 수 있는 마감 공고도 뒤에 붙인다(빈자리 알림, #404). 없으면 예전처럼 모집 중만
+            @RequestParam(name = "includeFull", defaultValue = "false") boolean includeFull)
     {
-        List<PostRes> posts = getPostUseCase.getPosts(memberId);
+        List<PostRes> posts = getPostUseCase.getPosts(memberId, includeFull);
         return ApiResponse.success(posts);
     }
 }

@@ -27,6 +27,7 @@ class NotificationServicesTest {
 
     private NotificationRepository repo;
     private PushSender push;
+    private NotificationSettingService settings;
     private NotificationCommandService command;
     private NotificationQueryService query;
 
@@ -34,7 +35,9 @@ class NotificationServicesTest {
     void setUp() {
         repo = mock(NotificationRepository.class);
         push = mock(PushSender.class);
-        command = new NotificationCommandService(repo, push, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        settings = mock(NotificationSettingService.class);
+        when(settings.allowsPush(anyLong(), any())).thenReturn(true);
+        command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST), settings);
         query = new NotificationQueryService(repo);
     }
 
@@ -55,9 +58,17 @@ class NotificationServicesTest {
     }
 
     @Test
+    void pushOffBySettingStillSavesTheNotification() {
+        when(settings.allowsPush(5L, NotificationType.POST_LIKED)).thenReturn(false);
+        command.notify(5L, NotificationType.POST_LIKED, "제목", "본문", "/post/1", "K2");
+        verify(repo).saveAndFlush(any());
+        verifyNoInteractions(push);
+    }
+
+    @Test
     void nullReceiverDoesNothing() {
         command.notify(null, NotificationType.INVITATION_SENT, "t", "b", "/u", "K");
-        verifyNoInteractions(repo, push);
+        verifyNoInteractions(repo, push, settings);
     }
 
     @Test
@@ -91,29 +102,36 @@ class NotificationServicesTest {
 
     @Test
     void markReadSetsTimeOnceAndIsIdempotent() {
-        var n = alarm(5L);
-        when(repo.findByIdAndReceiverId(10L, 5L)).thenReturn(Optional.of(n));
+        when(repo.markReadIfUnread(10L, 5L, NOW)).thenReturn(1);
         command.markRead(5L, 10L);
-        assertTrue(n.isRead());
-        assertEquals(NOW, n.getReadAt());
+        verify(repo).markReadIfUnread(10L, 5L, NOW);
+        verify(repo, never()).existsByIdAndReceiverId(anyLong(), anyLong());
+
+        // 이미 읽은 알림: update 0행이지만 내 알림이 있으니 그대로 성공
+        when(repo.markReadIfUnread(10L, 5L, NOW)).thenReturn(0);
+        when(repo.existsByIdAndReceiverId(10L, 5L)).thenReturn(true);
+        assertDoesNotThrow(() -> command.markRead(5L, 10L));
+
+        var n = alarm(5L);
+        n.markRead(NOW);
         n.markRead(NOW.plusHours(1));
         assertEquals(NOW, n.getReadAt(), "두 번째 읽음은 처음 시각 유지");
     }
 
     @Test
     void othersNotificationIs404ForReadAndDelete() {
-        when(repo.findByIdAndReceiverId(10L, 6L)).thenReturn(Optional.empty());
+        when(repo.markReadIfUnread(10L, 6L, NOW)).thenReturn(0);
+        when(repo.existsByIdAndReceiverId(10L, 6L)).thenReturn(false);
+        when(repo.deleteByIdAndReceiver(10L, 6L)).thenReturn(0);
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> command.markRead(6L, 10L)).getStatusCode().value());
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> command.delete(6L, 10L)).getStatusCode().value());
-        verify(repo, never()).delete(any());
     }
 
     @Test
     void deleteRemovesOwnNotification() {
-        var n = alarm(5L);
-        when(repo.findByIdAndReceiverId(10L, 5L)).thenReturn(Optional.of(n));
+        when(repo.deleteByIdAndReceiver(10L, 5L)).thenReturn(1);
         command.delete(5L, 10L);
-        verify(repo).delete(n);
+        verify(repo).deleteByIdAndReceiver(10L, 5L);
     }
 
     @Test
@@ -124,8 +142,8 @@ class NotificationServicesTest {
         for (var t : NotificationType.values())
             assertEquals(news.contains(t) ? NotificationCategory.LOCAL_NEWS : NotificationCategory.ALARM, t.category(), t.name());
         var friend = EnumSet.of(NotificationType.FRIEND_REQUEST_RECEIVED, NotificationType.FRIEND_REQUEST_ACCEPTED);
-        // §14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종(E2E-11)
-        assertEquals(19, NotificationType.values().length - news.size() - friend.size(), "§14.2 일반 알림 15종 + #331 2종 + 공고 수정·취소 2종");
+        // §14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종(E2E-11) + 빈자리·참가 신청 4종(E2E-12)
+        assertEquals(23, NotificationType.values().length - news.size() - friend.size(), "§14.2 일반 알림 15종 + #331 2종 + 공고 수정·취소 2종 + 빈자리·신청 4종");
     }
 
     @Test

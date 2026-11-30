@@ -53,6 +53,26 @@ public class ArticleAiCommandService {
     }
 
     /**
+     * 서버가 돌린 인식 결과를 저장한다. 시각은 요청 값이 아니라 잠근 글의 끼니로 다시 정한다(올린 시각을 넘지 않게).
+     * 인식이 도는 사이 글쓴이가 끼니를 고쳤으면(#423) 작업이 들고 있던 옛 시각 대신 고친 끼니로 남는다.
+     */
+    public void upsertInferredMealLog(Long articleId, AiInferenceUpsertRequest req) {
+        Article article = articleRepository.findByIdForUpdate(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 후보 행이 없던 글은 잠그기 전에 글을 이미 읽어 두었다(같은 엔티티가 돌아온다). 잠근 뒤 값으로 다시 읽는다.
+        em.refresh(article);
+
+        LocalDateTime mealAtKst = LocalDateTime.of(article.getMealDate(), article.getMealTime());
+        LocalDateTime posted = article.getCreatedAt();
+        if (posted != null && mealAtKst.isAfter(posted)) mealAtKst = posted;
+        Instant tsUtc = notAfterNow(mealAtKst.atZone(KST).toInstant());
+
+        for (Long memberId : targetMemberIds(article)) {
+            upsertOne(article, memberId, req, tsUtc);
+        }
+    }
+
+    /**
      * 글쓴이가 고른 메뉴로 글쓴이·태그된 사용자 기록을 맞춘다(신뢰도 1.0).
      * 시각은 기존 기록이 있으면 그대로 두고, 없으면 글의 식사 시각(추론 저장과 같은 규칙)으로 넣는다.
      */
