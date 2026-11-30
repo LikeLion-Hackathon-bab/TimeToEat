@@ -15,6 +15,9 @@ class TermsCatalogTest {
         list.forEach(t -> assertFalse(t.content().isBlank(), t.type()));
         var policy = list.stream().filter(t -> t.type().equals("PRIVACY_POLICY")).findFirst().orElseThrow();
         assertFalse(policy.consent());
+        // 보호책임자 연락처가 채워져 있고 자리 표시 문구가 남아 있지 않다
+        assertTrue(policy.content().contains("ysew61@gmail.com"));
+        assertFalse(policy.content().contains("이 자리에 적어요"));
         assertEquals(3, list.stream().filter(t -> t.required()).count());
     }
 }
