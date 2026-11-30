@@ -1,7 +1,9 @@
 package com.example.timetoeat.qa;
 
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.service.MarketingConsentLookup;
 import com.example.timetoeat.domain.notification.service.NotificationCommandService;
+import com.example.timetoeat.domain.terms.entity.TermsType;
 import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
 import com.example.timetoeat.global.auth.model.CustomOauth2User;
 import com.example.timetoeat.global.auth.model.Role;
@@ -28,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class NotificationSettingIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired NotificationCommandService notifications;
+    @Autowired MarketingConsentLookup marketingConsent;
     @MockitoBean PushSender push;
 
     private RequestPostProcessor as(long memberId) {
@@ -126,5 +129,22 @@ class NotificationSettingIT extends QaIntegrationSupport {
         long me = member("광고").getId();
         notifications.notify(me, NotificationType.DISCOUNT_NEWS, "할인", "본문", "/noti", "DISCOUNT_NEWS:qa-setting-" + me);
         verify(push, never()).send(eq(me), any());
+    }
+
+    /** 광고 동의는 약관 동의 기록(MARKETING)의 마지막 줄을 따른다. 지난 버전 동의는 동의로 보지 않는다. */
+    @Test
+    void marketingConsentFollowsTheLatestAgreementRow() {
+        long me = member("광고동의").getId();
+        assertFalse(marketingConsent.agreed(me));
+
+        String sql = "insert into member_agreement(member_id, terms_type, terms_version, agreed, created_at) values (?,?,?,?,now())";
+        jdbc.update(sql, me, "MARKETING", "2000-01-01", true);
+        assertFalse(marketingConsent.agreed(me), "지난 버전 동의");
+
+        jdbc.update(sql, me, "MARKETING", TermsType.MARKETING.getVersion(), true);
+        assertTrue(marketingConsent.agreed(me));
+
+        jdbc.update(sql, me, "MARKETING", TermsType.MARKETING.getVersion(), false);
+        assertFalse(marketingConsent.agreed(me), "철회");
     }
 }
