@@ -15,8 +15,9 @@ services:
         condition: service_healthy
       socket:
         condition: service_started
+    # 바깥에는 nginx(80/443)만 연다. 서버 간 호출은 같은 네트워크(application:8080)로 한다
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     networks: [ my-network ]
 
   mysql:
@@ -29,7 +30,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    ports: [ "3307:3306" ]
+    ports: [ "127.0.0.1:3307:3306" ]
     volumes: [ mysql_data:/var/lib/mysql ]
     networks: [ my-network ]
 
@@ -37,7 +38,7 @@ services:
     image: redis:7-alpine
     container_name: timetoeat-redis
     restart: always
-    ports: [ "6379:6379" ]
+    ports: [ "127.0.0.1:6379:6379" ]
     volumes: [ redis_data:/data ]
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
@@ -64,10 +65,8 @@ services:
     container_name: timetoeat-rabbitmq
     env_file:
       - .env
-    ports: [ "5672:5672", "15672:15672" ]
-    environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
+    # 계정은 .env 의 RABBITMQ_DEFAULT_USER/PASS 를 쓴다(여기서 guest 로 덮지 않는다). 관리 화면은 로컬에서만 연다
+    ports: [ "127.0.0.1:5672:5672", "127.0.0.1:15672:15672" ]
     volumes: [ rabbitmq_data:/var/lib/rabbitmq ]
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "check_running", "-q" ]
@@ -97,7 +96,7 @@ services:
     container_name: babmukdang-socket
     restart: always
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     networks: [ my-network ]
     healthcheck:
       test:
