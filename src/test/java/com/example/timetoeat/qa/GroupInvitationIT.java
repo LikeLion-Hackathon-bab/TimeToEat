@@ -79,8 +79,11 @@ class GroupInvitationIT extends QaIntegrationSupport {
         return () -> invitations.rejectInvitation(new MemberId(who.getId()), new InvitationId(invitationId));
     }
 
+    /** 한 시험 안에서는 같은 약속 시각을 쓴다. 부를 때마다 now() 를 쓰면 초가 넘어가는 순간 '다른 값'(409)이 된다. */
+    private final String resultAt = java.time.OffsetDateTime.now().plusDays(1).withNano(0).toString();
+
     private int postResult(long groupId, String restaurant) throws Exception {
-        String when = java.time.OffsetDateTime.now().plusDays(1).withNano(0).toString();
+        String when = resultAt;
         int s = mvc.perform(post("/api/v1/meetings/invitation-groups/" + groupId + "/result")
                         .contentType(MediaType.APPLICATION_JSON).header("X-Room-Key", ROOM_KEY)
                         .content("{\"meetingAt\":\"" + when + "\",\"location\":\"강남역\",\"restaurant\":\"" + restaurant + "\"}"))
