@@ -13,24 +13,30 @@ class DependencyVersionFloorTest {
 
     @Test
     void tomcat() {
-        assertAtLeast(org.apache.catalina.util.ServerInfo.getServerNumber(), "10.1.62");
+        assertAtLeast(org.apache.catalina.util.ServerInfo.getServerNumber(), "11.0.27");
     }
 
     @Test
-    void jackson() {
-        assertAtLeast(com.fasterxml.jackson.databind.cfg.PackageVersion.VERSION.toString(), "2.21.9");
-        assertAtLeast(com.fasterxml.jackson.core.json.PackageVersion.VERSION.toString(), "2.21.9");
+    void jackson() throws Exception {
+        assertAtLeast(tools.jackson.databind.cfg.PackageVersion.VERSION.toString(), "3.1.8");
+        // Jackson 2 는 jjwt-jackson 이 실행할 때만 쓴다(runtimeOnly). 컴파일 경로에 없어 이름으로 읽는다
+        assertAtLeast(runtimeVersion("com.fasterxml.jackson.databind.cfg.PackageVersion"), "2.21.9");
+        assertAtLeast(runtimeVersion("com.fasterxml.jackson.core.json.PackageVersion"), "2.21.9");
     }
 
     @Test
     void netty() {
         String v = io.netty.util.Version.identify().get("netty-handler").artifactVersion();
-        assertAtLeast(v, "4.1.141");
+        assertAtLeast(v, "4.2.20");
     }
 
     @Test
     void rabbitClient() {
         assertAtLeast(com.rabbitmq.client.impl.ClientVersion.VERSION, "5.38.0");
+    }
+
+    private static String runtimeVersion(String className) throws Exception {
+        return Class.forName(className).getField("VERSION").get(null).toString();
     }
 
     private static void assertAtLeast(String actual, String floor) {

@@ -5,12 +5,12 @@ import com.example.timetoeat.domain.member.entity.RefreshToken;
 import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
 import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.web.servlet.MockMvc;
@@ -373,7 +373,7 @@ class DataExportIT extends QaIntegrationSupport {
 
     private long article(MemberEntity author, String imageUrl, String placeName) {
         jdbc.update("insert into article (author_id, image_url, meal_date, meal_time, place_name, like_count, comment_count, "
-                        + "created_at, updated_at) values (?, ?, ?, '12:30:00', ?, 0, 0, now(6), now(6))",
+                        + "version, created_at, updated_at) values (?, ?, ?, '12:30:00', ?, 0, 0, 0, now(6), now(6))",
                 author.getId(), imageUrl, LocalDate.now(), placeName);
         return jdbc.queryForObject("select max(id) from article where author_id=?", Long.class, author.getId());
     }

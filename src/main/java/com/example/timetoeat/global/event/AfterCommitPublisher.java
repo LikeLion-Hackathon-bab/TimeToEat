@@ -10,7 +10,7 @@ import org.springframework.amqp.AmqpTimeoutException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.AbstractJavaTypeMapper;
+import org.springframework.amqp.support.converter.DefaultJacksonJavaTypeMapper;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -95,7 +95,7 @@ public class AfterCommitPublisher implements DisposableBean {
     /** 호출한 트랜잭션 안에서 이벤트를 저장한다. 트랜잭션이 롤백되면 이벤트도 같이 사라진다. */
     public void publish(DomainEvent event) {
         Message message = rabbitTemplate.getMessageConverter().toMessage(event, new MessageProperties());
-        Object typeId = message.getMessageProperties().getHeaders().get(AbstractJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME);
+        Object typeId = message.getMessageProperties().getHeaders().get(DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME);
         DomainEventOutbox row = outbox.save(new DomainEventOutbox(event.getRoutingKey(), String.valueOf(typeId),
                 new String(message.getBody(), StandardCharsets.UTF_8), LocalDateTime.now()));
         Long id = row.getId();
@@ -220,7 +220,7 @@ public class AfterCommitPublisher implements DisposableBean {
         MessageProperties props = new MessageProperties();
         props.setContentType(MessageProperties.CONTENT_TYPE_JSON);
         props.setContentEncoding(StandardCharsets.UTF_8.name());
-        props.setHeader(AbstractJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME, row.getTypeId());
+        props.setHeader(DefaultJacksonJavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME, row.getTypeId());
         return new Message(row.getPayload().getBytes(StandardCharsets.UTF_8), props);
     }
 

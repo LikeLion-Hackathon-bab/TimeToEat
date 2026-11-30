@@ -13,9 +13,9 @@ import com.example.timetoeat.domain.recommendation.exception.RecommendationError
 import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationFeedbackRepository;
 import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -229,7 +229,7 @@ public class RecommendationHistoryService {
     private <T> List<T> read(String value, TypeReference<List<T>> type) {
         try {
             return value == null || value.isBlank() ? List.of() : json.readValue(value, type);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("menu_recommendation json", e);
         }
     }
@@ -237,7 +237,7 @@ public class RecommendationHistoryService {
     private String write(Object value) {
         try {
             return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("menu_recommendation json", e);
         }
     }
