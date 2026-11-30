@@ -114,7 +114,8 @@ public class WithdrawalDataEraser {
             new String[]{"report", "UPDATE report SET detail = NULL WHERE reporter_id = :id AND detail IS NOT NULL"},
             // 공고·초대 행은 상대의 기록이라 남기되, 내가 자유롭게 쓴 한마디는 지운다.
             new String[]{"post", "UPDATE post SET message = '' WHERE member_id = :id AND message <> ''"},
-            new String[]{"invitation", "UPDATE invitation SET message = NULL WHERE inviter_id = :id AND message IS NOT NULL"}
+            new String[]{"invitation", "UPDATE invitation SET message = NULL WHERE inviter_id = :id AND message IS NOT NULL"},
+            new String[]{"invitation_group", "UPDATE invitation_group SET message = NULL WHERE inviter_id = :id AND message IS NOT NULL"}
     );
 
     @Transactional(propagation = Propagation.MANDATORY)
