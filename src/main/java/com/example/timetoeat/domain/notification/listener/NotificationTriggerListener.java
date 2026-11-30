@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.notification.listener;
 import com.example.timetoeat.domain.article.event.ArticleCreatedEvent;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.*;
 import com.example.timetoeat.domain.notification.service.NotificationTriggerRecorder;
+import com.example.timetoeat.domain.notification.service.SeatAlertRecorder;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,7 @@ public class NotificationTriggerListener {
     static final long[] RETRY_DELAYS_MS = {500, 2_000};
 
     private final NotificationTriggerRecorder recorder;
+    private SeatAlertRecorder seats;
     private final ThreadPoolTaskExecutor executor;
     private final long[] retryDelaysMs;
 
@@ -53,6 +55,21 @@ public class NotificationTriggerListener {
         ex.initialize();
         this.executor = ex;
     }
+
+    /** 빈자리·참가 신청 알림(E2E-12). 생성자를 바꾸지 않으려고 따로 받는다(시험이 생성자를 직접 쓴다). */
+    @Autowired(required = false)
+    void setSeatAlertRecorder(SeatAlertRecorder seats) {
+        this.seats = seats;
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(SeatOpened e) { if (seats != null) later("seat-opened", () -> seats.onSeatOpened(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(JoinRequested e) { if (seats != null) later("join-requested", () -> seats.onJoinRequested(e)); }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(JoinDecided e) { if (seats != null) later("join-decided", () -> seats.onJoinDecided(e)); }
 
     @PreDestroy
     void shutdown() {

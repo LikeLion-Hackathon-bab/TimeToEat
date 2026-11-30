@@ -84,6 +84,8 @@ public class WithdrawalDataEraser {
             new String[]{"inquiry", "DELETE FROM inquiry WHERE member_id = :id"},
             new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
             new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
+            // 승인제 공고 참가 신청(대기·처리 기록). 남아 있으면 작성자가 탈퇴 회원을 승인할 수 있다
+            new String[]{"participation_request", "DELETE FROM participation_request WHERE member_id = :id"},
             // 친구 요청(#352): 주고받은 요청과 요청 수락으로 맺은 친구 관계
             new String[]{"friend_request", "DELETE FROM friend_request WHERE requester_id = :id OR receiver_id = :id"},
             new String[]{"friendship", "DELETE FROM friendship WHERE member_low_id = :id OR member_high_id = :id"},

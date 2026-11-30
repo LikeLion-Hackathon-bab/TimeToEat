@@ -54,6 +54,7 @@ public class PostEditService implements EditPostUseCase {
     private final ApplicationEventPublisher events;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
 
     @Override
     @Transactional
@@ -87,11 +88,19 @@ public class PostEditService implements EditPostUseCase {
         if (same) return getPost.getPost(postId, memberId.getId()); // 바뀐 것이 없으면 버전도 그대로
 
         Post saved = savePost.save(post.edit(message, meetingAt, location, targetCount));
-        if (scheduleChanged && !joined.isEmpty()) {
+        // 승인제 대기 신청도 바뀐 약속에 신청한 적이 없으므로 함께 풀고 같은 알림을 보낸다(E2E-12)
+        List<Long> pending = scheduleChanged ? joinRequests.findPendingMemberIds(postId.getId()) : List.of();
+        if (!pending.isEmpty()) joinRequests.deleteAllPending(postId.getId());
+        if (scheduleChanged && (!joined.isEmpty() || !pending.isEmpty())) {
             joined.forEach(m -> participations.deleteByPostAndMember(postId.getId(), m));
+            List<Long> released = new java.util.ArrayList<>(joined);
+            released.addAll(pending);
             events.publishEvent(new NotificationEvents.AnnouncementUpdated(
-                    postId.getId(), memberId.getId(), joined, post.getLocation(), saved.getVersion()));
+                    postId.getId(), memberId.getId(), released, post.getLocation(), saved.getVersion()));
         }
+        // 참여가 풀렸거나 인원을 늘려 자리가 생겼으면 빈자리 알림(E2E-12). 실제 남은 자리는 받는 쪽이 다시 센다
+        if ((scheduleChanged && !joined.isEmpty()) || targetCount > post.getTargetCount())
+            events.publishEvent(new NotificationEvents.SeatOpened(postId.getId()));
         return getPost.getPost(postId, memberId.getId());
     }
 

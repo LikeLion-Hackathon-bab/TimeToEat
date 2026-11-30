@@ -27,6 +27,7 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     private final ParticipationRepository participationRepository;
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptionRepository;
     private final PostMapper postMapper;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
 
     @Override
     public Post findForUpdate(PostId postId) {
@@ -87,7 +88,8 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
                         postEntity.getExpiredAt(),
                         postEntity.getStatus(),
                         postEntity.getCloseReason(),
-                        postEntity.getVersion()
+                        postEntity.getVersion(),
+                        postEntity.isApprovalRequired()
                 ))
                 .collect(Collectors.toList());
     }
@@ -120,6 +122,7 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     @Override
     public void delete(PostId postId) {
         subscriptionRepository.deleteAllByPostId(postId.getId());
+        joinRequests.deleteAllByPostId(postId.getId());
         postRepository.deleteById(postId.getId());
     }
 }
