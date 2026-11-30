@@ -96,6 +96,10 @@ class CouponPersistenceIT extends QaIntegrationSupport {
     void couponsSurviveRestartWithMigrationSql() {
         jdbc.execute("drop table if exists member_coupon");
         new ResourceDatabasePopulator(new FileSystemResource("db/member_coupon.sql")).execute(dataSource);
+        // #354 의 source_key 열. referral_code 쪽 문장은 이미 있는 열이라 실패해도 넘어간다(운영 migrate.sh 와 같음)
+        var rr = new ResourceDatabasePopulator(new FileSystemResource("db/referral_reward.sql"));
+        rr.setContinueOnError(true);
+        rr.execute(dataSource);
 
         long me = member("쿠폰6").getId();
         long reward = command.issueRewardCoupon(me, "INVITE").getCouponId();
@@ -106,6 +110,7 @@ class CouponPersistenceIT extends QaIntegrationSupport {
                 "spring.jpa.hibernate.ddl-auto=validate",
                 "spring.main.web-application-type=none",
                 "spring.rabbitmq.listener.simple.auto-startup=false",
+                "app.referral.sweep-enabled=false",
                 "spring.jpa.show-sql=false",
                 "logging.level.org.hibernate.SQL=warn").run()) {
             var q2 = restarted.getBean(CouponQueryService.class);

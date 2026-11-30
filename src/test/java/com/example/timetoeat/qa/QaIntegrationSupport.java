@@ -33,6 +33,8 @@ import java.util.UUID;
         "invitation.expiry.scheduler.enabled=false",
         // 다른 시험이 남긴 outbox 행을 몰래 다시 보내지 않게 끈다. BrokerRestartNotificationIT 만 켠다
         "app.event-outbox.relay-enabled=false",
+        // 추천 보상 주기 점검도 끈다. 시험은 ReferralRewardSweeper.sweep() 을 직접 부른다
+        "app.referral.sweep-enabled=false",
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
         "logging.level.org.hibernate.SQL=warn",

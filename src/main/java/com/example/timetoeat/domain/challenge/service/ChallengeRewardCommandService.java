@@ -27,6 +27,7 @@ public class ChallengeRewardCommandService {
     private final ChallengeRewardHistoryRepository rewardRepo;
     private final MemberJpaRepository memberRepo;
     private final CouponCommandService couponCommandService;
+    private final com.example.timetoeat.domain.reward.service.RewardStockService rewardStock;
 
     @Qualifier("kstClock")
     private final Clock clock;
@@ -99,7 +100,13 @@ public class ChallengeRewardCommandService {
             throw new CustomException(ChallengeErrorCode.ALREADY_CLAIMED);
         }
 
-        // 5) 쿠폰 발급 (현재는 스텁; 실제 구현 시 쿠폰 엔티티/저장 필요)
+        // 5) 보상 재고(#354). 없으면 409 로 끝내고 이 트랜잭션 전체(위 기록 포함)를 되돌린다 → 받은 것처럼 보이지 않는다
+        String stockKey = type == RewardType.WEEK
+                ? com.example.timetoeat.domain.reward.entity.RewardStock.CHALLENGE_WEEK
+                : com.example.timetoeat.domain.reward.entity.RewardStock.CHALLENGE_MONTH;
+        if (!rewardStock.tryTake(stockKey)) throw new CustomException(ChallengeErrorCode.REWARD_OUT_OF_STOCK);
+
+        // 6) 쿠폰 발급(기록과 같은 트랜잭션)
         couponCommandService.issueRewardCoupon(meId, type.name());
     }
 }

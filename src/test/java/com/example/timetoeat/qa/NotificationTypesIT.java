@@ -280,7 +280,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
         }
     }
 
-    // 12. REFERRAL_ACTIVITY + 14. COUPON_ISSUED (추천 코드 수령 보상)
+    // 12. REFERRAL_ACTIVITY + 14. COUPON_ISSUED (추천 코드 등록 뒤 첫 밥 인증 보상)
     @Test
     void redeemingReferralNotifiesInviterAndGivesRedeemerCouponNotice() throws Exception {
         var inviter = member("장민서"); var newbie = member("전우진");
@@ -291,9 +291,12 @@ class NotificationTypesIT extends QaIntegrationSupport {
 
         var r = await(inviter.getId(), "REFERRAL_ACTIVITY", 1).get(0);
         assertEquals("추천한 친구가 밥먹댕에 왔어요", r.get("title"));
-        assertEquals("전우진님이 내 추천 코드로 가입했어요.", r.get("body"));
+        assertEquals("전우진님이 내 추천 코드로 가입했어요. 첫 밥 인증을 하면 두 분 모두 쿠폰을 받아요.", r.get("body"));
         assertEquals("/profile", r.get("url"));
 
+        // 등록만으로는 쿠폰이 없다. 받은 사람이 첫 밥 인증을 하면 쿠폰 알림이 온다
+        none(newbie.getId(), "COUPON_ISSUED");
+        article(newbie, List.of());
         var c = await(newbie.getId(), "COUPON_ISSUED", 1).get(0);
         assertEquals("쿠폰이 도착했어요", c.get("title"));
         assertEquals("친구 초대 리워드 쿠폰이 쿠폰함에 들어왔어요.", c.get("body"));
