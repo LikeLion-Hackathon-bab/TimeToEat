@@ -288,6 +288,26 @@ class GroupInvitationIT extends QaIntegrationSupport {
                 .andExpect(status().isForbidden());
     }
 
+    /** 그룹 밥약도 확정한 식당 위치를 상세에 싣는다(#470). */
+    @Test
+    void groupResultPlaceIsShownInDetail() throws Exception {
+        var a = member("가"); var b = member("나"); var j = member("다");
+        befriend(a, b); befriend(a, j);
+        long g = send(a, b, j);
+        accept(b, invitationOf(g, b)).run();
+        groups.confirm(a.getId(), g);
+        mvc.perform(post("/api/v1/meetings/invitation-groups/" + g + "/result")
+                        .contentType(MediaType.APPLICATION_JSON).header("X-Room-Key", ROOM_KEY)
+                        .content("{\"meetingAt\":\"" + resultAt + "\",\"location\":\"강남역\",\"restaurant\":\"초밥집\","
+                                + "\"restaurantPlace\":{\"placeId\":\"77\",\"lat\":37.498,\"lng\":127.028}}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/meetings/invitation-groups/" + g).with(as(b.getId())))
+                .andExpect(jsonPath("$.data.restaurantPlace.placeId").value("77"))
+                .andExpect(jsonPath("$.data.restaurantPlace.lat").value(37.498));
+        assertEquals(1, jdbc.queryForObject("select count(*) from meeting_place where kind='INVITATION_GROUP' and ref_id=?",
+                Integer.class, g));
+    }
+
     @Test
     void senderCancelsWholeGroupBeforeConfirm() throws Exception {
         var a = member("가"); var b = member("나"); var j = member("다");

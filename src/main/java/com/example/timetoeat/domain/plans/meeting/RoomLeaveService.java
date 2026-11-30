@@ -43,6 +43,7 @@ public class RoomLeaveService {
     private final Clock clock;
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
 
     public enum Outcome { LEFT, LEFT_AND_REOPENED, LEFT_AND_DISSOLVED }
 
@@ -72,7 +73,10 @@ public class RoomLeaveService {
         if (alone) {
             var now = LocalDateTime.now(clock);
             // 작성자가 탈퇴·정지됐으면 되살리지 않는다(탈퇴 정리가 방을 해산하는 중일 수 있다)
-            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now) && post.getMember().isActive()) {
+            // 모집 중인 공고는 한 사람당 1개(#461). 이 공고가 마감된 사이 작성자가 새 공고를 올렸으면 되살리지 않는다.
+            // 공고 작성(PostCommandService.create)과 같은 회원 행 잠금으로 한 줄로 세운다
+            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now) && post.getMember().isActive()
+                    && !authorHasOtherOpenPost(post.getMember().getId(), now)) {
                 var until = now.plus(REOPEN_WINDOW);
                 post.setStatus(Status.OPEN);
                 post.setCloseReason(null); // 다시 모집 중: 마감 사유를 지운다
@@ -86,6 +90,12 @@ public class RoomLeaveService {
         boolean dissolve = alone;
         afterCommit(() -> socket.leaveAnnouncement(postId, viewer, dissolve));
         return outcome;
+    }
+
+    private boolean authorHasOtherOpenPost(long authorId, LocalDateTime now) {
+        // 이 트랜잭션은 이미 공고·참여 행을 읽어 스냅샷이 잡혔다. 잠금 읽기로 먼저 커밋된 새 공고까지 본다
+        members.findByIdForUpdate(authorId);
+        return posts.existsOpenByMemberLocked(authorId, now);
     }
 
     /** 수락된 초대 방에서 나간다. 이미 취소된 초대는 204(재전송 안전). */

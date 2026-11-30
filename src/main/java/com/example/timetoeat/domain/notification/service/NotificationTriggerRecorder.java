@@ -27,7 +27,11 @@ import java.util.*;
 @RequiredArgsConstructor
 public class NotificationTriggerRecorder {
 
-    static final Duration REMINDER_BEFORE = Duration.ofMinutes(30);
+    /** 당일 알림: 약속 1시간 전 안쪽. 출발 준비할 시간을 남긴다. */
+    static final Duration REMINDER_BEFORE = Duration.ofHours(1);
+    /** 전날 알림: 전날 20시부터 보낸다. 22시가 지나면 늦은 밤이라 보내지 않는다(서버가 잠깐 멈춰도 이 안에서 따라잡는다). */
+    static final LocalTime DAY_BEFORE_FROM = LocalTime.of(20, 0);
+    static final LocalTime DAY_BEFORE_UNTIL = LocalTime.of(22, 0);
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
     private static final int PREVIEW = 40;
@@ -201,34 +205,69 @@ public class NotificationTriggerRecorder {
         });
     }
 
-    // 11. 식사 약속 시간 도래: 만남 30분 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
+    // 11. 식사 약속 시간 도래: 만남 1시간 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
     // 취소된 약속은 빼고, 빠진 참가자는 participation 행이 없어 받는 사람에서 빠진다(#331). 발송 때마다 다시 읽으니 따로 지울 예약이 없다.
+    // 키에 약속 시각이 들어가 시간이 바뀐 약속은 새로 알리고, 같은 약속은 서버가 여러 번 돌아도 한 번만 간다.
     public int remindUpcoming() {
         LocalDateTime now = LocalDateTime.now(clock);
-        LocalDateTime until = now.plus(REMINDER_BEFORE);
         int sent = 0;
-        for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
-                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, now, until))
-            sent += remind(RoomKind.ANNOUNCEMENT, id);
-        for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
-            sent += remind(RoomKind.INVITATION, id);
-        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
-            sent += remind(RoomKind.INVITATION_GROUP, id);
+        for (var target : confirmedBetween(now, now.plus(REMINDER_BEFORE)))
+            sent += remind(target.kind(), target.id(), false);
         return sent;
     }
 
-    private int remind(RoomKind kind, Long id) {
+    // 11-1. 전날 알림: 20~22시에 다음 날 확정 약속을 알린다. 스케줄러가 1분마다 부른다.
+    public int remindDayBefore() {
+        return remindDayBefore(LocalDateTime.now(clock));
+    }
+
+    /** now 를 받는 판(시험용). 20~22시가 아니면 아무것도 하지 않는다. */
+    public int remindDayBefore(LocalDateTime now) {
+        LocalTime t = now.toLocalTime();
+        if (t.isBefore(DAY_BEFORE_FROM) || !t.isBefore(DAY_BEFORE_UNTIL)) return 0;
+        LocalDateTime tomorrow = now.toLocalDate().plusDays(1).atStartOfDay();
+        int sent = 0;
+        for (var target : confirmedBetween(tomorrow.minusNanos(1000), tomorrow.plusDays(1).minusNanos(1000)))
+            sent += remind(target.kind(), target.id(), true);
+        return sent;
+    }
+
+    private record Target(RoomKind kind, Long id) {}
+
+    /** status=CONFIRMED 이고 from < meeting_at <= until 인 약속. */
+    private List<Target> confirmedBetween(LocalDateTime from, LocalDateTime until) {
+        var out = new ArrayList<Target>();
+        for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
+                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, from, until))
+            out.add(new Target(RoomKind.ANNOUNCEMENT, id));
+        for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
+            out.add(new Target(RoomKind.INVITATION, id));
+        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
+            out.add(new Target(RoomKind.INVITATION_GROUP, id));
+        return out;
+    }
+
+    private int remind(RoomKind kind, Long id, boolean dayBefore) {
         var m = meeting(kind, id, false);
         if (m.isEmpty()) return 0;
         var meeting = m.get();
+        String when = meeting.meetingAt().format(HHMM);
         for (Long r : meeting.receivers()) {
-            notifications.notify(r, NotificationType.MEETING_REMINDER,
-                    "곧 식사 약속이 있어요",
-                    meeting.meetingAt().format(HHMM) + " " + meeting.restaurant() + " 약속이 곧 시작돼요.",
-                    meeting.url(),
-                    "MEETING_REMINDER:" + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":" + r);
+            if (dayBefore) {
+                notifications.notify(r, NotificationType.MEETING_REMINDER,
+                        "내일 식사 약속이 있어요",
+                        "내일 " + when + " " + meeting.restaurant() + " 약속이 있어요. 못 가게 되면 미리 알려 주세요.",
+                        meeting.url(),
+                        "MEETING_REMINDER_D1:" + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":" + r);
+            } else {
+                notifications.notify(r, NotificationType.MEETING_REMINDER,
+                        "곧 식사 약속이 있어요",
+                        when + " " + meeting.restaurant() + " 약속이 1시간 안에 시작돼요.",
+                        meeting.url(),
+                        "MEETING_REMINDER:" + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":" + r);
+            }
         }
         return meeting.receivers().size();
     }

@@ -29,6 +29,7 @@ public class PostCommandService implements PostUseCase {
     private final PublishPostEvent publishPostEvent;
     private final DeletePost deletePost;
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository postRepository;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository memberRepository;
     private final Clock clock;
 
     @Override
@@ -39,6 +40,17 @@ public class PostCommandService implements PostUseCase {
         if (!meetingAt.isAfter(now)) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "만날 시간이 이미 지났어요. 시간을 다시 골라 주세요.");
+        }
+        // 모집 중인 공고는 한 사람당 1개(#461). 나의 공고 시트·마감·취소가 1개 기준이고, 모집이 2시간뿐이라
+        // 동시에 두 공고를 모으면 둘 다 지키기 어렵다. 같은 회원의 동시 요청은 회원 행 잠금으로 한 줄로 세운다.
+        // 잠금이 이 트랜잭션의 첫 읽기여야 아래 일반 읽기가 먼저 커밋된 공고를 본다(MySQL 반복 읽기 스냅샷은 첫 일반 읽기에서 잡힌다).
+        // 여기서 공고 행을 잠그지 않아야 마감 공고 재오픈(RoomLeaveService: 공고 → 회원 순)과 교착하지 않는다.
+        memberRepository.findByIdForUpdate(memberId.getId())
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.UNAUTHORIZED));
+        if (postRepository.existsOpenByMember(memberId.getId(), now)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "모집 중인 공고가 이미 있습니다.");
         }
         // 모집은 2시간 동안 받되, 만날 시간이 그보다 가까우면 만날 시간에 끝낸다.
         LocalDateTime recruitUntil = now.plusHours(2);

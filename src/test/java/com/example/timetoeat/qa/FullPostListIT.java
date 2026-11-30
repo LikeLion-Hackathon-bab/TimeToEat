@@ -65,7 +65,8 @@ class FullPostListIT extends QaIntegrationSupport {
     @Test
     void fullPostIsListedOnlyWhenAskedAndCanBeSubscribed() throws Exception {
         var a = member("작성"); var b = member("B"); var c = member("C");
-        var open = recruit(a, 3);
+        // 모집 중인 공고는 한 사람당 1개(#461). 모집 중 공고는 다른 사람이 올린다(a의 마감 공고가 다시 열려야 하므로)
+        var open = recruit(member("다른작성"), 3);
         var full = recruit(a, 1);
         mvc.perform(post("/api/v1/participate/{id}", full.getId()).with(as(b))).andExpect(status().isOk()); // 다 차서 마감
         var expired = recruit(a, 2);

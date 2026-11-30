@@ -38,6 +38,11 @@ updates:
     open-pull-requests-limit: 1
     commit-message:
       prefix: build
+    ignore:
+      # Java 25 는 미룬다(#471). Temurin 17 은 2027-10 까지 패치가 나오고, 25 로 바꿔도 메모리는 줄지 않았다.
+      # 17 안의 패치(예: 17.0.x 이미지 갱신)는 그대로 받는다.
+      - dependency-name: eclipse-temurin
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
