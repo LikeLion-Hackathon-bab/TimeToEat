@@ -234,15 +234,21 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
     @Test
     void createWithApprovalFlag() throws Exception {
         var a = member("작성");
+        var d = member("바로작성"); // 모집 중인 공고는 한 사람당 1개(#461)
         var when = seoulNow().plusDays(1).format(MIN);
         mvc.perform(post("/api/v1/posts").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"targetCount\":2,\"meetingAt\":\"" + when + "\",\"location\":\"역삼역\",\"message\":\"승인제\",\"approvalRequired\":true}"))
                 .andExpect(status().isCreated());
-        mvc.perform(post("/api/v1/posts").with(as(a)).contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/v1/posts").with(as(d)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"targetCount\":2,\"meetingAt\":\"" + when + "\",\"location\":\"역삼역\",\"message\":\"바로\"}"))
                 .andExpect(status().isCreated());
+        // 같은 사람이 하나 더 올리면 409와 사유 문구(화면이 이 문구로 안내를 고른다)
+        mvc.perform(post("/api/v1/posts").with(as(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"targetCount\":2,\"meetingAt\":\"" + when + "\",\"location\":\"역삼역\",\"message\":\"하나 더\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("모집 중인 공고가 이미 있습니다."));
         assertEquals(1, jdbc.queryForObject("select count(*) from post where member_id=? and approval_required=1", Integer.class, a.getId()));
-        assertEquals(1, jdbc.queryForObject("select count(*) from post where member_id=? and approval_required=0", Integer.class, a.getId()));
+        assertEquals(1, jdbc.queryForObject("select count(*) from post where member_id=? and approval_required=0", Integer.class, d.getId()));
         mvc.perform(get("/api/v1/posts").with(as(a)))
                 .andExpect(jsonPath("$.data[?(@.message=='승인제')].approvalRequired").value(true))
                 .andExpect(jsonPath("$.data[?(@.message=='바로')].approvalRequired").value(false));
