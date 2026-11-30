@@ -26,8 +26,6 @@ import static org.mockito.Mockito.*;
  * Socket seedFromAnnouncement는 첫 요청만 반영(room.service.ts:340)하므로 이후 입장(RoomEntryService)으로도 복구되지 않는다.
  * 이 테스트는 "소비자가 커밋보다 빠른" 순서를 결정적으로 만든다: 발행 호출 시점에 다른 스레드에서 실제 핸들러를 실행한다.
  */
-// PostExpirySchedulerIT 와 같은 시험 컨텍스트를 쓰도록 같은 속성을 둔다(컨텍스트가 늘면 DB 연결이 모자람)
-@org.springframework.test.context.TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
 class EventAfterCommitIT extends QaIntegrationSupport {
     @Autowired ParticipationUseCase participation;
     @Autowired CompletedEventHandler handler;

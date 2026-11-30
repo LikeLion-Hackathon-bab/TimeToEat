@@ -35,8 +35,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @DirtiesContext
 @AutoConfigureMockMvc
-// PostExpirySchedulerIT 와 같은 시험 컨텍스트를 쓰도록 같은 속성을 둔다(컨텍스트가 늘면 DB 연결이 모자람)
-@org.springframework.test.context.TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
 class BrokerDownParticipateIT extends QaIntegrationSupport {
     private static final ServerSocket DEAD_BROKER;
     static {
