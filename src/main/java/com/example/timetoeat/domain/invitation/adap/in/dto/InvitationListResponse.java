@@ -9,6 +9,8 @@ public record InvitationListResponse(
     String inviterProfileImageUrl,
     String message,
     LocalDateTime createdAt,
-    LocalDateTime expiresAt
+    LocalDateTime expiresAt,
+    /** 그룹 초대(#399)면 그룹 id, 1:1 초대면 null */
+    Long groupId
 ) {
 }

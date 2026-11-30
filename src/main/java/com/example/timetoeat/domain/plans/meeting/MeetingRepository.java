@@ -33,7 +33,7 @@ interface MeetingRepository extends JpaRepository<ConfirmedMeeting, Long> {
     }
 
     @Query("select count(m) from ConfirmedMeeting m join m.post p where p.id in :ids " +
-           "and p.meetingAt >= :from and p.meetingAt < :to")
+           "and p.meetingAt >= :from and p.meetingAt < :to and m.status = com.example.timetoeat.domain.plans.meeting.MeetingStatus.CONFIRMED")
     long countAmongBetween(@Param("ids") java.util.Collection<Long> ids, @Param("from") java.time.LocalDateTime from,
                            @Param("to") java.time.LocalDateTime to);
 }
