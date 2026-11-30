@@ -61,6 +61,7 @@ class MealSuggestionServiceTest {
         when(article.getMealDate()).thenReturn(NOW.toLocalDate());
         when(article.getMealTime()).thenReturn(LocalTime.of(12, 0));
         when(articles.findById(ARTICLE)).thenReturn(Optional.of(article));
+        when(articles.findByIdForUpdate(ARTICLE)).thenReturn(Optional.of(article));
         when(tags.findTaggedMemberIds(ARTICLE)).thenReturn(List.of(TAGGED));
         when(logs.findByArticle_IdAndMember_Id(anyLong(), anyLong())).thenReturn(Optional.empty());
         when(em.getReference(eq(MemberEntity.class), anyLong())).thenAnswer(i -> MemberEntity.builder().id(i.getArgument(1)).build());
@@ -235,7 +236,7 @@ class MealSuggestionServiceTest {
         service.choose(ARTICLE, AUTHOR, "01014004", null);
         var order = inOrder(suggestions, articles, logs);
         order.verify(suggestions).lockByArticleId(ARTICLE);
-        order.verify(articles).findById(ARTICLE);
+        order.verify(articles).findByIdForUpdate(ARTICLE); // 후보 → 글 순서(태그 수락과 차례로, #350)
         verify(suggestions, never()).findByArticle_Id(anyLong());
     }
 

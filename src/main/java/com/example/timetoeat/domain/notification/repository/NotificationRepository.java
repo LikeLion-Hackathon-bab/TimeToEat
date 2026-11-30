@@ -34,6 +34,21 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     Optional<Notification> findByIdAndReceiverId(Long id, Long receiverId);
 
+    boolean existsByIdAndReceiverId(Long id, Long receiverId);
+
+    /** 내 알림 한 건을 읽음으로. 이미 읽었거나 없으면 0. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Notification n set n.read = true, n.readAt = :now
+            where n.id = :id and n.receiverId = :receiverId and n.read = false
+            """)
+    int markReadIfUnread(@Param("id") Long id, @Param("receiverId") Long receiverId, @Param("now") LocalDateTime now);
+
+    /** 내 알림 한 건을 지운다. 지운 행 수(0 이면 없거나 이미 지움). */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from Notification n where n.id = :id and n.receiverId = :receiverId")
+    int deleteByIdAndReceiver(@Param("id") Long id, @Param("receiverId") Long receiverId);
+
     boolean existsByDedupKey(String dedupKey);
 
     /** 내 일반 알림 전부 읽음(동네 소식 제외). */

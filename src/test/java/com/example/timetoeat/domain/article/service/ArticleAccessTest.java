@@ -33,7 +33,7 @@ class ArticleAccessTest {
         when(a.getAuthor()).thenReturn(MemberEntity.builder().id(AUTHOR).build());
         when(friends.areFriends(FRIEND, AUTHOR)).thenReturn(true);
         when(articles.findById(10L)).thenReturn(Optional.of(a));
-        when(tags.findTaggedMemberIdsByArticleId(10L)).thenReturn(List.of(TAGGED));
+        when(tags.isOpenlyTagged(10L, TAGGED)).thenReturn(true);
         return a;
     }
 
@@ -73,6 +73,17 @@ class ArticleAccessTest {
     void 친구가_아니면_글이_없는_것처럼_답한다() {
         CustomException e = assertThrows(CustomException.class, () -> access.requireView(STRANGER, article()));
         assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
+
+    @Test
+    void 나만_보기_글은_작성자만_본다() {
+        Article a = article();
+        when(a.isPrivate()).thenReturn(true);
+        assertDoesNotThrow(() -> access.requireView(AUTHOR, a));
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            CustomException e = assertThrows(CustomException.class, () -> access.requireView(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
     }
 
     @Test
