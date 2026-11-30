@@ -100,6 +100,10 @@ class CouponPersistenceIT extends QaIntegrationSupport {
         var rr = new ResourceDatabasePopulator(new FileSystemResource("db/referral_reward.sql"));
         rr.setContinueOnError(true);
         rr.execute(dataSource);
+        // #355 의 사용 조건 열
+        var cr = new ResourceDatabasePopulator(new FileSystemResource("db/coupon_redemption.sql"));
+        cr.setContinueOnError(true);
+        cr.execute(dataSource);
 
         long me = member("쿠폰6").getId();
         long reward = command.issueRewardCoupon(me, "INVITE").getCouponId();

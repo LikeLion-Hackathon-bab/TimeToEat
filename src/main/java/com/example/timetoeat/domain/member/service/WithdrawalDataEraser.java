@@ -43,6 +43,9 @@ public class WithdrawalDataEraser {
             new String[]{"menu_recommendation", "DELETE FROM menu_recommendation WHERE member_id = :id"},
             new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
+            // 쿠폰 사용 코드(#355)는 쿠폰을 가리키므로 쿠폰보다 먼저
+            new String[]{"coupon_redemption", "DELETE FROM coupon_redemption WHERE member_id = :id"},
+            new String[]{"merchant_staff", "DELETE FROM merchant_staff WHERE member_id = :id"},
             // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.
             // 누가 일으켰는지는 중복 방지 키(dedup_key)나 주소로 찾는다(NotificationTriggerRecorder 의 키 모양과 같다).
             // 내 글·댓글을 지우기 전에 돈다.
