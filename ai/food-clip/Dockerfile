@@ -5,7 +5,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY data/meta.json tools/fetch_model.py ./
 # 리비전을 고정해 받는다. 이미지 쪽 가중치(약 370MB)만 남긴다.
-RUN python fetch_model.py meta.json /models/vision && rm -rf /root/.cache/huggingface
+# safetensors 0.8 은 파일을 0600 으로 만든다. 실행 사용자(app)가 읽을 수 있게 권한을 연다.
+RUN python fetch_model.py meta.json /models/vision && chmod -R a+rX /models && rm -rf /root/.cache/huggingface
 
 FROM python:3.13-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf FOOD_CLIP_MODEL=/models/vision
