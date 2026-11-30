@@ -17,6 +17,10 @@ import java.util.Optional;
 
 public interface ArticleRepository extends JpaRepository<Article, Long> {
 
+    // 지금 글 사진 주소. 늦게 끝난 메뉴 인식이 바뀌기 전 사진 것인지 볼 때 쓴다(#423).
+    @Query("select a.imageUrl from Article a where a.id = :id")
+    Optional<String> findImageUrlById(@Param("id") Long id);
+
     // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순. from·to 둘 다 포함한다.
     // to(지금)보다 뒤에 만든 글은 뺀다. 서버 시계가 어긋나 미래 시각으로 저장된 글이 맨 위에 뜨지 않게 한다.
     // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347). 내가 숨긴 글은 뺀다(#348).

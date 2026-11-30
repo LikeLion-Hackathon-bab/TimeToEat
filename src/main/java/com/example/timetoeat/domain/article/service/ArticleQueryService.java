@@ -145,8 +145,9 @@ public class ArticleQueryService {
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
         boolean hidden = feedHideRepository.existsByMember_IdAndArticle_Id(loginId, articleId);
-
-        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId), hidden);
+        List<Long> editTags = a.getAuthor().getId().equals(loginId)
+                ? tagRepository.findOpenTaggedMemberIdsByArticleId(articleId) : null;
+        return ArticleDetailResponse.from(a, likedByMe, tagRepository.findTaggedMemberIdsByArticleId(articleId), hidden, editTags);
     }
 
     /** 댓글 + 대댓글. 차단 관계(어느 쪽이든)인 회원의 댓글은 빼고, 그 댓글에 달린 답글도 같이 뺀다. */

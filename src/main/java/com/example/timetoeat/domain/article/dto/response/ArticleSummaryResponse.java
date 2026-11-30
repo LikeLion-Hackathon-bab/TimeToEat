@@ -41,6 +41,9 @@ public class ArticleSummaryResponse {
     // 사진을 올린 방법(CAMERA/ALBUM). 이 값이 저장되기 전 글은 null.
     private UploadMethod method;
 
+    // 마지막으로 고친 시각. 고친 적 없으면 null(#423).
+    private LocalDateTime editedAt;
+
     // 공개 범위(FRIENDS/PRIVATE)
     private ArticleVisibility visibility;
 
@@ -50,7 +53,8 @@ public class ArticleSummaryResponse {
                                    ArticleDetailResponse.RestaurantInfo restaurant,
                                    int likeCount, int commentCount, boolean likedByMe,
                                    LocalDateTime createdAt, LocalDateTime expiresAt,
-                                   List<Long> taggedMemberIds, UploadMethod method, ArticleVisibility visibility) {
+                                   List<Long> taggedMemberIds, UploadMethod method, LocalDateTime editedAt,
+                                   ArticleVisibility visibility) {
 
         this.articleId = articleId;
         this.authorId = authorId;
@@ -67,6 +71,7 @@ public class ArticleSummaryResponse {
         this.expiresAt = expiresAt;
         this.taggedMemberIds = taggedMemberIds;
         this.method = method;
+        this.editedAt = editedAt;
         this.visibility = visibility;
     }
 
@@ -88,6 +93,7 @@ public class ArticleSummaryResponse {
                 .expiresAt(article.getExpiresAt())
                 .taggedMemberIds(taggedMemberIds)
                 .method(article.getMethod())
+                .editedAt(article.getEditedAt())
                 .visibility(article.getVisibility())
                 .build();
     }
