@@ -54,4 +54,10 @@ public final class NotificationEvents {
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
+
+    /** 친구 요청을 새로 보냄(이미 대기 중인 요청을 다시 누른 것은 발행하지 않음). */
+    public record FriendRequested(Long requestId, Long requesterId, Long receiverId) {}
+
+    /** 친구 요청 수락. */
+    public record FriendRequestAccepted(Long requestId, Long requesterId, Long receiverId) {}
 }

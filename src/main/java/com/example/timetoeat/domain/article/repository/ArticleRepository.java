@@ -19,23 +19,56 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     // 홈 피드(F09): 주어진 작성자들(나 + 친구)의 생성 24h 이내 글 + 최신순. from·to 둘 다 포함한다.
     // to(지금)보다 뒤에 만든 글은 뺀다. 서버 시계가 어긋나 미래 시각으로 저장된 글이 맨 위에 뜨지 않게 한다.
+    // 내 글은 공개 범위와 상관없이, 친구 글은 친구 공개(FRIENDS)만 보인다(#347). 내가 숨긴 글은 뺀다(#348).
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdInAndCreatedAtBetween(Collection<Long> authorIds, LocalDateTime from, LocalDateTime to, Pageable pageable);
+    @Query(value = """
+            select a from Article a
+            where a.author.id in :authorIds
+              and a.createdAt between :from and :to
+              and a.hiddenAt is null
+              and (a.author.id = :meId
+                   or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+              and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
+            """,
+            countQuery = """
+            select count(a) from Article a
+            where a.author.id in :authorIds
+              and a.createdAt between :from and :to
+              and a.hiddenAt is null
+              and (a.author.id = :meId
+                   or a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS)
+              and not exists (select 1 from ArticleFeedHide h where h.article = a and h.member.id = :meId)
+            """)
+    Page<Article> findHomeFeed(@Param("meId") Long meId, @Param("authorIds") Collection<Long> authorIds,
+                               @Param("from") LocalDateTime from, @Param("to") LocalDateTime to, Pageable pageable);
 
     // 프로필(내 밥그릇 포함): 특정 작성자의 전체 글 + 최신순
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_Id(Long authorId, Pageable pageable);
+    Page<Article> findByAuthor_IdAndHiddenAtIsNull(Long authorId, Pageable pageable);
+
+    // 친구가 보는 밥그릇: 나만 보기 글은 뺀다(#347)
+    @EntityGraph(attributePaths = "author")
+    Page<Article> findByAuthor_IdAndVisibilityAndHiddenAtIsNull(Long authorId, com.example.timetoeat.domain.article.entity.ArticleVisibility visibility,
+                                               Pageable pageable);
+
+    /** 공개 범위만 바꾼다. 좋아요·댓글 수와 @Version 을 건드리지 않는다. 글쓴이 글이 아니면 0. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update Article a set a.visibility = :visibility where a.id = :id and a.author.id = :authorId")
+    int updateVisibility(@Param("id") Long id, @Param("authorId") Long authorId,
+                         @Param("visibility") com.example.timetoeat.domain.article.entity.ArticleVisibility visibility);
 
     // 내 식사 목록(#357): 특정 작성자의 글 중 식사 날짜가 기간 안(양끝 포함)
     @EntityGraph(attributePaths = "author")
-    Page<Article> findByAuthor_IdAndMealDateBetween(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
+    Page<Article> findByAuthor_IdAndMealDateBetweenAndHiddenAtIsNull(Long authorId, LocalDate from, LocalDate to, Pageable pageable);
 
-    // 내가 태그된 남의 글(#357). from/to 가 null 이면 기간 제한 없음. 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
+    // 내가 태그를 수락한 남의 글(#357, 수락 전·거절은 빠짐). from/to 가 null 이면 기간 제한 없음. 나만 보기 글(#347)과 차단 관계(어느 쪽이든)인 작성자의 글은 뺀다
     @EntityGraph(attributePaths = "author")
     @Query(value = """
             select a from Article a
             where a.author.id <> :memberId
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and a.hiddenAt is null
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
+              and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
                      or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
@@ -45,7 +78,9 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
             countQuery = """
             select count(a) from Article a
             where a.author.id <> :memberId
-              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId)
+              and a.hiddenAt is null
+              and exists (select t.id from ArticleTag t where t.article = a and t.taggedMember.id = :memberId and t.status = com.example.timetoeat.domain.article.entity.TagStatus.ACCEPTED)
+              and a.visibility = com.example.timetoeat.domain.article.entity.ArticleVisibility.FRIENDS
               and not exists (select mb.blockerId from MemberBlock mb
                   where (mb.blockerId = :memberId and mb.blockedId = a.author.id)
                      or (mb.blockerId = a.author.id and mb.blockedId = :memberId))
@@ -88,6 +123,11 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
                                     @Param("to") LocalDateTime toExclusive);
 
     // 좋아요·댓글 수는 엔티티 필드 대신 원자 UPDATE 로 바꾼다. 동시에 눌러도 @Version 충돌(500)이 나지 않고 개수가 맞는다.
+    /** 관리자 숨김·복구. 이 칸만 바꿔 좋아요·댓글 수를 덮어쓰지 않는다. */
+    @Modifying(flushAutomatically = true)
+    @Query("update Article a set a.hiddenAt = :at where a.id = :id")
+    int updateHiddenAt(@Param("id") Long id, @Param("at") java.time.LocalDateTime at);
+
     @Modifying(flushAutomatically = true)
     @Query("update Article a set a.likeCount = a.likeCount + 1 where a.id = :id")
     int increaseLikeCount(@Param("id") Long id);
@@ -102,7 +142,7 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
 
     /** 댓글 수를 실제 행 수로 맞춘다. 글 행을 잠근 뒤에 부른다. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id) where a.id = :id", nativeQuery = true)
+    @Query(value = "update article a set a.comment_count = (select count(*) from article_comment c where c.article_id = a.id and c.deleted_at is null) where a.id = :id", nativeQuery = true)
     int syncCommentCount(@Param("id") Long id);
 
     // 좋아요·댓글 쓰기 전에 글 행을 먼저 잠근다. 자식 행(article_like, article_comment)을 넣으면 MySQL이 외래 키 검사로

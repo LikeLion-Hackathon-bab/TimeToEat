@@ -119,6 +119,8 @@ public class SecurityConfig {
                                 "/api/v1/meetings/invitations/*/result",
                                 "/api/v1/meetings/invitation-groups/*/result"
                         ).permitAll()
+                        // 관리자 API. 서비스에서 DB 역할도 다시 본다(역할을 내린 뒤 남은 토큰 대비)
+                        .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 );
 

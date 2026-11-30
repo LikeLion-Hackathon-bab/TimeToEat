@@ -39,14 +39,14 @@ public class NotificationTriggerRecorder {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    // 1. 식사 인증에 태그됨
+    // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
-                    author + "님이 함께한 식사를 올렸어요.",
+                    author + "님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.",
                     "/post/" + articleId,
                     "POST_TAGGED:" + articleId + ":" + tagged);
         }
@@ -236,6 +236,24 @@ public class NotificationTriggerRecorder {
                 nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요.",
                 "/profile",
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
+    }
+
+    // 친구 요청 받음(#352). 취소 뒤 다시 보내도 하루에 한 번만 알린다
+    public void onFriendRequested(FriendRequested e) {
+        notifications.notify(e.receiverId(), NotificationType.FRIEND_REQUEST_RECEIVED,
+                "친구 요청이 왔어요",
+                nameOf(e.requesterId()) + "님이 친구 요청을 보냈어요.",
+                "/friends/requests",
+                "FRIEND_REQUEST_RECEIVED:" + e.requesterId() + ":" + e.receiverId() + ":" + LocalDate.now(clock));
+    }
+
+    // 친구 요청 수락됨(#352). 거절·취소는 알리지 않는다
+    public void onFriendAccepted(FriendRequestAccepted e) {
+        notifications.notify(e.requesterId(), NotificationType.FRIEND_REQUEST_ACCEPTED,
+                "친구가 됐어요",
+                nameOf(e.receiverId()) + "님이 친구 요청을 수락했어요.",
+                "/friend-profile?memberId=" + e.receiverId(),
+                "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
     }
 
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날

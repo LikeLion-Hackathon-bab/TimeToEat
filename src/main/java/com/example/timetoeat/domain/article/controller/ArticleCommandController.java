@@ -1,7 +1,10 @@
 package com.example.timetoeat.domain.article.controller;
 
+import com.example.timetoeat.domain.article.dto.request.ChangeVisibilityRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateArticleRequest;
 import com.example.timetoeat.domain.article.dto.request.CreateCommentRequest;
+import com.example.timetoeat.domain.article.dto.request.UpdateCommentRequest;
+import com.example.timetoeat.domain.article.dto.response.CommentResponse;
 import com.example.timetoeat.domain.article.dto.response.ArticleLikeToggleResponse;
 import com.example.timetoeat.domain.article.service.ArticleCommandService;
 import jakarta.validation.Valid;
@@ -51,6 +54,36 @@ public class ArticleCommandController {
         }
 
         return ResponseEntity.created(uriComponentsBuilder.path("/api/v1/articles/{id}").buildAndExpand(id).toUri()).build();
+    }
+
+    // 공개 범위 바꾸기 (글쓴이만). FRIENDS = 친구 공개, PRIVATE = 나만 보기
+    @PatchMapping("/{articleId}/visibility")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changeVisibility(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody ChangeVisibilityRequest changeVisibilityRequest,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.changeVisibility(articleId, meId, changeVisibilityRequest.getVisibility());
+    }
+
+    // 내 홈 피드에서 숨기기 / 되돌리기
+    @PostMapping("/{articleId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void hide(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.hideFromMyFeed(articleId, meId);
+    }
+
+    @DeleteMapping("/{articleId}/hide")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unhide(
+            @PathVariable @Positive Long articleId,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        articleCommandService.unhideFromMyFeed(articleId, meId);
     }
 
     // 게시글 삭제 (작성자만)
@@ -103,6 +136,17 @@ public class ArticleCommandController {
         Long id = articleCommandService.addComment(articleId, meId, createCommentRequest);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(id);
+    }
+
+    // 댓글 고치기 (댓글 쓴 사람만)
+    @PatchMapping("/{articleId}/comments/{commentId}")
+    public CommentResponse updateComment(
+            @PathVariable @Positive Long articleId,
+            @PathVariable @Positive Long commentId,
+            @Valid @RequestBody UpdateCommentRequest updateCommentRequest,
+            @AuthenticationPrincipal(expression = "memberId") Long meId
+    ) {
+        return articleCommandService.updateComment(articleId, commentId, meId, updateCommentRequest);
     }
 
     // 댓글 삭제 (글 소유자: 모든 댓글 가능, 댓글 작성자: 본인 댓글만 가능)
