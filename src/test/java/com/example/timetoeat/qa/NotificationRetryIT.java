@@ -133,6 +133,6 @@ class NotificationRetryIT extends QaIntegrationSupport {
 
     private int deadLetters() {
         var info = admin.getQueueInfo(RabbitDeadLetterConfig.DEAD_LETTER_QUEUE);
-        return info == null ? 0 : info.getMessageCount();
+        return info == null ? 0 : Math.toIntExact(info.getMessageCount());
     }
 }

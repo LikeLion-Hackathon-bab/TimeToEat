@@ -2,8 +2,9 @@ package com.example.timetoeat.infra.push;
 
 import com.example.timetoeat.domain.push.entity.PushToken;
 import com.example.timetoeat.domain.push.repository.PushTokenRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.Jwts;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -140,7 +141,7 @@ public class FcmHttpV1PushSender implements PushSender {
         JsonNode err;
         try {
             err = om.readTree(body == null || body.isBlank() ? "{}" : body).path("error");
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             return false;
         }
         boolean unregistered = false;
@@ -196,7 +197,7 @@ public class FcmHttpV1PushSender implements PushSender {
         JsonNode n;
         try {
             n = om.readTree(r.body());
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("토큰 응답을 해석하지 못했습니다.");
         }
         String value = n.path("access_token").asText("");
@@ -208,7 +209,7 @@ public class FcmHttpV1PushSender implements PushSender {
     private String write(Object o) {
         try {
             return om.writeValueAsString(o);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException(e);
         }
     }

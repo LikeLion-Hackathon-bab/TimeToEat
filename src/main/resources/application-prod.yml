@@ -24,7 +24,7 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          max-attempts: 5
+          max-retries: 4   # 처음 1번 + 다시 4번 = 5번 (Boot 4 에서 max-attempts 가 max-retries 로 바뀜)
           initial-interval: 1s
           multiplier: 3
           max-interval: 10s

@@ -1,6 +1,9 @@
 server:
   port: 8080
-  forward-headers-strategy: framework
+  request:
+    header:
+      forwarded:
+        strategy: framework
 
 spring:
   config:
@@ -18,6 +21,15 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
+
+  # Boot 4 는 Jackson 3 을 쓴다. Jackson 3 기본값(정렬·null 처리 등)이 바뀌어 화면이 받는 JSON 이 달라지지 않게
+  # Boot 3(Jackson 2) 때 기본값을 그대로 쓴다.
+  # Boot 3 는 생성자 인자 이름으로 객체를 만드는 모듈(ParameterNames)을 넣어 줬다. Jackson 2 기본값은 이걸 꺼서 다시 켠다
+  # (Rabbit 이벤트 Post 처럼 기본 생성자가 없는 클래스를 읽는다).
+  jackson:
+    use-jackson2-defaults: true
+    mapper:
+      detect-parameter-names: true
 
   data:
     redis:

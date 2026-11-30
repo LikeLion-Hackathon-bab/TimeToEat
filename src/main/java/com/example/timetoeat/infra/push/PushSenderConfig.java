@@ -1,7 +1,7 @@
 package com.example.timetoeat.infra.push;
 
 import com.example.timetoeat.domain.push.repository.PushTokenRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
