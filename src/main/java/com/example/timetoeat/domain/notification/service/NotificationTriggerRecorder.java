@@ -184,14 +184,14 @@ public class NotificationTriggerRecorder {
 
     // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
     public void onLeft(MeetingLeft e) {
-        meeting(RoomKind.ANNOUNCEMENT, e.roomId(), false).ifPresent(m -> {
+        meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
                     + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.leftBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_LEFT,
                         "참가자가 약속에서 빠졌어요", body, m.url(),
-                        "MEETING_LEFT:A:" + e.roomId() + ":" + e.leftBy() + ":" + r);
+                        "MEETING_LEFT:" + m.code() + ":" + e.roomId() + ":" + e.leftBy() + ":" + r);
             }
         });
     }
@@ -209,7 +209,7 @@ public class NotificationTriggerRecorder {
                 + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION, id);
         for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
-                + "where meeting_at > ? and meeting_at <= ?", Long.class, now, until))
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, now, until))
             sent += remind(RoomKind.INVITATION_GROUP, id);
         return sent;
     }
@@ -306,7 +306,7 @@ public class NotificationTriggerRecorder {
                     announcementMembers(id, ((Number) row.get("member_id")).longValue())));
         }
         if (kind == RoomKind.INVITATION_GROUP) {
-            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?", id);
+            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?" + onlyConfirmed, id);
             if (rows.isEmpty()) return Optional.empty();
             var row = rows.get(0);
             return Optional.of(new Meeting("G", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),

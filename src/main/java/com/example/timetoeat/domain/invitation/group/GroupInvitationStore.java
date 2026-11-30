@@ -37,7 +37,10 @@ public class GroupInvitationStore {
     public record Member(long invitationId, long inviteeId, String name, String profileImageUrl,
                          String status, LocalDateTime expiresAt) {}
 
-    public record Result(LocalDateTime meetingAt, String location, String restaurant) {}
+    /** status: CONFIRMED | CANCELLED(#441). */
+    public record Result(LocalDateTime meetingAt, String location, String restaurant, String status) {
+        public boolean cancelled() { return "CANCELLED".equals(status); }
+    }
 
     private static final String COLS = "g.id, g.inviter_id, g.message, g.status, g.close_reason, g.created_at, g.expires_at, g.confirmed_at";
 
@@ -161,8 +164,26 @@ public class GroupInvitationStore {
     }
 
     public Optional<Result> result(long groupId) {
-        return jdbc.query("select meeting_at, location, restaurant from confirmed_invitation_group_meeting where group_id = :gid",
-                Map.of("gid", groupId), (rs, n) -> new Result(time(rs, 1), rs.getString(2), rs.getString(3))).stream().findFirst();
+        return jdbc.query("select meeting_at, location, restaurant, status from confirmed_invitation_group_meeting where group_id = :gid",
+                Map.of("gid", groupId), (rs, n) -> new Result(time(rs, 1), rs.getString(2), rs.getString(3), rs.getString(4)))
+                .stream().findFirst();
+    }
+
+    /** 그룹 밥약 취소(#441). 그룹 행을 잠근 뒤 부른다. reason: BY_MEMBER | TOO_FEW_MEMBERS. */
+    public void cancelMeeting(long groupId, long by, String reason, LocalDateTime at) {
+        jdbc.update("update confirmed_invitation_group_meeting set status = 'CANCELLED', cancelled_by = :by, cancel_reason = :reason, "
+                        + "cancelled_at = :at where group_id = :gid and status = 'CONFIRMED'",
+                new MapSqlParameterSource().addValue("gid", groupId).addValue("by", by).addValue("reason", reason).addValue("at", at));
+    }
+
+    /** 마이페이지 통계: viewer 가 명단에 있는 취소되지 않은 그룹 밥약 중 만날 시각이 [from, to) 인 것. */
+    public long countVisibleBetween(long viewer, LocalDateTime from, LocalDateTime to) {
+        Long n = jdbc.queryForObject("select count(*) from confirmed_invitation_group_meeting c join invitation_group g on g.id = c.group_id "
+                        + "where c.status = 'CONFIRMED' and c.meeting_at >= :from and c.meeting_at < :to and (g.inviter_id = :viewer or exists ("
+                        + "  select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                        + "  where gm.group_id = g.id and i.invitee_id = :viewer and i.status = 'APPROVED'))",
+                new MapSqlParameterSource().addValue("viewer", viewer).addValue("from", from).addValue("to", to), Long.class);
+        return n == null ? 0 : n;
     }
 
     /** 마감이 지났는데 아직 답 받는 중인 그룹. 정리 작업이 부른다. */
