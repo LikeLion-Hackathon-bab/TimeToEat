@@ -25,10 +25,12 @@ public class NotificationCommandService {
     private final PushSender pushSender;
     private final DeletedNotificationKeys deletedKeys;
     private final Clock clock;
+    private final NotificationSettingService settings;
 
     /**
      * 일반 알림 1건 생성. 같은 dedupKey 가 이미 있거나 회원이 지운 적이 있으면 만들지 않는다(RabbitMQ 재전달·리마인더 재실행 대비).
      * 생성 후 웹 푸시 발송을 시도한다(실패해도 알림 저장은 유지).
+     * 회원이 알림 설정에서 끈 묶음·방해 금지 시간·광고 미동의면 푸시만 건너뛴다. 알림함에는 남는다.
      * 트랜잭션을 두지 않는다: 중복 키 충돌을 잡아도 바깥 트랜잭션이 rollback-only 가 되지 않게
      * saveAndFlush 가 자기 트랜잭션에서 끝나도록 한다.
      */
@@ -44,6 +46,10 @@ public class NotificationCommandService {
                     .build());
         } catch (DataIntegrityViolationException duplicate) {
             log.debug("notification skipped (unique) key={}", dedupKey);
+            return;
+        }
+        if (!settings.allowsPush(receiverId, type)) {
+            log.debug("push skipped by setting receiver={} type={}", receiverId, type);
             return;
         }
         try {

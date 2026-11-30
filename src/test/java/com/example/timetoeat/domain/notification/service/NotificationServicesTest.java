@@ -27,6 +27,7 @@ class NotificationServicesTest {
 
     private NotificationRepository repo;
     private PushSender push;
+    private NotificationSettingService settings;
     private NotificationCommandService command;
     private NotificationQueryService query;
 
@@ -34,7 +35,9 @@ class NotificationServicesTest {
     void setUp() {
         repo = mock(NotificationRepository.class);
         push = mock(PushSender.class);
-        command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        settings = mock(NotificationSettingService.class);
+        when(settings.allowsPush(anyLong(), any())).thenReturn(true);
+        command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST), settings);
         query = new NotificationQueryService(repo);
     }
 
@@ -55,9 +58,17 @@ class NotificationServicesTest {
     }
 
     @Test
+    void pushOffBySettingStillSavesTheNotification() {
+        when(settings.allowsPush(5L, NotificationType.POST_LIKED)).thenReturn(false);
+        command.notify(5L, NotificationType.POST_LIKED, "제목", "본문", "/post/1", "K2");
+        verify(repo).saveAndFlush(any());
+        verifyNoInteractions(push);
+    }
+
+    @Test
     void nullReceiverDoesNothing() {
         command.notify(null, NotificationType.INVITATION_SENT, "t", "b", "/u", "K");
-        verifyNoInteractions(repo, push);
+        verifyNoInteractions(repo, push, settings);
     }
 
     @Test
