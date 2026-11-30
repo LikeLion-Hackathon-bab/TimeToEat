@@ -259,9 +259,9 @@ class NotificationTypesIT extends QaIntegrationSupport {
         await(inviter.getId(), "MEETING_CONFIRMED", 1);
     }
 
-    // 11. MEETING_REMINDER: 30분 안쪽만, 두 번 돌아도 1회
+    // 11. MEETING_REMINDER: 1시간 안쪽만, 두 번 돌아도 1회
     @Test
-    void reminderGoesOnceForMeetingsWithin30Minutes() throws Exception {
+    void reminderGoesOnceForMeetingsWithinAnHour() throws Exception {
         var now = LocalDateTime.now(SEOUL).withNano(0);
         var owner = member("고은서"); var friend = member("홍시윤");
         var soon = savePost(owner, 1, Status.CLOSED, now.minusHours(1), now.plusMinutes(20));
@@ -275,9 +275,38 @@ class NotificationTypesIT extends QaIntegrationSupport {
         for (var who : List.of(owner, friend)) {
             var n = await(who.getId(), "MEETING_REMINDER", 1).get(0);
             assertEquals("곧 식사 약속이 있어요", n.get("title"));
-            assertEquals(now.plusMinutes(20).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 덮밥집 약속이 곧 시작돼요.", n.get("body"));
+            assertEquals(now.plusMinutes(20).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 덮밥집 약속이 1시간 안에 시작돼요.", n.get("body"));
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + soon.getId(), n.get("url"));
         }
+    }
+
+    // 11-1. 전날 알림: 20~22시에만, 다음 날 확정 약속만, 취소된 약속은 빼고, 여러 번 돌아도 1회
+    @Test
+    void dayBeforeReminderGoesOnceInTheEveningForTomorrowsMeetings() throws Exception {
+        var today = LocalDate.now(SEOUL);
+        var tomorrowNoon = today.plusDays(1).atTime(12, 0);
+        var owner = member("전날알림"); var friend = member("전날친구"); var other = member("모레모집");
+        var tomorrow = savePost(owner, 1, Status.CLOSED, LocalDateTime.now().minusHours(1), tomorrowNoon);
+        participations.save(new ParticipationEntity(tomorrow, friend));
+        jdbc.update("insert into confirmed_meeting(post_id, restaurant) values (?, '국밥집')", tomorrow.getId());
+        var cancelled = savePost(owner, 1, Status.CLOSED, LocalDateTime.now().minusHours(1), tomorrowNoon.plusHours(6));
+        jdbc.update("insert into confirmed_meeting(post_id, restaurant, status) values (?, '취소집', 'CANCELLED')", cancelled.getId());
+        var dayAfter = savePost(other, 1, Status.CLOSED, LocalDateTime.now().minusHours(1), tomorrowNoon.plusDays(1));
+        jdbc.update("insert into confirmed_meeting(post_id, restaurant) values (?, '모레집')", dayAfter.getId());
+
+        recorder.remindDayBefore(today.atTime(19, 59));
+        recorder.remindDayBefore(today.atTime(22, 0));
+        assertTrue(rows(owner.getId(), "MEETING_REMINDER").isEmpty(), "20시 전·22시 뒤에는 안 보냄");
+
+        recorder.remindDayBefore(today.atTime(20, 0));
+        recorder.remindDayBefore(today.atTime(21, 30)); // 재시작·여러 대여도 한 번
+        for (var who : List.of(owner, friend)) {
+            var n = await(who.getId(), "MEETING_REMINDER", 1).get(0);
+            assertEquals("내일 식사 약속이 있어요", n.get("title"));
+            assertEquals("내일 12:00 국밥집 약속이 있어요. 못 가게 되면 미리 알려 주세요.", n.get("body"));
+            assertEquals("/meeting?type=ANNOUNCEMENT&id=" + tomorrow.getId(), n.get("url"));
+        }
+        assertTrue(rows(other.getId(), "MEETING_REMINDER").isEmpty(), "모레 약속은 아직 안 보냄");
     }
 
     // 12. REFERRAL_ACTIVITY + 14. COUPON_ISSUED (추천 코드 등록 뒤 첫 밥 인증 보상)

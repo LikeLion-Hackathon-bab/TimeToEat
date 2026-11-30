@@ -10,7 +10,7 @@ class MeetingServiceTest {
     private final MeetingRepository repository = mock(MeetingRepository.class);
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository posts =
             mock(com.example.timetoeat.domain.post.adap.out.persistence.PostRepository.class);
-    private final MeetingService service = new MeetingService(repository, null, posts, null, null, e -> {}, java.time.Clock.system(java.time.ZoneId.of("Asia/Seoul")), null, null, null);
+    private final MeetingService service = new MeetingService(repository, null, posts, null, null, e -> {}, java.time.Clock.system(java.time.ZoneId.of("Asia/Seoul")), null, null, null, null);
 
     @Test void repeatedConfirmationCanOnlyAcknowledgeTheSameRestaurant() {
         var stored = mock(ConfirmedMeeting.class);
@@ -19,15 +19,15 @@ class MeetingServiceTest {
         var post = mock(com.example.timetoeat.domain.post.adap.out.persistence.PostEntity.class);
         when(post.getStatus()).thenReturn(com.example.timetoeat.domain.post.domain.Status.CLOSED);
         when(posts.findForUpdate(12L)).thenReturn(Optional.of(post));
-        assertDoesNotThrow(() -> service.record(12, "초밥집"));
-        var conflict = assertThrows(MeetingService.AlreadyConfirmed.class, () -> service.record(12, "다른 식당"));
+        assertDoesNotThrow(() -> service.record(12, "초밥집", null));
+        var conflict = assertThrows(MeetingService.AlreadyConfirmed.class, () -> service.record(12, "다른 식당", null));
         assertEquals(new MeetingService.StoredRestaurant("초밥집"), conflict.stored);
     }
 
     @Test void resultForAMissingPostIsNotFound() {
         when(posts.findForUpdate(99L)).thenReturn(Optional.empty());
         assertEquals(404, assertThrows(ResponseStatusException.class,
-                () -> service.record(99, "초밥집")).getStatusCode().value());
+                () -> service.record(99, "초밥집", null)).getStatusCode().value());
         verifyNoInteractions(repository);
     }
 
@@ -36,7 +36,7 @@ class MeetingServiceTest {
         when(post.getStatus()).thenReturn(com.example.timetoeat.domain.post.domain.Status.OPEN);
         when(posts.findForUpdate(7L)).thenReturn(Optional.of(post));
         assertEquals(409, assertThrows(ResponseStatusException.class,
-                () -> service.record(7, "초밥집")).getStatusCode().value());
+                () -> service.record(7, "초밥집", null)).getStatusCode().value());
         verifyNoInteractions(repository);
     }
 
