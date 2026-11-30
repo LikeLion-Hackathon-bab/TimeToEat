@@ -19,7 +19,9 @@ import static jakarta.persistence.FetchType.LAZY;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Table(name = "member_coupon",
-        indexes = @Index(name = "idx_member_coupon_member", columnList = "member_id"))
+        indexes = @Index(name = "idx_member_coupon_member", columnList = "member_id"),
+        // 같은 보상(예: REFERRAL:12:INVITEE)은 한 장만. NULL 은 여러 행 가능(#354)
+        uniqueConstraints = @UniqueConstraint(name = "uk_member_coupon_source_key", columnNames = "source_key"))
 @Entity
 public class MemberCoupon extends BaseTimeEntity {
 
@@ -53,9 +55,33 @@ public class MemberCoupon extends BaseTimeEntity {
     @Column(name = "thumbnail_url", length = 500)
     private String thumbnailUrl;
 
+    /** 이 가맹점에서만 사용. NULL = 모든 가맹점(#355) */
+    @Column(name = "merchant_id")
+    private Long merchantId;
+
+    /** 이 날짜부터 사용(KST). NULL = 발급 즉시 */
+    @Column(name = "valid_from")
+    private LocalDate validFrom;
+
+    /** 하루 중 사용 시간대(KST). 둘 다 있을 때만 적용, until 은 그 시각 전까지. from > until 이면 자정을 넘긴다 */
+    @Column(name = "usable_from")
+    private java.time.LocalTime usableFrom;
+
+    @Column(name = "usable_until")
+    private java.time.LocalTime usableUntil;
+
+    /** 최소 주문 금액(원). 직원이 확인하고 체크한다. 결제는 다루지 않는다 */
+    @Column(name = "min_order_amount")
+    private Integer minOrderAmount;
+
+    /** 지급 키. 어떤 보상으로 나간 쿠폰인지. 같은 키로 두 번 발급되지 않는다(#354). */
+    @Column(name = "source_key", length = 64)
+    private String sourceKey;
+
     @Builder
     private MemberCoupon(MemberEntity member, String title, String shopName, CouponType type,
-                         String conditionText, LocalDate expiresAt, LocalDateTime usedAt, String thumbnailUrl) {
+                         String conditionText, LocalDate expiresAt, LocalDateTime usedAt, String thumbnailUrl,
+                         String sourceKey) {
         this.member = member;
         this.title = title;
         this.shopName = shopName;
@@ -64,6 +90,7 @@ public class MemberCoupon extends BaseTimeEntity {
         this.expiresAt = expiresAt;
         this.usedAt = usedAt;
         this.thumbnailUrl = thumbnailUrl;
+        this.sourceKey = sourceKey;
     }
 
     public boolean isUsed() { return usedAt != null; }

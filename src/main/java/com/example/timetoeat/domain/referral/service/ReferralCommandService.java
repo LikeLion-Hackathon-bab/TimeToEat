@@ -1,6 +1,5 @@
 package com.example.timetoeat.domain.referral.service;
 
-import com.example.timetoeat.domain.coupon.service.CouponCommandService;
 import com.example.timetoeat.domain.friend.service.FriendUnlinkService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
@@ -27,10 +26,10 @@ public class ReferralCommandService {
 
     private final ReferralCodeRepository referralRepo;
     private final MemberJpaRepository memberRepo;
-    private final CouponCommandService couponCommandService;
     private final FriendUnlinkService friendUnlinkService;
     private final com.example.timetoeat.domain.block.service.BlockQueryService blockQuery;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final ReferralIdentityGuard identities;
     private final Clock clock;
 
     // 추천 링크 주소. 만료된 babmuckdang.site 기본값을 없앴다(재등록되면 공유 링크가 남의 사이트로 간다).
@@ -59,6 +58,10 @@ public class ReferralCommandService {
 
     @Value("${app.referral.ttl-days:7}")
     private int ttlDays;
+
+    // 가입하고 이 기간 안에 등록한 초대만 보상한다(기존 회원끼리 보상만 노린 등록 막기)
+    @Value("${app.referral.redeem-window-days:7}")
+    private int redeemWindowDays = 7;
 
     private static final char[] ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
     private static final SecureRandom RND = new SecureRandom();
@@ -117,7 +120,7 @@ public class ReferralCommandService {
         if (entity.getInviter().getId().equals(me.getId()))
             throw new CustomException(ReferralErrorCode.SELF_REFERRAL_NOT_ALLOWED);
 
-        // 회원당 1회: 다른 추천인의 코드를 또 등록해 INVITE 쿠폰을 반복 수령하지 못하게
+        // 회원당 1회: 다른 추천인의 코드를 또 등록해 추천 보상을 반복 수령하지 못하게
         if (referralRepo.existsByUsedBy_Id(me.getId()))
             throw new CustomException(ReferralErrorCode.ALREADY_REDEEMED);
 
@@ -128,7 +131,16 @@ public class ReferralCommandService {
         if (blockQuery.isBlockedEitherWay(entity.getInviter().getId(), me.getId()))
             throw new CustomException(ReferralErrorCode.UNLINKED_PAIR);
 
+        // 친구 맺기(코드 등록)는 그대로 두고, 보상만 노린 경우는 보상 대상에서 뺀다(#354)
+        //  - 가입하고 7일이 지난 회원: 오래된 회원끼리 코드를 주고받아 쿠폰만 받지 못하게
+        //  - 상대가 이미 내 코드로 가입한 경우(서로 등록)
+        //  - 같은 카카오 계정으로 이미 초대 코드를 등록한 적이 있는 경우(탈퇴 뒤 재가입)
+        // 코드 행을 바꾸기 전에 판단한다(바꾼 뒤 조회하면 자동 flush 로 유일 키 충돌이 아래 catch 밖에서 난다)
+        boolean eligible = isNewMember(me, now)
+                && !referralRepo.existsByInviter_IdAndUsedBy_Id(me.getId(), entity.getInviter().getId())
+                && identities.claim(me.getId(), now);
         entity.markUsed(me, now);
+        if (!eligible) entity.markIneligible();
         try {
             // 서로 다른 코드로 동시에 들어온 두 요청은 위 검사를 함께 통과할 수 있다 → uk_referral_code_used_by 가 막는다.
             // 쿠폰 발급 전에 flush 해 충돌을 여기서 받는다.
@@ -138,8 +150,12 @@ public class ReferralCommandService {
         }
         // 전에 서로 친구를 끊었던 쌍이면 다시 친구가 된다(등록 전에 허용되는지 확인함)
         friendUnlinkService.relink(entity.getInviter().getId(), me.getId());
-        couponCommandService.issueRewardCoupon(me.getId(), "INVITE");
+        // 쿠폰은 여기서 주지 않는다. 가입한 사람이 첫 식사 인증을 하면 ReferralRewardService 가 두 사람에게 준다(#354)
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.ReferralRedeemed( // F25: 커밋 뒤 추천인 알림
-                entity.getId(), entity.getInviter().getId(), me.getId()));
+                entity.getId(), entity.getInviter().getId(), me.getId(), eligible));
+    }
+
+    private boolean isNewMember(MemberEntity me, LocalDateTime now) {
+        return me.getCreatedAt() == null || !me.getCreatedAt().plusDays(redeemWindowDays).isBefore(now);
     }
 }

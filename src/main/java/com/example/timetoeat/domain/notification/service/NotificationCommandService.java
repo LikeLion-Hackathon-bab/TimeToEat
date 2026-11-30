@@ -23,17 +23,18 @@ public class NotificationCommandService {
 
     private final NotificationRepository repository;
     private final PushSender pushSender;
+    private final DeletedNotificationKeys deletedKeys;
     private final Clock clock;
 
     /**
-     * 일반 알림 1건 생성. 같은 dedupKey 가 이미 있으면 만들지 않는다(RabbitMQ 재전달 대비).
+     * 일반 알림 1건 생성. 같은 dedupKey 가 이미 있거나 회원이 지운 적이 있으면 만들지 않는다(RabbitMQ 재전달·리마인더 재실행 대비).
      * 생성 후 웹 푸시 발송을 시도한다(실패해도 알림 저장은 유지).
      * 트랜잭션을 두지 않는다: 중복 키 충돌을 잡아도 바깥 트랜잭션이 rollback-only 가 되지 않게
      * saveAndFlush 가 자기 트랜잭션에서 끝나도록 한다.
      */
     public void notify(Long receiverId, NotificationType type, String title, String body, String url, String dedupKey) {
         if (receiverId == null) return;
-        if (dedupKey != null && repository.existsByDedupKey(dedupKey)) {
+        if (dedupKey != null && (repository.existsByDedupKey(dedupKey) || deletedKeys.wasDeleted(dedupKey))) {
             log.debug("notification skipped (duplicate) key={}", dedupKey);
             return;
         }
@@ -52,11 +53,16 @@ public class NotificationCommandService {
         }
     }
 
+    /**
+     * 읽음은 조건부 update 한 문장으로 한다. 읽어 둔 엔티티를 고치면 그사이 지워진 행에 update 가 0행이 되어 500 이었다(#401).
+     * 이미 읽은 알림은 그대로 204(멱등), 없거나 남의 알림이면 404.
+     */
     @Transactional
     public void markRead(Long meId, Long notificationId) {
-        repository.findByIdAndReceiverId(notificationId, meId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."))
-                .markRead(LocalDateTime.now(clock));
+        if (repository.markReadIfUnread(notificationId, meId, LocalDateTime.now(clock)) > 0) return;
+        if (!repository.existsByIdAndReceiverId(notificationId, meId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다.");
+        }
     }
 
     @Transactional
@@ -73,10 +79,16 @@ public class NotificationCommandService {
                 : repository.markAlarmsReadUpTo(meId, upToId, now);
     }
 
+    /**
+     * 조건부 delete 한 문장. 동시에 두 번 지우면 늦은 쪽 delete 가 0행이 되어 500 이었다(#401).
+     * 지운 행이 없으면(이미 지웠거나 남의 알림) 404.
+     */
     @Transactional
     public void delete(Long meId, Long notificationId) {
-        var n = repository.findByIdAndReceiverId(notificationId, meId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."));
-        repository.delete(n);
+        // 행과 함께 dedup_key 가 사라져도 같은 알림을 다시 만들지 않게, 지우기 전에 표시를 남긴다(#402)
+        repository.findByIdAndReceiverId(notificationId, meId).ifPresent(n -> deletedKeys.remember(n.getDedupKey()));
+        if (repository.deleteByIdAndReceiver(notificationId, meId) == 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다.");
+        }
     }
 }

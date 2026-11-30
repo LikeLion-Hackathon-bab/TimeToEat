@@ -34,7 +34,7 @@ class NotificationServicesTest {
     void setUp() {
         repo = mock(NotificationRepository.class);
         push = mock(PushSender.class);
-        command = new NotificationCommandService(repo, push, Clock.fixed(NOW.atZone(KST).toInstant(), KST));
+        command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST));
         query = new NotificationQueryService(repo);
     }
 
@@ -91,29 +91,36 @@ class NotificationServicesTest {
 
     @Test
     void markReadSetsTimeOnceAndIsIdempotent() {
-        var n = alarm(5L);
-        when(repo.findByIdAndReceiverId(10L, 5L)).thenReturn(Optional.of(n));
+        when(repo.markReadIfUnread(10L, 5L, NOW)).thenReturn(1);
         command.markRead(5L, 10L);
-        assertTrue(n.isRead());
-        assertEquals(NOW, n.getReadAt());
+        verify(repo).markReadIfUnread(10L, 5L, NOW);
+        verify(repo, never()).existsByIdAndReceiverId(anyLong(), anyLong());
+
+        // 이미 읽은 알림: update 0행이지만 내 알림이 있으니 그대로 성공
+        when(repo.markReadIfUnread(10L, 5L, NOW)).thenReturn(0);
+        when(repo.existsByIdAndReceiverId(10L, 5L)).thenReturn(true);
+        assertDoesNotThrow(() -> command.markRead(5L, 10L));
+
+        var n = alarm(5L);
+        n.markRead(NOW);
         n.markRead(NOW.plusHours(1));
         assertEquals(NOW, n.getReadAt(), "두 번째 읽음은 처음 시각 유지");
     }
 
     @Test
     void othersNotificationIs404ForReadAndDelete() {
-        when(repo.findByIdAndReceiverId(10L, 6L)).thenReturn(Optional.empty());
+        when(repo.markReadIfUnread(10L, 6L, NOW)).thenReturn(0);
+        when(repo.existsByIdAndReceiverId(10L, 6L)).thenReturn(false);
+        when(repo.deleteByIdAndReceiver(10L, 6L)).thenReturn(0);
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> command.markRead(6L, 10L)).getStatusCode().value());
         assertEquals(404, assertThrows(ResponseStatusException.class, () -> command.delete(6L, 10L)).getStatusCode().value());
-        verify(repo, never()).delete(any());
     }
 
     @Test
     void deleteRemovesOwnNotification() {
-        var n = alarm(5L);
-        when(repo.findByIdAndReceiverId(10L, 5L)).thenReturn(Optional.of(n));
+        when(repo.deleteByIdAndReceiver(10L, 5L)).thenReturn(1);
         command.delete(5L, 10L);
-        verify(repo).delete(n);
+        verify(repo).deleteByIdAndReceiver(10L, 5L);
     }
 
     @Test

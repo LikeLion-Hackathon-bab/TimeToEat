@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** T2: 추천 코드 등록은 회원당 1회. 순차·동시(서로 다른 코드) 모두 실제 MySQL 유니크(uk_referral_code_used_by)로 확인. */
+/** T2: 추천 코드 등록은 회원당 1회(쿠폰은 첫 식사 인증 뒤, ReferralRewardIT). 순차·동시(서로 다른 코드) 모두 실제 MySQL 유니크(uk_referral_code_used_by)로 확인. */
 class ReferralRedeemOnceIT extends QaIntegrationSupport {
     @Autowired ReferralCommandService referrals;
     @Autowired CouponQueryService coupons;
@@ -30,7 +30,7 @@ class ReferralRedeemOnceIT extends QaIntegrationSupport {
         referrals.redeem(me.getId(), codeA);
         var e = assertThrows(CustomException.class, () -> referrals.redeem(me.getId(), codeB));
         assertEquals(ReferralErrorCode.ALREADY_REDEEMED, e.getBaseError());
-        assertEquals(1, inviteCoupons(me.getId()));
+        assertEquals(0, inviteCoupons(me.getId()), "등록만으로는 쿠폰 없음(#354)");
         assertEquals(0, jdbc.queryForObject("select count(*) from referral_code where code=? and used_by_id is not null", Integer.class, codeB));
     }
 
@@ -53,7 +53,8 @@ class ReferralRedeemOnceIT extends QaIntegrationSupport {
         for (var f : futures) f.get(60, TimeUnit.SECONDS);
         pool.shutdown();
         assertEquals(1, ok.get());
-        assertEquals(1, jdbc.queryForObject("select count(*) from referral_code where used_by_id=?", Integer.class, me.getId()));
-        assertEquals(1, inviteCoupons(me.getId()));
+        assertEquals(1, jdbc.queryForObject("select count(*) from referral_code where used_by_id=? and reward_status='PENDING'",
+                Integer.class, me.getId()));
+        assertEquals(0, inviteCoupons(me.getId()), "등록만으로는 쿠폰 없음(#354)");
     }
 }
