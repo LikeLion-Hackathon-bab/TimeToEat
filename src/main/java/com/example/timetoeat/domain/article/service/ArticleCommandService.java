@@ -216,6 +216,7 @@ public class ArticleCommandService {
         articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
 
         Long authorId = article.getAuthor().getId();
@@ -246,6 +247,7 @@ public class ArticleCommandService {
         articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
@@ -272,6 +274,7 @@ public class ArticleCommandService {
         articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
@@ -280,6 +283,7 @@ public class ArticleCommandService {
         if (req.getParentCommentId() != null) {
             replied = commentRepository.findById(req.getParentCommentId())
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND));
+            if (replied.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
             rejectIfBlocked(replied.getAuthor().getId(), memberId);
             // 부모 댓글이 같은 글인지 확인
             if (!replied.getArticle().getId().equals(article.getId())) {
@@ -292,7 +296,10 @@ public class ArticleCommandService {
             // 목록은 원댓글과 그 아래 답글만 그린다. 답글에 단 답글도 원댓글 아래에 둔다.
             parent = replied;
             for (int hop = 0; parent.getParentComment() != null && hop < 100; hop++) parent = parent.getParentComment();
-            if (parent != replied) rejectIfBlocked(parent.getAuthor().getId(), memberId); // 차단한 회원의 원댓글 아래에도 못 단다
+            if (parent != replied) { // 숨긴 원댓글이나 차단한 회원의 원댓글 아래에도 못 단다
+                if (parent.isHidden()) throw new CustomException(ArticleErrorCode.PARENT_COMMENT_NOT_FOUND);
+                rejectIfBlocked(parent.getAuthor().getId(), memberId);
+            }
         }
 
         ArticleComment saved = commentRepository.save(
@@ -313,7 +320,8 @@ public class ArticleCommandService {
         // 이 댓글 행만 잠근다. 삭제는 글 행 → 댓글 행 순서로 잠그므로 서로 기다리기만 하고 교착은 없다.
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
-        if (!comment.getArticle().getId().equals(articleId) || comment.isDeleted()) {
+        // 관리자가 숨긴 댓글은 없는 것처럼 404. 숨긴 뒤 내용을 바꿔 복구 판단을 흐리지 못하게 한다
+        if (!comment.getArticle().getId().equals(articleId) || comment.isDeleted() || comment.isHidden()) {
             throw new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND);
         }
         if (!comment.isWrittenBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);

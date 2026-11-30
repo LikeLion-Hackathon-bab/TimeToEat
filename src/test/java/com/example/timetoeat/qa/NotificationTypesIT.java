@@ -108,7 +108,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
         var n = await(friend.getId(), "POST_TAGGED", 1).get(0);
         assertEquals("ALARM", n.get("category"));
         assertEquals("식사 인증에 태그됐어요", n.get("title"));
-        assertEquals("김민준님이 함께한 식사를 올렸어요.", n.get("body"));
+        assertEquals("김민준님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.", n.get("body"));
         assertEquals("/post/" + id, n.get("url"));
         none(author.getId(), "POST_TAGGED");
     }
