@@ -39,14 +39,14 @@ public class NotificationTriggerRecorder {
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
-    // 1. 식사 인증에 태그됨
+    // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
         String author = nameOf(authorId);
-        for (Long tagged : new LinkedHashSet<>(tags.findTaggedMemberIdsByArticleId(articleId))) {
+        for (Long tagged : new LinkedHashSet<>(tags.findAllTaggedMemberIdsByArticleId(articleId))) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
                     "식사 인증에 태그됐어요",
-                    author + "님이 함께한 식사를 올렸어요.",
+                    author + "님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.",
                     "/post/" + articleId,
                     "POST_TAGGED:" + articleId + ":" + tagged);
         }

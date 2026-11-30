@@ -14,6 +14,7 @@ import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -56,6 +57,9 @@ public class MealSuggestionService {
      *
      * @return 후보나 식사 기록을 바꿨으면 true
      */
+    // 읽기 확정(READ COMMITTED): 후보 행이 없을 때 아래 글 조회가 잠금 전 평범한 조회라, 반복 읽기면 그 시점 스냅숏으로
+    // 태그 상태를 봐서 그사이 수락된 사람 기록을 빠뜨린다(#350). 호출부(FoodInferenceRunner)는 바깥 트랜잭션이 없다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean saveInference(Long articleId, InferenceResultDto result) {
         Optional<MealSuggestion> existing = suggestionRepository.lockByArticleId(articleId);
         if (existing.isPresent() && existing.get().isSettledByAuthor()) {
@@ -114,6 +118,9 @@ public class MealSuggestionService {
     public MealSuggestionResponse choose(Long articleId, Long meId, String code, Integer expectedRevision) {
         // 첫 문장으로 잠근다. 같은 글에 PUT 두 개가 겹쳐도 차례로 돌아 meal_log 를 두 번 넣지 않는다
         Optional<MealSuggestion> locked = suggestionRepository.lockByArticleId(articleId);
+        // 그다음 글 행을 잠근다(후보 → 글 순서, 추론 저장과 같음). 태그 수락도 글 행을 잠가서
+        // 메뉴 고르기와 수락이 겹쳐도 수락한 사람 기록이 옛 메뉴로 남지 않는다(#350).
+        articleRepository.findByIdForUpdate(articleId);
         Article article = authoredArticle(articleId, meId);
         int revisionNow = locked.map(MealSuggestion::getRevision).orElse(0);
         if (expectedRevision != null && expectedRevision != revisionNow) {
