@@ -23,6 +23,15 @@ repositories {
     mavenCentral()
 }
 
+// Spring Boot 3.5.x 가 고정한 버전 중 알려진 취약점이 있는 것만 같은 줄의 고친 버전으로 올린다.
+// Boot 를 올려 아래 값보다 새 버전이 들어오면 이 줄들을 지운다.
+ext['tomcat.version'] = '10.1.62'
+ext['jackson-bom.version'] = '2.21.9'
+ext['netty.version'] = '4.1.141.Final'
+ext['rabbit-amqp-client.version'] = '5.38.0'
+ext['commons-lang3.version'] = '3.18.0'
+ext['log4j2.version'] = '2.25.5'
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-web'
