@@ -1,0 +1,146 @@
+package com.example.timetoeat.qa.perf;
+
+import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
+import com.example.timetoeat.global.auth.model.CustomOauth2User;
+import com.example.timetoeat.global.auth.model.Role;
+import com.example.timetoeat.qa.QaIntegrationSupport;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.function.Function;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+/**
+ * 화면별 GET API 의 SQL 개수를 데이터 양(친구·글·댓글·공고·초대·알림·쿠폰·연속 인증 7 vs 14)으로 비교한다.
+ * 데이터가 늘 때 SQL 수가 늘면 반복문 안 조회(N+1)다. 새 조회 API 를 만들면 목록에 넣는다.
+ */
+@AutoConfigureMockMvc
+@Import(StatementCounter.Config.class)
+class QueryCountIT extends QaIntegrationSupport {
+    @Autowired MockMvc mvc;
+
+    record World(long me, List<Long> friends, long article, long post, long friendPost) {}
+
+    private RequestPostProcessor as(long memberId) {
+        var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(memberId, "qa", "qa@qa.test", Role.ROLE_MEMBER));
+        return authentication(new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
+    }
+
+    private long id() { return jdbc.queryForObject("select last_insert_id()", Long.class); }
+    private Timestamp now() { return Timestamp.valueOf(LocalDateTime.now()); }
+
+    private long newMember(String name) {
+        return member(name).getId();
+    }
+
+    private World seed(int n) {
+        long me = newMember("나" + n);
+        List<Long> friends = new ArrayList<>();
+        for (int i = 0; i < n; i++) { long f = newMember("친구" + n + "_" + i); friends.add(f); befriend(members.findById(me).orElseThrow(), members.findById(f).orElseThrow()); }
+        long myArticle = 0;
+        List<Long> authors = new ArrayList<>(friends); authors.add(me);
+        for (long a : authors) {
+            for (int k = 0; k < 2; k++) {
+                jdbc.update("insert into article(author_id,image_url,meal_date,meal_time,like_count,comment_count,created_at,updated_at,version,place_name) values (?,?,?,?,?,?,?,?,0,?)",
+                        a, "https://cdn.example.invalid/" + UUID.randomUUID() + ".png", LocalDate.now(), "12:00:00", friends.size(), 2, now(), now(), "식당");
+                long art = id();
+                if (a == me) myArticle = art;
+                for (long l : friends) jdbc.update("insert ignore into article_like(article_id,member_id) values (?,?)", art, l);
+                jdbc.update("insert ignore into article_tag(article_id,tagged_member_id) values (?,?)", art, a == me ? friends.get(0) : me);
+                for (long c : friends.subList(0, Math.min(3, friends.size()))) {
+                    jdbc.update("insert into article_comment(article_id,author_id,content,created_at,updated_at) values (?,?,?,?,?)", art, c, "맛있겠다", now(), now());
+                    long root = id();
+                    jdbc.update("insert into article_comment(article_id,author_id,parent_id,content,created_at,updated_at) values (?,?,?,?,?,?)", art, a, root, "고마워", now(), now());
+                }
+                jdbc.update("insert into meal_log(article_id,member_id,code,label,confidence,ts_utc,created_at,updated_at) values (?,?,?,?,?,?,?,?)", art, a, "01010101", "비빔밥", 0.9, now(), now(), now());
+            }
+        }
+        // 연속 인증: 오늘부터 n일 연속(챌린지 연속 일수가 데이터 양과 함께 늘게)
+        for (int d = 1; d <= n + 3; d++) {
+            Timestamp at = Timestamp.valueOf(LocalDateTime.now().minusDays(d));
+            jdbc.update("insert into article(author_id,image_url,meal_date,meal_time,like_count,comment_count,created_at,updated_at,version) values (?,?,?,?,0,0,?,?,0)",
+                    me, "https://cdn.example.invalid/" + UUID.randomUUID() + ".png", LocalDate.now().minusDays(d), "12:00:00", at, at);
+        }
+        long myPost = 0, friendPost = 0;
+        for (long a : authors) {
+            jdbc.update("insert into post(member_id,status,location,message,meeting_at,expired_at,created_at,target_count,version) values (?,?,?,?,?,?,?,?,0)",
+                    a, "OPEN", "강남역", "점심", Timestamp.valueOf(LocalDateTime.now().plusDays(1)), Timestamp.valueOf(LocalDateTime.now().plusHours(3)), now(), 4);
+            long p = id();
+            if (a == me) myPost = p; else friendPost = p;
+            for (long f : friends.subList(0, Math.min(2, friends.size()))) if (f != a) jdbc.update("insert into participation(post_id,member_id) values (?,?)", p, f);
+            if (a != me) jdbc.update("insert into participation(post_id,member_id) values (?,?)", p, me);
+        }
+        for (long f : friends) {
+            jdbc.update("insert into invitation(inviter_id,invitee_id,status,message,created_at) values (?,?,?,?,?)", f, me, "PENDING", "밥", now());
+            jdbc.update("insert into invitation(inviter_id,invitee_id,status,message,created_at) values (?,?,?,?,?)", me, f, "APPROVED", "밥", now());
+            long inv = id();
+            jdbc.update("insert into confirmed_invitation_meeting(invitation_id,meeting_at,location,restaurant) values (?,?,?,?)", inv, Timestamp.valueOf(LocalDateTime.now().plusDays(1)), "강남", "{}");
+            for (int k = 0; k < 2; k++)
+                jdbc.update("insert into notification(receiver_id,category,type,title,body,is_read,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "ALARM", "POST_LIKED", "좋아요", "좋아요를 눌렀어요", false, now(), now());
+            jdbc.update("insert into member_coupon(member_id,type,shop_name,title,condition_text,expires_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "DISCOUNT", "가게", "천원", "만원 이상", LocalDate.now().plusDays(7), now(), now());
+        }
+        return new World(me, friends, myArticle, myPost, friendPost);
+    }
+
+    record Ep(String name, Function<World, String> url) {}
+
+    @Test
+    void sqlCountDoesNotGrowWithData() throws Exception {
+        List<Ep> eps = List.of(
+                new Ep("홈 피드", w -> "/api/v1/articles/home"),
+                new Ep("글 상세", w -> "/api/v1/articles/" + w.article()),
+                new Ep("댓글", w -> "/api/v1/articles/" + w.article() + "/comments"),
+                new Ep("작성자 글", w -> "/api/v1/articles/by-author/" + w.friends().get(0)),
+                new Ep("내 글", w -> "/api/v1/members/me/articles"),
+                new Ep("친구 글", w -> "/api/v1/members/" + w.friends().get(0) + "/articles"),
+                new Ep("내 프로필", w -> "/api/v1/members/me/profile"),
+                new Ep("프로필 상세", w -> "/api/v1/members/me/profile/detail"),
+                new Ep("친구 프로필", w -> "/api/v1/members/" + w.friends().get(0) + "/profile/detail"),
+                new Ep("요약", w -> "/api/v1/members/me/summary"),
+                new Ep("친구 식사", w -> "/api/v1/friends/me/meals"),
+                new Ep("알림", w -> "/api/v1/notifications"),
+                new Ep("안 읽은 알림", w -> "/api/v1/notifications/unread-count"),
+                new Ep("공고 목록", w -> "/api/v1/posts"),
+                new Ep("공고 상세", w -> "/api/v1/posts/" + w.friendPost()),
+                new Ep("받은 초대", w -> "/api/v1/invitations"),
+                new Ep("수락한 초대", w -> "/api/v1/invitations/accepted"),
+                new Ep("약속 목록", w -> "/api/v1/meetings"),
+                new Ep("대기실 목록", w -> "/api/v1/meetings/rooms"),
+                new Ep("쿠폰", w -> "/api/v1/coupons/me"),
+                new Ep("추천 코드", w -> "/api/v1/referrals/me"),
+                new Ep("챌린지", w -> "/api/v1/challenges/me"),
+                new Ep("최근 메뉴", w -> "/api/v1/articles/meals/recent"),
+                new Ep("취향", w -> "/api/v1/preferences/me"),
+                new Ep("식사 상태", w -> "/api/v1/members/me/meal-status"));
+        World small = seed(7), big = seed(14);
+        StringBuilder out = new StringBuilder("endpoint\tstatus\tsql(7)\tsql(14)\n");
+        List<String> grows = new ArrayList<>(), failed = new ArrayList<>();
+        for (Ep e : eps) {
+            int[] c = new int[2]; int st = 0;
+            World[] ws = {small, big};
+            for (int i = 0; i < 2; i++) {
+                StatementCounter.reset();
+                st = mvc.perform(get(e.url().apply(ws[i])).with(as(ws[i].me()))).andReturn().getResponse().getStatus();
+                c[i] = StatementCounter.count();
+                if (i == 1 && System.getenv("QA_SQL_DUMP") != null) System.out.println("SQL " + e.name() + "\n  " + String.join("\n  ", StatementCounter.sqls()));
+            }
+            out.append(e.name()).append('\t').append(st).append('\t').append(c[0]).append('\t').append(c[1]).append('\n');
+            if (c[1] > c[0]) grows.add(e.name() + " " + c[0] + "→" + c[1]);
+            if (st != 200) failed.add(e.name() + " " + st); // 오류 응답이면 쿼리 수 비교가 의미 없다
+        }
+        System.out.println("QUERY-COUNT\n" + out);
+        org.junit.jupiter.api.Assertions.assertTrue(failed.isEmpty(), "200 이 아닌 응답: " + failed);
+        org.junit.jupiter.api.Assertions.assertTrue(grows.isEmpty(), "데이터가 늘면 SQL 도 늘어남(N+1): " + grows);
+    }
+}

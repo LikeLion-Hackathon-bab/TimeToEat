@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "invitation")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@AllArgsConstructor
+@AllArgsConstructor(onConstructor_ = @Default)
 @Getter
 public class InvitationEntity {
     @Id
@@ -30,8 +30,26 @@ public class InvitationEntity {
 
     private String message;
 
+    // VARCHAR: MySQL ENUM 이면 상태를 더할 때마다 ALTER 가 필요하다(db/invitation_expiry.sql)
     @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(length = 20)
     private InvitationStatus status;
 
     private LocalDateTime createdAt;
+
+    /**
+     * 응답 마감. 이 시각이 지나면 수락·거절할 수 없다(#344). db/invitation_expiry.sql
+     * 앱은 늘 값을 넣는다. DB 기본값은 이 열을 모르는 쪽(이전 버전 앱으로 되돌렸을 때, SQL 로 직접 넣는 시험)을 위한 것이다.
+     */
+    @Column(name = "expires_at", nullable = false)
+    @org.hibernate.annotations.ColumnDefault("(CURRENT_TIMESTAMP(6) + INTERVAL 24 HOUR)")
+    private LocalDateTime expiresAt;
+
+    /** 마감 열 전의 생성자(시험 코드가 씀). 마감은 만든 시각 + 기본 응답 시간. */
+    public InvitationEntity(Long id, MemberEntity inviter, MemberEntity invitee, String message,
+                            InvitationStatus status, LocalDateTime createdAt) {
+        this(id, inviter, invitee, message, status, createdAt,
+                createdAt == null ? null : createdAt.plus(com.example.timetoeat.domain.invitation.domain.Invitation.DEFAULT_RESPONSE_TIME));
+    }
 }

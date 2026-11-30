@@ -29,6 +29,7 @@ class CommentDeleteLockIT extends QaIntegrationSupport {
     void deleteParentWhileReplyIsAddedKeepsCount() throws Exception {
         var owner = member("글쓴이");
         var friend = member("친구");
+        befriend(owner, friend); // 댓글은 글쓴이의 친구만
         int drift = 0;
         for (int round = 0; round < 15; round++) {
             Article a = articles.save(Article.builder().author(owner).imageUrl("https://img.example/c.jpg")
@@ -48,7 +49,7 @@ class CommentDeleteLockIT extends QaIntegrationSupport {
             pool.shutdownNow();
 
             int count = jdbc.queryForObject("select comment_count from article where id=?", Integer.class, a.getId());
-            int rows = jdbc.queryForObject("select count(*) from article_comment where article_id=?", Integer.class, a.getId());
+            int rows = jdbc.queryForObject("select count(*) from article_comment where article_id=? and deleted_at is null", Integer.class, a.getId());
             if (count != rows) drift++;
         }
         assertEquals(0, drift, "comment_count가 실제 댓글 수와 다른 회차 수");

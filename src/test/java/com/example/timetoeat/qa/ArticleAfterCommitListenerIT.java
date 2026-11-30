@@ -31,6 +31,7 @@ import static org.mockito.Mockito.*;
 class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     @Autowired ArticleCommandService articles;
     @Autowired MemberMealStatusRepository mealStatuses;
+    @Autowired com.example.timetoeat.domain.article.service.ArticleTagService tagService;
     @MockitoBean AiGateway ai;
     // 사진 내려받기는 https 공인 주소만 받으므로(ArticleImageFetcher) 시험에서는 임시 파일을 돌려주는 대역을 쓴다.
     @MockitoBean com.example.timetoeat.infra.ai.ArticleImageFetcher imageFetcher;
@@ -43,7 +44,8 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
     private CreateArticleRequest request(List<Long> tagged) {
         return CreateArticleRequest.builder()
                 .imageUrl("https://cdn.example.com/articles/qa-sushi.jpg")
-                .mealTime(LocalTime.of(12, 30))
+                // 식사 시각은 지금을 넘지 않게 저장된다(#300). 언제 돌려도 지난 시각이 되도록 00:00을 쓴다
+                .mealTime(LocalTime.MIDNIGHT)
                 .taggedMemberIds(tagged)
                 .method(com.example.timetoeat.domain.article.entity.UploadMethod.CAMERA)
                 .build();
@@ -51,6 +53,7 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
 
     @Test
     void articleCreationWritesMealLogAndMealStatusForAuthorAndTagged() throws Exception {
+        // 태그는 대기(PENDING)로 만들어진다. 글쓴이 기록은 바로, 태그된 친구 기록은 수락한 뒤에 생긴다(#350).
         var author = member("작성자");
         var friend = member("태그친구");
         befriend(author, friend); // 태그는 친구만
@@ -60,7 +63,13 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
         Long articleId = articles.createArticle(request(List.of(friend.getId())), author.getId());
 
         // 추론은 글 작성 응답과 떨어져 뒤에서 돈다(FoodInferenceRunner). 저장될 때까지 기다린다.
-        awaitMealLogs(articleId, 2);
+        awaitMealLogs(articleId, 1);
+        assertEquals(0, jdbc.queryForObject("select count(*) from meal_log where article_id=? and member_id=?",
+                Integer.class, articleId, friend.getId()), "수락 전 태그된 친구 기록");
+        assertEquals(0, jdbc.queryForObject("select count(*) from member_meal_status where member_id=?",
+                Integer.class, friend.getId()), "수락 전 태그된 친구 밥 상태");
+        Long tagId = jdbc.queryForObject("select id from article_tag where article_id=?", Long.class, articleId);
+        tagService.accept(tagId, friend.getId());
         verify(ai).inferFoodSync(eq(articleId), eq(author.getId()), argThat(p -> p.endsWith(".jpg")), any());
         verify(imageFetcher).fetch("https://cdn.example.com/articles/qa-sushi.jpg");
         var logs = jdbc.queryForList("select member_id, label, code from meal_log where article_id=? order by member_id", articleId);
@@ -69,7 +78,7 @@ class ArticleAfterCommitListenerIT extends QaIntegrationSupport {
                 logs.stream().map(r -> ((Number) r.get("member_id")).longValue()).toList());
         assertTrue(logs.stream().allMatch(r -> "초밥".equals(r.get("label")) && "01011001".equals(r.get("code"))));
 
-        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.of(12, 30));
+        var expectedMealAt = LocalDateTime.of(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")), LocalTime.MIDNIGHT);
         for (var m : List.of(author, friend)) {
             var rows = jdbc.queryForList("select last_meal_at, manual_fasting_since from member_meal_status where member_id=?", m.getId());
             assertEquals(1, rows.size(), "member_meal_status 행(member " + m.getId() + "): " + rows);

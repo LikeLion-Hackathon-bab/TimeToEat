@@ -68,8 +68,22 @@ class NotificationTypesIT extends QaIntegrationSupport {
     }
 
     private List<Map<String, Object>> rows(long receiver, String type) {
-        return jdbc.queryForList("select category, title, body, url, is_read from notification where receiver_id=? and type=? order by id desc",
+        return jdbc.queryForList("select id, category, title, body, url, is_read from notification where receiver_id=? and type=? order by id desc",
                 receiver, type);
+    }
+
+    private long unreadAlarms(long receiver) {
+        return jdbc.queryForObject("select count(*) from notification where receiver_id=? and category='ALARM' and is_read=false",
+                Long.class, receiver);
+    }
+
+    private List<Map<String, Object>> alarms(long receiver) {
+        return jdbc.queryForList("select id, type, is_read, created_at from notification where receiver_id=? and category='ALARM' order by id",
+                receiver);
+    }
+
+    private static boolean isTrue(Object v) {
+        return v instanceof Boolean b ? b : v instanceof Number n && n.intValue() != 0;
     }
 
     private void none(long receiver, String type) throws InterruptedException {
@@ -94,7 +108,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
         var n = await(friend.getId(), "POST_TAGGED", 1).get(0);
         assertEquals("ALARM", n.get("category"));
         assertEquals("식사 인증에 태그됐어요", n.get("title"));
-        assertEquals("김민준님이 함께한 식사를 올렸어요.", n.get("body"));
+        assertEquals("김민준님이 함께한 식사에 나를 태그했어요. 수락하면 내 식사 기록에 들어가요.", n.get("body"));
         assertEquals("/post/" + id, n.get("url"));
         none(author.getId(), "POST_TAGGED");
     }
@@ -103,6 +117,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void likeNotifiesAuthorOnceAndNotSelf() throws Exception {
         var author = member("박지윤"); var fan = member("강태민");
+        befriend(author, fan); // 좋아요·댓글은 글쓴이의 친구만
         long id = article(author, List.of());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk()); // 취소
@@ -125,6 +140,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void commentNotifiesArticleAuthorWithPreviewAndCommentLink() throws Exception {
         var author = member("이소율"); var c = member("정하준");
+        befriend(author, c);
         long id = article(author, List.of());
         String text = "맛있어 보여요! 다음엔 저도 같이 가요 꼭이요 진짜로 정말로 약속해요 네네네";
         long cid = comment(id, c, null, text);
@@ -139,6 +155,7 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void replyNotifiesParentAuthorAndArticleAuthorOnce() throws Exception {
         var author = member("윤서아"); var c = member("임도윤"); var r = member("한지민");
+        befriend(author, c); befriend(author, r);
         long id = article(author, List.of());
         long parent = comment(id, c, null, "부모");
         long reply = comment(id, r, parent, "답글이에요");
@@ -152,6 +169,19 @@ class NotificationTypesIT extends QaIntegrationSupport {
         comment(id, c, own, "글쓴이에게 답글");
         await(author.getId(), "REPLY_CREATED", 1);
         await(author.getId(), "COMMENT_CREATED", 2); // 같은 답글로 COMMENT_CREATED 는 안 늘어남
+    }
+
+    // 4-1. 받는 사람이 글을 볼 수 없으면(나만 보기로 바꾼 글, #347) 답글 알림을 보내지 않는다. 알림에 답글 내용이 들어가기 때문.
+    @Test
+    void noReplyNoticeWhenParentAuthorCannotSeeArticle() throws Exception {
+        var author = member("서지후"); var c = member("남하린");
+        befriend(author, c);
+        long id = article(author, List.of());
+        long parent = comment(id, c, null, "친구 댓글");
+        await(author.getId(), "COMMENT_CREATED", 1);
+        jdbc.update("update article set visibility='PRIVATE' where id=?", id);
+        comment(id, author, parent, "나만 보는 답글");
+        none(c.getId(), "REPLY_CREATED");
     }
 
     // 5. ANNOUNCEMENT_JOINED
@@ -306,22 +336,54 @@ class NotificationTypesIT extends QaIntegrationSupport {
     @Test
     void readAllMarksOnlyMyAlarms() throws Exception {
         var author = member("백승현"); var fan = member("안채원"); var other = member("양태오");
+        befriend(author, fan); befriend(fan, other); // 한 회원은 코드를 한 번만 받는다
         long id = article(author, List.of());
         mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         comment(id, fan, null, "좋아요");
         await(author.getId(), "COMMENT_CREATED", 1);
+        await(author.getId(), "POST_LIKED", 1); // 좋아요 알림도 따로 만들어진다. 기다리지 않으면 개수가 1로 나올 수 있다
         long otherArticle = article(other, List.of());
         mvc.perform(post("/api/v1/articles/" + otherArticle + "/like").with(as(fan.getId()))).andExpect(status().isOk());
         await(other.getId(), "POST_LIKED", 1);
 
-        mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(2));
+        // 전체 실행에서는 다른 시험 컨텍스트의 늦은 알림 스레드가 스키마를 다시 만든 뒤 같은 회원 id로 쓸 수 있다.
+        // 그래서 개수를 2·1로 못 박지 않고, DB에 있는 안 읽은 ALARM 수와 API가 같은지, read-all 이 내 것만 바꾸는지를 본다.
+        long authorUnread = unreadAlarms(author.getId());
+        long otherUnread = unreadAlarms(other.getId());
+        assertTrue(authorUnread >= 2, "author unread " + authorUnread + ": " + alarms(author.getId()));
+        assertTrue(otherUnread >= 1, "other unread " + otherUnread + ": " + alarms(other.getId()));
+        mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(authorUnread));
+
         mvc.perform(patch("/api/v1/notifications/read-all").with(as(author.getId()))).andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(0));
-        mvc.perform(get("/api/v1/notifications/unread-count").with(as(other.getId()))).andExpect(jsonPath("$.data.unread").value(1));
-        mvc.perform(get("/api/v1/notifications").with(as(author.getId())))
-                .andExpect(jsonPath("$.data[0].type").value("COMMENT_CREATED"))
-                .andExpect(jsonPath("$.data[0].read").value(true))
-                .andExpect(jsonPath("$.data[1].type").value("POST_LIKED"));
+        assertEquals(0, unreadAlarms(author.getId()), "author: " + alarms(author.getId()));
+        assertEquals(otherUnread, unreadAlarms(other.getId()), "other: " + alarms(other.getId()));
+        mvc.perform(get("/api/v1/notifications/unread-count").with(as(other.getId()))).andExpect(jsonPath("$.data.unread").value(otherUnread));
+        for (String type : List.of("COMMENT_CREATED", "POST_LIKED")) {
+            var row = rows(author.getId(), type).get(0);
+            assertEquals(true, isTrue(row.get("is_read")), type + ": " + row);
+        }
         mvc.perform(patch("/api/v1/notifications/read-all")).andExpect(status().isUnauthorized());
+    }
+
+    // read-all?upToId=: 화면이 받은 목록 뒤에 생긴 알림은 안 읽음으로 남는다
+    @Test
+    void readAllUpToIdKeepsNewerAlarmsUnread() throws Exception {
+        var author = member("노지안"); var fan = member("하서진");
+        befriend(author, fan); // 좋아요·댓글은 글쓴이의 친구만
+        long id = article(author, List.of());
+        comment(id, fan, null, "첫 댓글");
+        long shown = ((Number) await(author.getId(), "COMMENT_CREATED", 1).get(0).get("id")).longValue();
+        mvc.perform(post("/api/v1/articles/" + id + "/like").with(as(fan.getId()))).andExpect(status().isOk());
+        await(author.getId(), "POST_LIKED", 1);
+
+        mvc.perform(patch("/api/v1/notifications/read-all").param("upToId", String.valueOf(shown)).with(as(author.getId())))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/notifications/unread-count").with(as(author.getId()))).andExpect(jsonPath("$.data.unread").value(1));
+        mvc.perform(get("/api/v1/notifications").with(as(author.getId())))
+                .andExpect(jsonPath("$.data[0].type").value("POST_LIKED"))
+                .andExpect(jsonPath("$.data[0].read").value(false))
+                .andExpect(jsonPath("$.data[1].type").value("COMMENT_CREATED"))
+                .andExpect(jsonPath("$.data[1].read").value(true));
     }
 }

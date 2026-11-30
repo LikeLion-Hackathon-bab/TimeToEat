@@ -53,10 +53,13 @@ public class JwtService {
     public TokenDto issueForMember(Long memberId) {
         MemberEntity memberEntity = memberService.getById(memberId);
         // 같은 회원 로그인은 여기서 차례로 처리된다. 뒤의 만료 삭제·저장·상한 정리가 겹치지 않는다.
-        refreshTokenRepository.lockMember(memberId);
+        // 세션 번호는 잠금 읽기로 가져온다. 모든 기기 로그아웃과 겹치면 그쪽이 커밋한 뒤의 번호다.
+        // (회원 엔티티는 앞서 읽은 스냅숏일 수 있어 그 값을 쓰지 않는다)
+        Integer lockedVersion = refreshTokenRepository.lockSessionVersion(memberId);
+        int sessionVersion = lockedVersion != null ? lockedVersion : memberEntity.getSessionVersion();
 
         Date now = new Date();
-        TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now);
+        TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now, sessionVersion);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
         refreshTokenRepository.deleteExpiredByMemberId(memberId, now);
@@ -81,7 +84,15 @@ public class JwtService {
         SessionTooOldException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
     }
 
-    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class})
+    static class InactiveMemberException extends CustomException {
+        InactiveMemberException(com.example.timetoeat.domain.member.entity.MemberStatus status) {
+            super(status == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
+                    ? com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_SUSPENDED
+                    : com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_WITHDRAWN);
+        }
+    }
+
+    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class, InactiveMemberException.class})
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -109,11 +120,19 @@ public class JwtService {
         }
 
         MemberEntity member = memberService.getById(memberId);
+        if (!member.isActive()) {
+            // 탈퇴·정지 회원은 새 토큰을 받지 못한다. 남은 기기 행도 모두 지운다.
+            refreshTokenRepository.deleteAllByMemberId(memberId);
+            throw new InactiveMemberException(member.getStatus());
+        }
         if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
                 && (demoWindow == null || !demoWindow.isOpen())) {
             refreshTokenRepository.deleteAllByMemberId(memberId);
             throw new DemoRefreshClosedException();
         }
+        // 세션 번호는 회원 엔티티 값을 그대로 쓴다. 회원 행을 잠그면 안 된다: 여기는 refresh 행을 먼저 잠그고,
+        // 모든 기기 로그아웃은 회원 행 → refresh 행 순서로 잠가 순서가 엇갈려 교착된다. refresh 행 잠금만으로
+        // 전체 로그아웃의 삭제를 기다리게 되어, 옛 번호로 나간 토큰은 그 행과 함께 지워진다.
         TokenDto tokenDto = jwtProvider.issueToken(member, now);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 

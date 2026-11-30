@@ -74,7 +74,9 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import({TimeConfig.class, TxAuditReproTest.Hooks.class,
         ArticleCommandService.class, MealStatusService.class, com.example.timetoeat.domain.meal.service.MealStatusRowCreator.class, com.example.timetoeat.domain.meal.service.ShortLockWait.class, MealStatusOnArticleCreatedListener.class,
         JwtService.class, JwtProvider.class, RefreshRotationGrace.class, MemberService.class,
-        com.example.timetoeat.domain.friend.service.FriendDirectory.class})
+        com.example.timetoeat.domain.friend.service.FriendDirectory.class,
+        com.example.timetoeat.domain.block.service.BlockQueryService.class,
+        com.example.timetoeat.domain.article.service.ArticleAccess.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED) // 서비스가 스스로 커밋하게 한다
 class TxAuditReproTest {
 
@@ -153,6 +155,7 @@ class TxAuditReproTest {
     @Autowired MealStatusOnArticleCreatedListener mealListener;
     @Autowired JwtService jwt;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private static final AtomicInteger SEQ = new AtomicInteger();
 
@@ -174,6 +177,14 @@ class TxAuditReproTest {
     }
 
     private MemberEntity member() { return member("tx" + SEQ.incrementAndGet() + "@example.com"); }
+
+    /** 친구 맺기: a의 추천 코드를 b가 수령한 행. 좋아요는 글쓴이의 친구만 누를 수 있다. */
+    private void befriend(MemberEntity a, MemberEntity b) {
+        LocalDateTime now = LocalDateTime.now();
+        tx(() -> jdbc.update("insert into referral_code (inviter_id, code, expires_at, used_by_id, used_at, created_at, updated_at) "
+                        + "values (?, ?, ?, ?, ?, ?, ?)",
+                a.getId(), "TX" + SEQ.incrementAndGet(), now.plusDays(7), b.getId(), now, now, now));
+    }
 
     private Article article(MemberEntity author) {
         return tx(() -> articles.save(Article.builder()
@@ -209,6 +220,7 @@ class TxAuditReproTest {
     void tx2_duplicateLikeRaceShouldNotFail() {
         MemberEntity author = member();
         MemberEntity fan = member();
+        befriend(author, fan);
         Article a = article(author);
         articleCommands.toggleLike(a.getId(), fan.getId()); // 먼저 들어온 요청이 커밋됨
 
@@ -227,6 +239,8 @@ class TxAuditReproTest {
         MemberEntity author = member();
         MemberEntity u1 = member();
         MemberEntity u2 = member();
+        befriend(author, u1);
+        befriend(author, u2);
         Article a = article(author);
 
         ARTICLE_READ_BARRIER = new CyclicBarrier(2); // 둘 다 같은 version 을 읽은 뒤 진행
@@ -273,7 +287,11 @@ class TxAuditReproTest {
         MemberEntity author = member();
         MemberEntity friend = member();
         Article a = article(author);
-        tx(() -> tags.save(ArticleTag.of(members.getReferenceById(friend.getId()), articles.getReferenceById(a.getId()))));
+        tx(() -> {
+            ArticleTag t = ArticleTag.of(members.getReferenceById(friend.getId()), articles.getReferenceById(a.getId()));
+            t.accept(java.time.LocalDateTime.now()); // 수락된 태그만 식사 상태에 들어간다(#350)
+            return tags.save(t);
+        });
         // 다른 요청이 글쓴이 상태 행을 먼저 만들어 커밋했다
         new TransactionTemplate(txManager).executeWithoutResult(s ->
                 mealStatuses.save(com.example.timetoeat.domain.meal.entity.MemberMealStatus.of(members.findById(author.getId()).orElseThrow())));

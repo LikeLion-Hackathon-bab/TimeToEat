@@ -54,3 +54,7 @@ timetoeat_fcm.json
 ### Docker ###
 docker-compose.yml
 docker-compose.dev.yml
+
+# 파이썬 캐시
+__pycache__/
+.pytest_cache/

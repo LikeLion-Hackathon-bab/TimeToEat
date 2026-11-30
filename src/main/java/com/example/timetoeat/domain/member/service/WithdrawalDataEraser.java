@@ -1,0 +1,105 @@
+package com.example.timetoeat.domain.member.service;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 탈퇴 회원의 개인정보와 회원에게만 딸린 데이터를 지운다. 탈퇴 트랜잭션 안에서 돈다(전부 지우거나 전부 그대로).
+ *
+ * 지우는 것: 로그인 기기·소셜 계정 연결·푸시 토큰, 취향·알레르기(건강 정보), 식사 가능 상태, 받은 알림,
+ * 쿠폰, 챌린지 보상 기록, 공고 구독, 내 식사 인증 글(달린 댓글·좋아요·태그·식사 기록은 DB가 같이 지움),
+ * 내가 누른 좋아요(글의 좋아요 수도 맞춤), 내가 태그된 표시, 쓰지 않은 추천 코드, 약속 '못 갔어요' 기록.
+ *
+ * 남기는 것: 남의 글에 단 댓글(작성자는 '탈퇴한 회원'), 이미 쓰인 추천 코드(상대의 가입 기록),
+ * 공고·참여·초대·확정 약속 행(상대의 기록, 정리는 {@link WithdrawalActivityCleanup}), 약속 '참석' 기록(상대의 완료 기록), 약관 동의 이력.
+ *
+ * 표 이름은 엔티티의 @Table 과 같다. 표가 아직 없는 환경(예: 새 기능 표)은 건너뛴다.
+ */
+@Slf4j
+@Component
+public class WithdrawalDataEraser {
+    @PersistenceContext
+    private EntityManager em;
+
+    /** 순서가 중요하다: 자식 행 → 부모 행. 각 문장은 회원 번호 하나를 :id 로 받는다. */
+    static final List<String[]> STATEMENTS = List.of(
+            new String[]{"refresh_token", "DELETE FROM refresh_token WHERE member_id = :id"},
+            new String[]{"social_account", "DELETE FROM social_account WHERE member_id = :id"},
+            new String[]{"push_token", "DELETE FROM push_token WHERE member_id = :id"},
+            new String[]{"member_food_preference", "DELETE FROM member_food_preference WHERE member_id = :id"},
+            new String[]{"member_custom_allergy", "DELETE FROM member_custom_allergy WHERE member_id = :id"},
+            new String[]{"member_custom_food", "DELETE FROM member_custom_food WHERE member_id = :id"},
+            new String[]{"member_preference_profile", "DELETE FROM member_preference_profile WHERE member_id = :id"},
+            new String[]{"menu_recommendation_feedback", "DELETE FROM menu_recommendation_feedback WHERE member_id = :id"},
+            new String[]{"menu_recommendation", "DELETE FROM menu_recommendation WHERE member_id = :id"},
+            new String[]{"member_meal_status", "DELETE FROM member_meal_status WHERE member_id = :id"},
+            new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
+            new String[]{"member_coupon", "DELETE FROM member_coupon WHERE member_id = :id"},
+            new String[]{"inquiry", "DELETE FROM inquiry WHERE member_id = :id"},
+            new String[]{"challenge_reward_history", "DELETE FROM challenge_reward_history WHERE member_id = :id"},
+            new String[]{"subscription", "DELETE FROM subscription WHERE member_id = :id"},
+            // 친구 요청(#352): 주고받은 요청과 요청 수락으로 맺은 친구 관계
+            new String[]{"friend_request", "DELETE FROM friend_request WHERE requester_id = :id OR receiver_id = :id"},
+            new String[]{"friendship", "DELETE FROM friendship WHERE member_low_id = :id OR member_high_id = :id"},
+            new String[]{"data_export_request", "DELETE FROM data_export_request WHERE member_id = :id"},
+            // 남의 글에 누른 좋아요: 수를 먼저 줄이고 행을 지운다
+            new String[]{"article_like", "UPDATE article SET like_count = GREATEST(like_count - 1, 0) "
+                    + "WHERE author_id <> :id AND id IN (SELECT article_id FROM article_like WHERE member_id = :id)"},
+            new String[]{"article_like", "DELETE FROM article_like WHERE member_id = :id"},
+            new String[]{"article_tag", "DELETE FROM article_tag WHERE tagged_member_id = :id"},
+            new String[]{"meal_log", "DELETE FROM meal_log WHERE member_id = :id"},
+            // 약속 참석 기록(#428): '못 갔어요'는 본인만 보는 기록이라 지운다. '참석'은 함께 먹은 상대의 완료 기록이라
+            // 확정 약속 행처럼 남긴다(이름은 '탈퇴한 회원'으로 보인다). 지우면 상대의 지난 약속이 완료 안 됨으로 바뀐다.
+            new String[]{"meeting_attendance", "DELETE FROM meeting_attendance WHERE member_id = :id AND attended = 0"},
+            // 내 글. 달린 댓글·좋아요·태그·식사 기록은 ON DELETE CASCADE 로 같이 지워진다.
+            new String[]{"article", "DELETE FROM article WHERE author_id = :id"},
+            new String[]{"referral_code", "DELETE FROM referral_code WHERE inviter_id = :id AND used_by_id IS NULL"}
+    );
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Map<String, Integer> erase(Long memberId) {
+        em.flush();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (String[] st : STATEMENTS) {
+            if (!tableExists(st[0])) continue;
+            int n = em.createNativeQuery(st[1]).setParameter("id", memberId).executeUpdate();
+            counts.merge(st[0], n, Integer::sum);
+        }
+        em.clear(); // 지운 행이 영속성 컨텍스트에 남지 않게
+        log.info("탈퇴 개인정보 삭제 member={} rows={}", memberId, counts);
+        return counts;
+    }
+
+    /** 있는 표만 기억한다. 없는 표는 앱이 떠 있는 동안 마이그레이션으로 생길 수 있어 매번 다시 본다. */
+    private final java.util.Set<String> tables = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    public boolean tableExists(String table) {
+        if (tables.contains(table)) return true;
+        Number n = (Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = :t")
+                .setParameter("t", table).getSingleResult();
+        if (n.longValue() == 0) return false;
+        tables.add(table);
+        return true;
+    }
+
+    /**
+     * 탈퇴 커밋 전에 이미 회원 행을 읽어 둔 요청이 뒤늦게 저장해 이름 등을 되돌린 경우를 바로잡는다.
+     * 정리 재실행({@link WithdrawalSweeper})에서 부른다. 여러 번 해도 같다.
+     */
+    public int reapplyAnonymization(Long memberId) {
+        return em.createNativeQuery("UPDATE member SET status = 'WITHDRAWN', username = :name, "
+                        + "email = CONCAT('withdrawn-', id, '@deleted.invalid'), profile_image_url = NULL, bio = NULL, age = 0, "
+                        + "preferred_menus = NULL, disliked_menus = NULL WHERE id = :id")
+                .setParameter("name", com.example.timetoeat.domain.member.entity.MemberEntity.WITHDRAWN_NAME)
+                .setParameter("id", memberId).executeUpdate();
+    }
+}

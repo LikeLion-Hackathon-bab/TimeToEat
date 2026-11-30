@@ -53,6 +53,8 @@ public class RoomLeaveService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "작성자는 참여를 취소할 수 없습니다.");
         if (post.getStatus() == Status.COMPLETED || meetings.existsById(postId))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 확정된 밥약입니다.");
+        if (post.getStatus() == Status.CANCELED) // 취소된 공고는 다시 열지 않는다
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 공고입니다.");
         if (participations.deleteByPostAndMember(postId, viewer) == 0)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "참여 중인 공고가 아닙니다.");
         if (post.getStatus() == Status.OPEN) return Outcome.LEFT; // 아직 방이 없다
@@ -61,7 +63,8 @@ public class RoomLeaveService {
         var outcome = Outcome.LEFT;
         if (alone) {
             var now = LocalDateTime.now(clock);
-            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now)) {
+            // 작성자가 탈퇴·정지됐으면 되살리지 않는다(탈퇴 정리가 방을 해산하는 중일 수 있다)
+            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now) && post.getMember().isActive()) {
                 var until = now.plus(REOPEN_WINDOW);
                 post.setStatus(Status.OPEN);
                 post.setCloseReason(null); // 다시 모집 중: 마감 사유를 지운다

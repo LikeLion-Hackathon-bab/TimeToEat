@@ -64,7 +64,8 @@ class NotificationEventRecorderTest {
     void invitationSentGoesToInviteeWithInviterName() {
         recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING)));
         verify(notifications).notify(2L, NotificationType.INVITATION_SENT, "식사 초대가 도착했어요",
-                "가람님이 함께 밥 먹자고 초대했어요.", "/read-invitation/7", "INVITATION_SENT:7");
+                "가람님이 함께 밥 먹자고 초대했어요.", "/read-invitation/7",
+                "INVITATION_SENT:1:2:" + EXPIRED.minusDays(1).truncatedTo(java.time.temporal.ChronoUnit.HOURS));
     }
 
     @Test

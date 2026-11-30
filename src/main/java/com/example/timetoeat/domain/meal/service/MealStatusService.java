@@ -56,9 +56,8 @@ public class MealStatusService {
         }
         var s = sOpt.get();
         LocalDateTime base = s.getLastMealAt();
-        // 수동 OFF가 더 최근이면 그 시점부터 공복으로 간주
-        if (s.getManualFastingSince() != null
-                && (base == null || s.getManualFastingSince().isAfter(base))) {
+        // 토글로 배고파를 켜 두었으면 그 시점부터 공복으로 간주(#376)
+        if (s.isManuallyFasting(now)) {
             base = s.getManualFastingSince();
             long mins = Duration.between(base, now).toMinutes();
             return MealStatusResponse.fasting(s.getLastMealAt(), mins, mins / 60);
@@ -122,6 +121,20 @@ public class MealStatusService {
     }
 
     static final int LISTENER_LOCK_WAIT_SECONDS = 5;
+
+    /**
+     * 태그를 수락했을 때. 그 식사가 지금 기록보다 늦을 때만 "먹음"으로 바꾼다.
+     * 늦게 수락한 옛 글 때문에 더 최근 식사 시각이나 수동 공복 설정이 덮이지 않게 한다.
+     */
+    public void markAteIfLater(Long memberId, LocalDateTime when) {
+        // 없는 행에 잠금 읽기를 먼저 하면 갭 잠금 뒤 insert 로 교착이 난다(#221). 있는지 보고 만든 뒤 잠근다.
+        var status = getOrCreate(memberId);
+        LocalDateTime last = status.getLastMealAt();
+        LocalDateTime fasting = status.getManualFastingSince();
+        if (last != null && !when.isAfter(last)) return;
+        if (fasting != null && !when.isAfter(fasting)) return;
+        status.ate(when);
+    }
 
     public void markAte(Long memberId, LocalDateTime when) {
         var status = getOrCreate(memberId);

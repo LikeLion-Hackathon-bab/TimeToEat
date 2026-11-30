@@ -38,6 +38,13 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query(value = "select id from member where id = :id for update", nativeQuery = true)
     Long lockMember(@Param("id") Long id);
 
+    /**
+     * lockMember 와 같은 잠금을 걸고 그 순간 커밋된 세션 번호를 돌려준다(모든 기기 로그아웃 #351).
+     * 일반 읽기는 트랜잭션 스냅숏이라 그 사이 올라간 번호를 못 볼 수 있다.
+     */
+    @Query(value = "select session_version from member where id = :id for update", nativeQuery = true)
+    Integer lockSessionVersion(@Param("id") Long id);
+
     boolean existsByMemberId(Long memberId);
 
     boolean existsByToken(String token);
@@ -49,4 +56,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken rt where rt.memberId = :memberId")
     void deleteAllByMemberId(@Param("memberId") Long memberId);
+
+    /** 잠그지 않고 찾는다(탈퇴 재인증 확인용). */
+    Optional<RefreshToken> findByToken(String token);
 }
