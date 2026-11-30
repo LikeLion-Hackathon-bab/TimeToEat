@@ -424,7 +424,9 @@ class ArticleEditIT extends QaIntegrationSupport {
         // ts_utc 칸은 UTC 벽시계 값이다. JDBC 가 JVM 시간대로 읽지 않게 글자로 비교한다.
         String stored = jdbc.queryForObject("select date_format(ts_utc, '%Y-%m-%dT%H:%i:%s') from meal_log "
                 + "where article_id=? and member_id=?", String.class, id, a.getId());
-        assertEquals(target.atZone(kst).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime().toString(), stored);
+        // toString()은 초가 0이면 초를 빼고 쓴다("02:35"). DB 글자와 같은 형식으로 맞춘다.
+        assertEquals(target.atZone(kst).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")), stored);
     }
 
     private java.time.Instant tsOf(long articleId, long memberId) {
