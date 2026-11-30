@@ -79,6 +79,7 @@ public class InvitationQueryService implements GetInvitationUseCase {
                 s.createdAt(),
                 s.expiresAt(),
                 withMeeting.contains(s.invitationId().id()) || (groupOf.containsKey(s.invitationId().id())
+                        && s.status() == InvitationStatus.APPROVED // 빠진 친구는 약속 없음(#441)
                         && groupMeeting.computeIfAbsent(groupOf.get(s.invitationId().id()), groups::hasResult)),
                 groupOf.get(s.invitationId().id())
         )).toList();

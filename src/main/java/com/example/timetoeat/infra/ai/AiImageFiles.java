@@ -13,9 +13,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /**
- * food-ai(ultralytics 로더)는 파일 확장자로 형식을 고른다(.bmp .jpg .jpeg .png .tif .tiff .dng).
- * 내려받은 사진을 .bin 으로 저장하면 "No images or videos found ... .bin" 으로 500 이 났다.
- * 내용(매직 바이트)으로 형식을 판별해 맞는 확장자로 저장하고, WebP 처럼 food-ai 가 받지 않는 형식은 JPEG 로 바꾼다.
+ * food-ai 에는 JPEG·PNG 만 보낸다. 사진 인식 서버(ai/food-clip)는 이 두 형식만 열고, 예전 food-ai(ultralytics 로더)는
+ * 파일 확장자로 형식을 고른다(.bin 으로 저장하면 500 이 났다). 내용(매직 바이트)으로 형식을 판별해 JPEG·PNG 는 맞는 확장자로
+ * 저장하고, 그 밖의 형식(WebP·BMP·TIFF 등)은 여기서 읽어 JPEG 로 바꾼다. 인식 서버의 이미지 디코더가 받는 형식을 줄이기 위해서다.
  *
  * 사진 주소는 사용자가 보낸다. 파일은 작아도 해상도가 아주 큰 사진(예: 16383x16383 WebP)을 디코딩하면
  * 메모리를 2GB 가까이 잡아 서버 전체가 멈춘다. 그래서 내려받기 크기·시간과 픽셀 수를 디코딩 전에 막는다.
@@ -128,9 +128,6 @@ public final class AiImageFiles {
     static String nativeExtension(byte[] h, int n) {
         if (n >= 3 && (h[0] & 0xFF) == 0xFF && (h[1] & 0xFF) == 0xD8 && (h[2] & 0xFF) == 0xFF) return ".jpg";
         if (n >= 8 && (h[0] & 0xFF) == 0x89 && h[1] == 'P' && h[2] == 'N' && h[3] == 'G') return ".png";
-        if (n >= 2 && h[0] == 'B' && h[1] == 'M') return ".bmp";
-        if (n >= 4 && ((h[0] == 'I' && h[1] == 'I' && h[2] == 42 && h[3] == 0)
-                || (h[0] == 'M' && h[1] == 'M' && h[2] == 0 && h[3] == 42))) return ".tif";
         return null;
     }
 }

@@ -27,6 +27,7 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     private final ParticipationRepository participationRepository;
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptionRepository;
     private final PostMapper postMapper;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
 
     @Override
     public Post findForUpdate(PostId postId) {
@@ -44,6 +45,15 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     @Override
     public List<PostData> findAllPosts() {
         return toData(postRepository.findOpenWithMember(java.time.LocalDateTime.now()));
+    }
+
+    @Override
+    public List<PostData> findAllPosts(boolean includeFull) {
+        if (!includeFull) return findAllPosts();
+        var now = java.time.LocalDateTime.now();
+        var rows = new java.util.ArrayList<>(postRepository.findOpenWithMember(now));
+        rows.addAll(postRepository.findReopenableFullWithMember(now));
+        return toData(rows);
     }
 
     @Override
@@ -87,7 +97,8 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
                         postEntity.getExpiredAt(),
                         postEntity.getStatus(),
                         postEntity.getCloseReason(),
-                        postEntity.getVersion()
+                        postEntity.getVersion(),
+                        postEntity.isApprovalRequired()
                 ))
                 .collect(Collectors.toList());
     }
@@ -120,6 +131,7 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
     @Override
     public void delete(PostId postId) {
         subscriptionRepository.deleteAllByPostId(postId.getId());
+        joinRequests.deleteAllByPostId(postId.getId());
         postRepository.deleteById(postId.getId());
     }
 }

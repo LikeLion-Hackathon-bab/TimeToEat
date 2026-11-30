@@ -1,0 +1,122 @@
+package com.example.timetoeat.domain.notification.service;
+
+import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinDecided;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinRequested;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened;
+import com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 빈자리 알림과 승인제 신청 알림(E2E-12). 커밋 뒤 알림 전용 스레드에서 불린다.
+ *
+ * 빈자리: 공고를 다시 읽어 지금 모집 중(OPEN, 마감 전)이고 자리가 남을 때만 보낸다. 사건이 난 뒤 누가 바로 참여해
+ * 다시 찼으면 보내지 않는다. 받는 사람은 구독자 중 작성자·참여자·대기 신청자를 뺀 사람이다.
+ * 자동으로 자리를 잡아 주지 않는다(먼저 참여하는 사람이 들어감, 늦게 누르면 지금처럼 409).
+ * 같은 공고는 한 사람에게 10분에 한 번까지(SEAT_ALERT_COOLDOWN). 들락날락할 때 알림이 쏟아지지 않게 한다.
+ * 차례는 subscription.notified_at 조건부 UPDATE 로 잡아 두 스레드가 동시에 와도 한 번만 보낸다.
+ */
+@Component
+@RequiredArgsConstructor
+public class SeatAlertRecorder {
+
+    static final Duration SEAT_ALERT_COOLDOWN = Duration.ofMinutes(10);
+    static final Duration JOIN_REQUEST_ALERT_COOLDOWN = Duration.ofMinutes(10);
+
+    private final NotificationCommandService notifications;
+    private final SubscriptionRepository subscriptions;
+    private final MemberJpaRepository members;
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+
+    public void onSeatOpened(SeatOpened e) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "select status, expired_at, target_count, member_id, location from post where id=?", e.postId());
+        if (rows.isEmpty()) return;
+        Map<String, Object> post = rows.get(0);
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime expiredAt = toLocal(post.get("expired_at"));
+        if (!"OPEN".equals(String.valueOf(post.get("status"))) || expiredAt == null || !expiredAt.isAfter(now)) return;
+
+        List<Long> joined = jdbc.queryForList("select member_id from participation where post_id=?", Long.class, e.postId());
+        int target = ((Number) post.get("target_count")).intValue();
+        if (joined.size() >= target) return; // 그사이 다시 찼다
+
+        Set<Long> skip = new HashSet<>(joined);
+        skip.add(((Number) post.get("member_id")).longValue());
+        skip.addAll(jdbc.queryForList(
+                "select member_id from participation_request where post_id=? and status in ('PENDING','REJECTED')", Long.class, e.postId()));
+        String place = place((String) post.get("location"));
+        long stamp = now.toEpochSecond(ZoneOffset.UTC);
+        for (Long subscriber : new LinkedHashSet<>(subscriptions.findMemberIdsByPostId(e.postId()))) {
+            if (skip.contains(subscriber)) continue;
+            if (subscriptions.claimSeatAlert(e.postId(), subscriber, now, now.minus(SEAT_ALERT_COOLDOWN)) != 1) continue;
+            notifications.notify(subscriber, NotificationType.SEAT_OPENED,
+                    "빈자리가 생겼어요",
+                    place + "공고에 자리가 났어요. 먼저 참여하는 사람이 들어가요.",
+                    "/matching?tab=announcement&post=" + e.postId(),
+                    "SEAT_OPENED:" + e.postId() + ":" + subscriber + ":" + stamp);
+        }
+    }
+
+    public void onJoinRequested(JoinRequested e) {
+        // 거두고 다시 신청하기를 되풀이해 작성자에게 푸시를 쏟지 못하게, 같은 공고·같은 신청자는 10분에 한 번만 알린다.
+        // 신청 자체는 받으므로 작성자는 신청 목록에서 볼 수 있다
+        Integer recent = jdbc.queryForObject(
+                "select count(*) from notification where receiver_id=? and dedup_key like ? and created_at > ?",
+                Integer.class, e.ownerId(), "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId() + ":%",
+                LocalDateTime.now(clock).minus(JOIN_REQUEST_ALERT_COOLDOWN));
+        if (recent != null && recent > 0) return;
+        notifications.notify(e.ownerId(), NotificationType.JOIN_REQUESTED,
+                "참가 신청이 왔어요",
+                nameOf(e.requesterId()) + "님이 " + place(e.location()) + "공고에 참가를 신청했어요.",
+                "/matching?tab=announcement&requests=" + e.postId(),
+                "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId() + ":" + e.requestId());
+    }
+
+    public void onJoinDecided(JoinDecided e) {
+        if (e.approved()) {
+            notifications.notify(e.requesterId(), NotificationType.JOIN_APPROVED,
+                    "참가 신청이 승인됐어요",
+                    place(e.location()) + "공고에 참여했어요.",
+                    "/matching?tab=announcement&post=" + e.postId(),
+                    "JOIN_APPROVED:" + e.requestId());
+        } else {
+            notifications.notify(e.requesterId(), NotificationType.JOIN_REJECTED,
+                    "참가 신청이 거절됐어요",
+                    place(e.location()) + "공고 작성자가 이번 신청은 어렵다고 했어요.",
+                    "/matching?tab=announcement&post=" + e.postId(),
+                    "JOIN_REJECTED:" + e.requestId());
+        }
+    }
+
+    private static String place(String location) {
+        return location == null || location.isBlank() ? "" : location + " ";
+    }
+
+    private static LocalDateTime toLocal(Object v) {
+        if (v instanceof LocalDateTime l) return l;
+        if (v instanceof Timestamp t) return t.toLocalDateTime();
+        return v == null ? null : LocalDateTime.parse(v.toString().replace(' ', 'T'));
+    }
+
+    private String nameOf(Long memberId) {
+        if (memberId == null) return "친구";
+        return members.findById(memberId).map(MemberEntity::getUsername).filter(n -> n != null && !n.isBlank()).orElse("친구");
+    }
+}

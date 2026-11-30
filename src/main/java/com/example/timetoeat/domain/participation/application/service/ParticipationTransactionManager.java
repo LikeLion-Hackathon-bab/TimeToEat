@@ -27,14 +27,20 @@ public class ParticipationTransactionManager {
     private final PublishPostEvent publishPostEvent;
     private final org.springframework.context.ApplicationEventPublisher events;
 
+    private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository postRows;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
+    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
+    private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
+
+    /** 만료된 공고면 null(호출한 쪽이 410). */
     @Transactional
-    public boolean apply(MemberId memberId, PostId postId) {
+    public com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome apply(MemberId memberId, PostId postId) {
         Post post = loadPost.findForUpdate(postId);
         if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN &&
                 !post.getExpiredAt().isAfter(java.time.LocalDateTime.now())) {
             var expired = savePost.save(post.expire());
             publishPostEvent.publish(new com.example.timetoeat.domain.post.domain.event.PostExpiredEvent(expired));
-            return false;
+            return null;
         }
         if (post.isOwnedBy(memberId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "자신의 공고에는 신청할 수 없습니다.");
         Participation participation = loadParticipation.getParticipationByPostId(post.getPostId());
@@ -48,7 +54,12 @@ public class ParticipationTransactionManager {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
         }
 
+        var postRow = postRows.findById(post.getPostId().getId()).orElseThrow();
+        if (postRow.isApprovalRequired()) return request(post, postRow, memberId);
+
         Participation newParticipation = participation.add(memberId);
+        // 참여했으니 빈자리 알림은 더 필요 없다
+        subscriptions.deleteByPostAndMember(post.getPostId().getId(), memberId.getId());
         saveParticipation.save(newParticipation);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.AnnouncementJoined( // F25: 커밋 뒤 공고 작성자 알림
                 post.getPostId().getId(), post.getMemberId().getId(), memberId.getId(), post.getLocation(),
@@ -59,6 +70,34 @@ public class ParticipationTransactionManager {
             Post savedPost = savePost.save(closedPost);
             publishPostEvent.publish(new PostCompletedEvent(savedPost));
         }
-        return true;
+        return com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome.JOINED;
+    }
+
+    /**
+     * 승인제 공고 신청(E2E-12). 신청 행만 만들고 인원에는 넣지 않는다. 승인은 JoinRequestService.
+     * 대기 중이면 409, 거절된 적이 있으면 다시 신청할 수 없다(같은 사람이 계속 조르지 않게).
+     */
+    private com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome request(
+            Post post, com.example.timetoeat.domain.post.adap.out.persistence.PostEntity postRow, MemberId memberId) {
+        var existing = joinRequests.findByPostAndMember(postRow.getId(), memberId.getId());
+        if (existing.isPresent()) {
+            var status = existing.get().getStatus();
+            if (status == com.example.timetoeat.domain.participation.request.JoinRequestStatus.REJECTED)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "거절된 신청은 다시 보낼 수 없습니다.");
+            if (status == com.example.timetoeat.domain.participation.request.JoinRequestStatus.PENDING)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
+            // APPROVED 인데 참여 행이 없다 = 승인 뒤 스스로 나갔거나 시간·장소 변경으로 풀렸다. 새 신청으로 받는다.
+            // 옛 행을 지우고 새 행을 만든다(알림 dedup 키가 신청 id 라 다시 알림이 가게)
+            joinRequests.delete(existing.get());
+            joinRequests.flush();
+        }
+        var member = members.findById(memberId.getId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."));
+        var saved = joinRequests.save(new com.example.timetoeat.domain.participation.request.JoinRequestEntity(
+                postRow, member, java.time.LocalDateTime.now()));
+        subscriptions.deleteByPostAndMember(postRow.getId(), memberId.getId());
+        events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.JoinRequested(
+                postRow.getId(), saved.getId(), post.getMemberId().getId(), memberId.getId(), post.getLocation()));
+        return com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome.PENDING;
     }
 }

@@ -112,6 +112,16 @@ class MeetingController {
     ApiResponse<CancelResult> cancelInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
         return ApiResponse.success(new CancelResult(cancels.cancelInvitation(me(viewer), id).name()), "약속을 취소했어요.");
     }
+    /** 그룹 초대 밥약 취소(#441). 초대를 보낸 사람만. */
+    @PostMapping("/invitation-groups/{id}/cancel")
+    ApiResponse<CancelResult> cancelInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(new CancelResult(cancels.cancelInvitationGroup(me(viewer), id).name()), "약속을 취소했어요.");
+    }
+    /** 그룹 초대 밥약에서 빠지기(#441). 수락해서 들어온 친구만. */
+    @PostMapping("/invitation-groups/{id}/leave")
+    ApiResponse<CancelResult> leaveInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
+        return ApiResponse.success(new CancelResult(cancels.leaveInvitationGroup(me(viewer), id).name()), "약속에서 빠졌어요.");
+    }
     /** 참석 확인 본문. 본인 기록만 남기므로 대상 회원 칸이 없다(#345). */
     record AttendanceRequest(@NotNull Boolean attended) {}
     private static String attendanceMessage(MeetingAttendanceService.Result r) {
@@ -129,6 +139,13 @@ class MeetingController {
     ApiResponse<MeetingAttendanceService.Result> attendInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
                                                                   @Valid @RequestBody AttendanceRequest body) {
         var r = attendance.confirmInvitation(me(viewer), id, body.attended());
+        return ApiResponse.success(r, attendanceMessage(r));
+    }
+    /** 그룹 초대 밥약 참석 확인(#441). */
+    @PostMapping("/invitation-groups/{id}/attendance")
+    ApiResponse<MeetingAttendanceService.Result> attendInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
+                                                                       @Valid @RequestBody AttendanceRequest body) {
+        var r = attendance.confirmInvitationGroup(me(viewer), id, body.attended());
         return ApiResponse.success(r, attendanceMessage(r));
     }
     @GetMapping("/{id}")

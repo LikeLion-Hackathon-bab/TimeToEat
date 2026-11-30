@@ -31,6 +31,18 @@ public final class NotificationEvents {
     /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
     public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
 
+    /**
+     * 모집 중 공고에 자리가 다시 생겼을 수 있음(E2E-12). 참여자가 빠짐, 마감 공고가 다시 열림, 작성자가 인원을 늘리거나
+     * 시간·장소를 바꿔 참여가 풀림. 받는 쪽(SeatAlertRecorder)이 커밋 뒤 공고를 다시 읽어 실제로 자리가 있을 때만 구독자에게 알린다.
+     */
+    public record SeatOpened(Long postId) {}
+
+    /** 승인제 공고에 참가 신청이 들어옴(작성자에게). */
+    public record JoinRequested(Long postId, Long requestId, Long ownerId, Long requesterId, String location) {}
+
+    /** 작성자가 신청을 승인(approved=true)하거나 거절함(신청자에게). */
+    public record JoinDecided(Long postId, Long requestId, Long requesterId, boolean approved, String location) {}
+
     public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
@@ -46,11 +58,15 @@ public final class NotificationEvents {
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
                                    java.util.List<Long> receivers) {}
 
-    /** 공고 밥약 참여자가 약속에서 빠짐(#331). receivers 는 남은 참가자, remaining 은 남은 인원. */
-    public record MeetingLeft(Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+    /** 참가자가 약속에서 빠짐(#331 공고, #441 그룹 초대). receivers 는 남은 참가자, remaining 은 남은 인원. */
+    public record MeetingLeft(RoomKind kind, Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
 
     /** 추천 코드 수령. */
-    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}
+    public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId, boolean rewardEligible) {
+        public ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {
+            this(referralCodeId, inviterId, redeemerId, true);
+        }
+    }
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}

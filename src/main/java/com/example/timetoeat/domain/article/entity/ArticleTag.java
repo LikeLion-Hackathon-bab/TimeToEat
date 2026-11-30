@@ -71,6 +71,13 @@ public class ArticleTag {
         this.respondedAt = now;
     }
 
+    /** 글쓴이가 뺐던(WITHDRAWN) 태그를 글 고치기에서 다시 넣을 때. 다시 대기 상태가 된다. */
+    public void reopen() {
+        if (status != TagStatus.WITHDRAWN) throw new IllegalStateException("only withdrawn tag can reopen: " + status);
+        this.status = TagStatus.PENDING;
+        this.respondedAt = null;
+    }
+
     /** 편의 팩토리 (선택) */
     public static ArticleTag of(MemberEntity taggedMember, Article article) {
         return ArticleTag.builder().taggedMember(taggedMember).article(article).build();

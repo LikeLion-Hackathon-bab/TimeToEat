@@ -37,6 +37,7 @@ import java.util.Map;
 public class MeetingAttendanceService {
     static final String ANNOUNCEMENT = "ANNOUNCEMENT";
     static final String INVITATION = "INVITATION";
+    static final String INVITATION_GROUP = "INVITATION_GROUP"; // #441, meeting_id = group_id (kind 열 16자에 맞음)
 
     private final MeetingRepository meetings;
     private final ParticipationRepository participations;
@@ -46,6 +47,7 @@ public class MeetingAttendanceService {
     private final MeetingAttendanceRepository attendance;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final com.example.timetoeat.domain.invitation.group.GroupInvitationStore groups;
     private static final int ATTEMPTS = 3;
 
     private Result retrying(java.util.function.Supplier<Result> work) {
@@ -88,6 +90,20 @@ public class MeetingAttendanceService {
         var meeting = invitationResults.findById(invitationId).orElseThrow(MeetingAttendanceService::notFound);
         var members = List.of(inv.getInviter().getId(), inv.getInvitee().getId());
         return confirm(INVITATION, invitationId, viewer, attended, meeting.isCancelled(), meeting.getMeetingAt(), members);
+    }
+
+    /** 그룹 초대 밥약 참석 확인(#441). 명단(보낸 사람 + 수락한 친구)만. 그룹 행을 잠가 취소·빠지기와 직렬화한다. */
+    public Result confirmInvitationGroup(Long viewer, long groupId, boolean attended) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return retrying(() -> invitationGroup(viewer, groupId, attended));
+    }
+
+    private Result invitationGroup(long viewer, long groupId, boolean attended) {
+        var group = groups.lock(groupId).orElseThrow(MeetingAttendanceService::notFound);
+        var roster = groups.roster(group);
+        if (!roster.contains(viewer)) throw notFound();
+        var meeting = groups.result(groupId).orElseThrow(MeetingAttendanceService::notFound);
+        return confirm(INVITATION_GROUP, groupId, viewer, attended, meeting.cancelled(), meeting.meetingAt(), roster);
     }
 
     private Result confirm(String kind, long id, long viewer, boolean attended, boolean cancelled,

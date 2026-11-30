@@ -14,14 +14,37 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
     @Query("select p from PostEntity p join fetch p.member where p.status <> com.example.timetoeat.domain.post.domain.Status.OPEN " +
            "and p.status <> com.example.timetoeat.domain.post.domain.Status.CANCELED " +
            "and not exists (select m.postId from ConfirmedMeeting m where m.postId=p.id) " +
-           "and (p.member.id=:viewer or exists (select a.id from ParticipationEntity a where a.post=p and a.member.id=:viewer)) " +
+           "and p.id in :ids " +
            "and exists (select a.id from ParticipationEntity a where a.post=p) order by p.id desc")
-    List<PostEntity> findWaitingRooms(@org.springframework.data.repository.query.Param("viewer") long viewer);
+    List<PostEntity> findWaitingRoomsAmong(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
+    /**
+     * 내가 만들었거나 참여한 공고의 대기실. 공고 전체를 훑지 않도록 내 공고 id 를 색인으로 먼저 구한다
+     * (공고 10만 개에서 713ms → 1ms 안쪽, #410).
+     */
+    default List<PostEntity> findWaitingRooms(long viewer) {
+        var ids = findInvolvedPostIds(viewer);
+        return ids.isEmpty() ? List.of() : findWaitingRoomsAmong(ids);
+    }
+
+    /** 내가 만든 공고와 참여한 공고 id. participation(member_id)·post(member_id) 색인만 읽는다. */
+    @Query(value = "select post_id from participation where member_id = :viewer union select id from post where member_id = :viewer",
+           nativeQuery = true)
+    List<Long> findInvolvedPostIds(@org.springframework.data.repository.query.Param("viewer") long viewer);
 
     /** 신청 가능한 공고만(OPEN이고 만료 전), 최신순. 지연 만료로 OPEN에 남은 공고도 제외한다. */
     @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
            "AND p.expiredAt > :now ORDER BY p.createdAt DESC, p.id DESC")
     List<PostEntity> findOpenWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
+    /**
+     * 다시 열릴 수 있는 마감 공고: 인원이 차서 마감(FULL), 약속 확정 전, 만날 시간 전. 최신순.
+     * 참여자가 모두 나가면 다시 모집하므로(RoomLeaveService) 빈자리 알림을 켤 수 있게 목록에 보여 준다.
+     */
+    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.CLOSED " +
+           "AND p.closeReason = com.example.timetoeat.domain.post.domain.CloseReason.FULL AND p.meetingAt > :now " +
+           "AND NOT EXISTS (SELECT m.postId FROM ConfirmedMeeting m WHERE m.postId = p.id) ORDER BY p.createdAt DESC, p.id DESC")
+    List<PostEntity> findReopenableFullWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
     /** 만료 시각이 지났는데 아직 OPEN인 공고 id(오래된 순). 만료 스케줄러(PostExpirySweeper)가 쓴다. */
     @Query("SELECT p.id FROM PostEntity p WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +

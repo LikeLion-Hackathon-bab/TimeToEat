@@ -20,7 +20,11 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
         name = "notification",
-        indexes = @Index(name = "idx_notification_receiver_category", columnList = "receiver_id, category, id"),
+        indexes = {
+                @Index(name = "idx_notification_receiver_category", columnList = "receiver_id, category, id"),
+                // 탈퇴 때 종류별로 지우는 문장이 표 전체를 훑고 잠그지 않게(db/notification_type_index.sql)
+                @Index(name = "idx_notification_type", columnList = "type")
+        },
         uniqueConstraints = @UniqueConstraint(name = "uk_notification_dedup_key", columnNames = "dedup_key")
 )
 public class Notification extends BaseTimeEntity {

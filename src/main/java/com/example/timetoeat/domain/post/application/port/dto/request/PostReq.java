@@ -33,6 +33,11 @@ public record PostReq(
         @Schema(description = "친구에게 전할 메세지")
         @NotBlank(message = "메시지를 입력해야 합니다.")
         @Size(max = 100, message = "메시지는 100자 이내여야 합니다.")
-        String message
+        String message,
+        @Schema(description = "승인 후 참여(생략하면 false, 바로 참여)")
+        Boolean approvalRequired
 ) {
+    public boolean approval() {
+        return Boolean.TRUE.equals(approvalRequired);
+    }
 }
