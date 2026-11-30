@@ -7,14 +7,20 @@ import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
 import com.example.timetoeat.domain.post.application.service.MatchingPostService;
 import com.example.timetoeat.domain.post.domain.Status;
 import com.example.timetoeat.global.auth.model.Role;
+import com.example.timetoeat.global.event.AfterCommitPublisher;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 실제 MySQL·Redis·RabbitMQ 컨테이너에 붙는 통합 테스트 공통 설정.
@@ -46,6 +52,24 @@ public abstract class QaIntegrationSupport {
     @Autowired protected PostRepository posts;
     @Autowired protected JdbcTemplate jdbc;
     @MockitoBean protected MatchingPostService socket;
+    @Autowired(required = false) private AfterCommitPublisher publisher;
+
+    /**
+     * 시험마다 시작 전에 커밋 뒤 발행 스레드를 비운다.
+     * 앞 시험이 맡긴 발행이 늦게 돌면 하위 시험이 RabbitTemplate 대역을 설정하는 도중에 그 대역을 불러
+     * UnfinishedStubbingException 이 났다. 또 앞 시험이 브로커 멈춤을 흉내 내면 발행기가 실패 시각을 기억해
+     * 그 뒤 잠시 바로 보내기를 건너뛰는데, 시험에서는 다시 보내기가 꺼져 있어 이벤트가 끝내 안 나갔다(#443).
+     * 상위 클래스의 @BeforeEach 는 하위 클래스의 @BeforeEach 보다 먼저 돈다.
+     */
+    @BeforeEach
+    void quiesceEventPublisher() throws Exception {
+        if (publisher == null) return;
+        Object target = AopTestUtils.getUltimateTargetObject(publisher);
+        var executor = (ExecutorService) ReflectionTestUtils.getField(target, "executor");
+        // 발행 스레드는 하나뿐이라, 빈 작업이 끝나면 그 앞에 쌓인 발행도 다 끝난 것이다
+        if (executor != null && !executor.isShutdown()) executor.submit(() -> { }).get(30, TimeUnit.SECONDS);
+        ReflectionTestUtils.setField(target, "lastFailureAtMs", 0L);
+    }
 
     protected MemberEntity member(String name) {
         return members.save(MemberEntity.builder()
