@@ -86,7 +86,8 @@ public class PostAdap implements LoadPost, SavePost, DeletePost {
                         postEntity.getTargetCount(),
                         postEntity.getExpiredAt(),
                         postEntity.getStatus(),
-                        postEntity.getCloseReason()
+                        postEntity.getCloseReason(),
+                        postEntity.getVersion()
                 ))
                 .collect(Collectors.toList());
     }

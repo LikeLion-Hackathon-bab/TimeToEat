@@ -22,7 +22,16 @@ public final class NotificationEvents {
     public record AnnouncementJoined(Long postId, Long ownerId, Long joinerId, String location,
                                      int currentCount, int targetCount, LocalDateTime expiredAt) {}
 
-    public enum RoomKind { ANNOUNCEMENT, INVITATION }
+    /**
+     * 작성자가 공고의 시간·장소를 바꿔 참여자의 참여가 풀림. released 는 풀린 참여자 id.
+     * version 은 바뀐 뒤 공고 버전(같은 수정 알림 중복 방지 키).
+     */
+    public record AnnouncementUpdated(Long postId, Long ownerId, java.util.List<Long> released, String location, long version) {}
+
+    /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
+    public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
+
+    public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}
@@ -37,12 +46,18 @@ public final class NotificationEvents {
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
                                    java.util.List<Long> receivers) {}
 
-    /** 공고 밥약 참여자가 약속에서 빠짐(#331). receivers 는 남은 참가자, remaining 은 남은 인원. */
-    public record MeetingLeft(Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+    /** 참가자가 약속에서 빠짐(#331 공고, #441 그룹 초대). receivers 는 남은 참가자, remaining 은 남은 인원. */
+    public record MeetingLeft(RoomKind kind, Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
 
     /** 추천 코드 수령. */
     public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId) {}
 
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
+
+    /** 친구 요청을 새로 보냄(이미 대기 중인 요청을 다시 누른 것은 발행하지 않음). */
+    public record FriendRequested(Long requestId, Long requesterId, Long receiverId) {}
+
+    /** 친구 요청 수락. */
+    public record FriendRequestAccepted(Long requestId, Long requesterId, Long receiverId) {}
 }

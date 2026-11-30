@@ -116,6 +116,18 @@ public class MealSuggestion extends BaseTimeEntity {
         this.revision++;
     }
 
+    /**
+     * 글 사진이 바뀌었다. 옛 사진의 후보와 글쓴이 선택을 버리고 새 사진 인식을 기다린다.
+     * 이미 끝난(SUCCEEDED) 작업도 다시 PENDING 으로 돌린다(새 작업이라서). revision 을 올려 열린 화면이 낡은 값을 저장하지 못하게 한다.
+     */
+    public void resetForNewPhoto() {
+        this.candidates = List.of();
+        this.status = MealSuggestionStatus.PENDING;
+        this.chosenCode = null;
+        this.analysisStatus = MealAnalysisStatus.PENDING;
+        this.revision++;
+    }
+
     public void dismiss() {
         this.status = MealSuggestionStatus.DISMISSED;
         this.chosenCode = null;
