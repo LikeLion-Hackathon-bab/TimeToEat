@@ -71,6 +71,9 @@ public class NotificationTriggerListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(JoinDecided e) { if (seats != null) later("join-decided", () -> seats.onJoinDecided(e)); }
 
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(JoinClosed e) { if (seats != null) later("join-closed", () -> seats.onJoinClosed(e)); }
+
     @PreDestroy
     void shutdown() {
         executor.shutdown();
