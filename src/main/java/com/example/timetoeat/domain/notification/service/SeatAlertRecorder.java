@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.notification.service;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinClosed;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinDecided;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinRequested;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened;
@@ -105,6 +106,15 @@ public class SeatAlertRecorder {
                     "/matching?tab=announcement&post=" + e.postId(),
                     "JOIN_REJECTED:" + e.requestId());
         }
+    }
+
+    /** 모집 마감으로 닫힌 신청(#478). 거절과 같은 종류로 두되, 작성자가 고른 결과가 아니라는 걸 문구로 알린다. */
+    public void onJoinClosed(JoinClosed e) {
+        notifications.notify(e.requesterId(), NotificationType.JOIN_REJECTED,
+                "참가 신청이 마감됐어요",
+                place(e.location()) + "공고 모집이 마감돼 이번 신청은 받지 못했어요.",
+                "/matching?tab=announcement",
+                "JOIN_REJECTED:" + e.requestId());
     }
 
     private static String place(String location) {
