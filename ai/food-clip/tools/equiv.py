@@ -2,7 +2,7 @@
 위키미디어 공용 CC0 사진(tools/equiv-images.tsv, 메뉴 썸네일로 쓰는 사진)을 그때그때 받아 두 서버에 같은 바이트로 보낸다. 사진은 저장하지 않는다.
   python tools/equiv.py <예전 /v1/infer> <새 /v1/infer> [--labels-only]
 기본(의존성·코드가 바뀐 경우): 1등 후보가 모두 같고 후보 점수 차가 0.02 이하이면 통과.
---labels-only(data/ 의 메뉴 라벨만 바뀐 경우): 메뉴가 늘면 비슷한 새 메뉴가 1등이 될 수 있어 1등이 같을 필요는 없다.
+--labels-only(data/labels.tsv·data/text_emb.npy 만 바뀐 경우): 메뉴가 늘면 비슷한 새 메뉴가 1등이 될 수 있어 1등이 같을 필요는 없다.
   대신 정답(파일 앞 코드) 기준 1등 정답 수와 3등 안 정답 수가 각각 사진 수의 5% 넘게 줄면 실패.
 어느 쪽이든 사진을 80% 이상 받아야 하고, 1등·3등 안 정답 수를 같이 찍는다."""
 import io, sys, time, urllib.parse, urllib.request

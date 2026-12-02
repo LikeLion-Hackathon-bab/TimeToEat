@@ -58,16 +58,17 @@ jobs:
           docker image ls food-clip:ci
 
       # 의존성·코드가 바뀐 PR 은 예전 이미지와 같은 답을 내는지 사진으로 엄격하게 비교한다
-      # data/ 의 메뉴 라벨만 바뀐 PR 은 정답 수가 크게 줄지 않는지만 본다(tools/equiv.py --labels-only)
+      # data/labels.tsv·data/text_emb.npy(메뉴 라벨)만 바뀐 PR 은 정답 수가 크게 줄지 않는지만 본다(tools/equiv.py --labels-only)
+      # data/meta.json(모델·revision) 등 data/ 의 다른 파일은 엄격한 쪽이다
       - name: Check dependency change
         id: deps
         if: github.event_name == 'pull_request'
         run: |
           git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py; then
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ ':(exclude)data/labels.tsv' ':(exclude)data/text_emb.npy'; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode= >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet FETCH_HEAD -- data/; then
+          elif ! git diff --quiet FETCH_HEAD -- data/labels.tsv data/text_emb.npy; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode=--labels-only >> "$GITHUB_OUTPUT"
           else
