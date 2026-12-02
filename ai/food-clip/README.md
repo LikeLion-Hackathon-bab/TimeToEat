@@ -55,3 +55,10 @@
 ## 되돌리기
 
 compose의 `food-ai` 서비스를 `image: gosua/food-ai:1.3.4`로 바꾸고 `docker compose up -d food-ai`.
+
+## CI 사진 비교 기준
+
+PR 에서 이미지가 바뀌면 base 이미지와 같은 사진 61장으로 답을 비교한다(tools/equiv.py).
+
+- requirements.txt·Dockerfile·app.py·tools/fetch_model.py 가 바뀐 PR: 1등 후보가 모두 같고 점수 차가 0.02 이하여야 한다.
+- data/ 의 메뉴 라벨만 바뀐 PR: 비슷한 새 메뉴가 1등이 될 수 있어 1등이 같을 필요는 없다. 대신 1등 정답 수와 3등 안 정답 수가 각각 사진 수의 5%(61장이면 3장) 넘게 줄면 실패한다.
