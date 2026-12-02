@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 글쓴이가 직접 고를 수 있는 메뉴 목록(resources/menu/menus.tsv, 코드·이름·다른 이름, 498개).
+ * 글쓴이가 직접 고를 수 있는 메뉴 목록(resources/menu/menus.tsv, 코드·이름·다른 이름, 525개).
  * Client 가 메뉴 사진에 쓰는 categories.json 과 같은 코드·이름이다. 식별불가·blank·숟가락·시험용 코드는 뺐다.
  * 이름은 Client 가 보낸 값이 아니라 이 목록에서 꺼내 저장한다.
  * 직접 적은 이름이 목록 이름이나 다른 이름과 같으면 그 메뉴로 맞춘다(#454).

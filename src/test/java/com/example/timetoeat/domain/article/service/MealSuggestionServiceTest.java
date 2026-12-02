@@ -415,14 +415,24 @@ class MealSuggestionServiceTest {
     }
 
     @Test
-    void 메뉴_목록은_498개이고_식별불가와_시험용_코드가_없다() {
+    void 메뉴_목록은_525개이고_식별불가와_시험용_코드가_없다() {
         var catalog = new MenuCatalog();
-        assertEquals(498, catalog.size()); // 원래 401 + 더한 메뉴 97(#454)
+        assertEquals(525, catalog.size()); // 원래 401 + 더한 메뉴 97(#454) + 일식·양식 27
         assertEquals("된장찌개", catalog.labelOf("04017001").orElseThrow());
         for (String bad : List.of("00000000", "00000001", "00000002", "spoon", "15011018", "15011019")) {
             assertTrue(catalog.labelOf(bad).isEmpty(), bad);
         }
         assertTrue(catalog.labelOf(null).isEmpty());
+    }
+
+    @Test
+    void 일식_양식_메뉴를_이름과_다른_이름으로_찾는다() {
+        var catalog = new MenuCatalog();
+        assertEquals("93010014", catalog.codeOfName("까르보나라").orElseThrow());
+        assertEquals("93010014", catalog.codeOfName("Carbonara").orElseThrow());
+        assertEquals("96010011", catalog.codeOfName("규가츠").orElseThrow());
+        assertEquals("96010003", catalog.codeOfName("카츠동").orElseThrow());
+        assertEquals("93010023", catalog.codeOfName("화덕 피자").orElseThrow());
     }
 
     @Test
