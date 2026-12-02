@@ -1,7 +1,7 @@
 package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;

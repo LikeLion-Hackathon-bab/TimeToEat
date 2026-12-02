@@ -4,7 +4,7 @@ import com.example.timetoeat.domain.post.application.service.RecentMenuService;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.domain.preference.dto.request.OnboardingPreferenceRequest;
 import com.example.timetoeat.domain.preference.service.PreferenceCommandService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 

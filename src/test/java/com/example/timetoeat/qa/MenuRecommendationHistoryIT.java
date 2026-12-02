@@ -15,12 +15,12 @@ import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
 import com.example.timetoeat.global.auth.model.CustomOauth2User;
 import com.example.timetoeat.global.auth.model.Role;
 import com.example.timetoeat.infra.ai.RecommendGateway;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -185,7 +185,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
 
         var ex = recommend(me, "?recentMode=EXCLUDE");
         verify(gateway).recommendForMember(eq(me), eq(3), eq(80), eq(List.of("03011010")));
-        assertThat(ex.get("items").findValuesAsText("code"), not(hasItem("03011010")));
+        assertThat(ex.get("items").findValuesAsString("code"), not(hasItem("03011010")));
         assertTrue(ex.get("personalized").asBoolean(), "최근 식사를 반영했다");
         assertFalse(ex.get("tasteApplied").asBoolean());
         assertTrue(ex.get("items").get(0).get("reasons").toString().contains("최근 3일 동안 안 먹은 메뉴"));
@@ -211,7 +211,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         preferences.saveOnboarding(me, OnboardingPreferenceRequest.builder().allergyCodes(List.of("90020005")).build());
 
         var first = recommend(me, "");
-        assertEquals(List.of("03011010", "03011003"), first.get("items").findValuesAsText("code"));
+        assertEquals(List.of("03011010", "03011003"), first.get("items").findValuesAsString("code"));
         assertTrue(first.get("personalized").asBoolean());
         assertTrue(first.get("tasteApplied").asBoolean());
         assertTrue(first.get("allergyFiltered").asBoolean());
@@ -236,7 +236,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
 
         // PENALIZE 도 같은 거르기를 거친다
         var pen = recommend(me, "?recentMode=PENALIZE");
-        assertThat(pen.get("items").findValuesAsText("code"), not(anyOf(hasItem("08011008"), hasItem("06011001"))));
+        assertThat(pen.get("items").findValuesAsString("code"), not(anyOf(hasItem("08011008"), hasItem("06011001"))));
         assertTrue(pen.get("allergyFiltered").asBoolean());
     }
 
@@ -306,7 +306,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         var next = recommend(me, "");
         assertFalse(next.get("cached").asBoolean());
         verify(gateway).recommendForMember(eq(me), anyInt(), anyInt(), eq(List.of("03011003")));
-        assertThat(next.get("items").findValuesAsText("code"), not(hasItem("03011003")));
+        assertThat(next.get("items").findValuesAsString("code"), not(hasItem("03011003")));
         assertThat(next.get("excludedCodes").toString(), containsString("03011003"));
 
         // PENALIZE 도 관심 없음은 뺀다

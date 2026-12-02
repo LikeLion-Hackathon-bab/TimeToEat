@@ -60,7 +60,9 @@ class OneOpenPostIT extends QaIntegrationSupport {
         var me = new MemberId(owner.getId());
 
         postUseCase.create(me, command("마감할 공고"));
-        postUseCase.close(me, new PostId(latestPostId(owner.getId())));
+        long toClose = latestPostId(owner.getId());
+        participation.apply(new MemberId(member("참여").getId()), new PostId(toClose)); // 참여자가 있어야 마감된다(#478)
+        postUseCase.close(me, new PostId(toClose));
         postUseCase.create(me, command("취소할 공고"));
         editPostUseCase.cancel(me, new PostId(latestPostId(owner.getId())));
         // 만료 시각이 지났지만 아직 스케줄러가 돌지 않아 OPEN으로 남은 공고

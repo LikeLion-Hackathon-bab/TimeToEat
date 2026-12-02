@@ -7,16 +7,15 @@ import com.example.timetoeat.domain.post.domain.event.PostClosedEvent;
 import com.example.timetoeat.domain.post.domain.event.PostCompletedEvent;
 import com.example.timetoeat.domain.post.domain.event.PostEvent;
 import com.example.timetoeat.domain.post.domain.event.PostExpiredEvent;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.DefaultJackson2JavaTypeMapper;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
+import org.springframework.amqp.support.converter.DefaultJacksonJavaTypeMapper;
+import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -101,13 +100,11 @@ public class RabbitMqConfig {
     }
 
     @Bean
-    public MessageConverter messageConverter(ObjectMapper objectMapper) {
-        ObjectMapper configuredObjectMapper = objectMapper.copy();
-        configuredObjectMapper.registerModule(new JavaTimeModule());
+    public MessageConverter messageConverter(JsonMapper jsonMapper) {
+        // Jackson 3 는 날짜·시간(java.time)을 기본으로 다룬다. 앱 공용 설정(JsonMapper)을 그대로 쓴다
+        JacksonJsonMessageConverter converter = new JacksonJsonMessageConverter(jsonMapper);
 
-        Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter(configuredObjectMapper);
-
-        DefaultJackson2JavaTypeMapper typeMapper = new DefaultJackson2JavaTypeMapper();
+        DefaultJacksonJavaTypeMapper typeMapper = new DefaultJacksonJavaTypeMapper();
         Map<String, Class<?>> idClassMapping = new HashMap<>();
         idClassMapping.put("post-closed", PostClosedEvent.class);
         idClassMapping.put("post-expired", PostExpiredEvent.class);

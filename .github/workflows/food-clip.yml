@@ -27,16 +27,17 @@ jobs:
       run:
         working-directory: ai/food-clip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.11'
+          python-version: '3.13'
 
       # 시험은 가짜 인코더를 쓰므로 torch 없이 돈다
+      # 버전은 requirements.txt 에서 읽어 이미지와 같게 맞춘다
       - name: Unit test
         run: |
-          pip install numpy==2.1.3 pillow==13.0.0 fastapi==0.165.0 starlette==1.10.0 python-multipart==0.0.34 httpx==0.27.2 pytest
+          pip install $(grep -E '^(numpy|pillow|fastapi|starlette|python-multipart)==' requirements.txt) httpx==0.27.2 pytest
           python -m pytest -q tests
 
       - name: Build image (downloads pinned model)
@@ -44,13 +45,39 @@ jobs:
 
       - name: Smoke test real model
         run: |
-          docker run -d --name fc -p 8000:8000 food-clip:ci
+          docker run -d --name fc --memory=1g -p 8000:8000 food-clip:ci
           for i in $(seq 1 60); do curl -sf localhost:8000/healthz && break; sleep 3; done
           python -c "from PIL import Image; Image.new('RGB',(320,240),(240,240,230)).save('/tmp/a.jpg')"
           curl -sf -F user_id=1 -F image=@/tmp/a.jpg localhost:8000/v1/infer | tee /tmp/r.json
           python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1', j"
+          # 운영 mem_limit 1g 안에서 큰 사진(약 25MP)도 버티는지 본다
+          python -c "from PIL import Image; import os; Image.frombytes('RGB',(578,434),os.urandom(578*434*3)).resize((5776,4336),Image.BICUBIC).save('/tmp/big.jpg',quality=90)"
+          curl -sf -F user_id=1 -F image=@/tmp/big.jpg localhost:8000/v1/infer > /dev/null
           docker stats --no-stream fc
+          test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}}' fc)" = "false true"
           docker image ls food-clip:ci
+
+      # 의존성(torch·transformers 등)이 바뀐 PR 은 예전 이미지와 같은 답을 내는지 사진으로 비교한다
+      - name: Check dependency change
+        id: deps
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          if git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py data/; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compare with base image
+        if: steps.deps.outputs.changed == 'true'
+        run: |
+          git worktree add /tmp/base FETCH_HEAD
+          docker build -t food-clip:base /tmp/base/ai/food-clip
+          docker run -d --name fc-base -p 8001:8000 food-clip:base
+          for i in $(seq 1 60); do curl -sf localhost:8001/healthz && break; sleep 3; done
+          pip install requests
+          python tools/equiv.py http://localhost:8001/v1/infer http://localhost:8000/v1/infer
 
       - if: failure()
         run: docker logs fc || true

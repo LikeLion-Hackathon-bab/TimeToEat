@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PostListIT extends QaIntegrationSupport {
     @Autowired PostUseCase postUseCase;
     @Autowired GetPostUseCase getPostUseCase;
+    @Autowired com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase participation;
 
     @Test
     void recruiterSeesOnlyTheCurrentOpenPostAfterClosingAnEarlierOne() {
@@ -27,6 +28,7 @@ class PostListIT extends QaIntegrationSupport {
         postUseCase.create(me, new CreatePostCommand(2, LocalDateTime.now().plusDays(1), "강남역", "첫 공고"));
         long first = posts.findAll().stream().filter(p -> p.getMember().getId().equals(owner.getId()))
                 .mapToLong(p -> p.getId()).max().orElseThrow();
+        participation.apply(new MemberId(member("참여").getId()), new PostId(first)); // 참여자가 있어야 마감된다(#478)
         postUseCase.close(me, new PostId(first));
         postUseCase.create(me, new CreatePostCommand(2, LocalDateTime.now().plusDays(1), "역삼역", "두 번째 공고"));
         // 만료 시각이 지났지만 아직 OPEN으로 남은 공고(지연 만료)

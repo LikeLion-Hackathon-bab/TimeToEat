@@ -11,7 +11,7 @@ import com.example.timetoeat.global.auth.util.CookieUtil;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.ArrayList;
@@ -164,7 +164,7 @@ class LogoutAllIT extends QaIntegrationSupport {
                 TokenDto t = f.get(20, TimeUnit.SECONDS);
                 String payload = new String(java.util.Base64.getUrlDecoder().decode(t.getAccessToken().split("\\.")[1]),
                         java.nio.charset.StandardCharsets.UTF_8);
-                int sv = new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload).path("sv").asInt(-1);
+                int sv = new tools.jackson.databind.ObjectMapper().readTree(payload).path("sv").asInt(-1);
                 int status = mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andReturn().getResponse().getStatus();
                 int refresh = mvc.perform(post("/api/v1/auth/refresh").cookie(cookie(t))).andReturn().getResponse().getStatus();
                 if (sv == current) { assertEquals(200, status, "새 번호 로그인은 정상"); alive++; }

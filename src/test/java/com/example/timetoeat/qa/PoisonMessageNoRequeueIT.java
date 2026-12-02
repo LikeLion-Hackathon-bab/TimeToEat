@@ -67,6 +67,6 @@ class PoisonMessageNoRequeueIT extends QaIntegrationSupport {
 
     private int deadLetters() {
         var info = admin.getQueueInfo(com.example.timetoeat.global.config.RabbitDeadLetterConfig.DEAD_LETTER_QUEUE);
-        return info == null ? 0 : info.getMessageCount();
+        return info == null ? 0 : Math.toIntExact(info.getMessageCount());
     }
 }

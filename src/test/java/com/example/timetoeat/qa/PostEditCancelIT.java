@@ -14,7 +14,7 @@ import com.example.timetoeat.global.auth.model.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
@@ -219,6 +219,7 @@ class PostEditCancelIT extends QaIntegrationSupport {
     void closedExpiredAndCanceledPostsCannotBeEdited() throws Exception {
         var a = member("작성");
         var closed = recruit(a, 2);
+        join(closed, member("참여")); // 참여자가 있어야 마감된다(#478)
         mvc.perform(post("/api/v1/posts/{id}/close", closed.getId()).with(as(a))).andExpect(status().isOk());
         edit(a, closed.getId(), "{\"message\":\"마감 뒤\",\"version\":0}").andExpect(status().isConflict());
 

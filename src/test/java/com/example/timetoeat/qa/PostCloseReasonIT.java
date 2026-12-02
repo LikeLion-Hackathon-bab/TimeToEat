@@ -13,7 +13,7 @@ import com.example.timetoeat.global.auth.model.CustomOauth2User;
 import com.example.timetoeat.global.auth.model.Role;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -59,6 +59,7 @@ class PostCloseReasonIT extends QaIntegrationSupport {
     void manualCloseIsDistinguishableFromExpiry() {
         var owner = member("마감자");
         var manual = openPost(owner, 2);
+        participation.apply(new MemberId(member("참여").getId()), new PostId(manual.getId())); // 참여자가 있어야 마감된다(#478)
         postUseCase.close(new MemberId(owner.getId()), new PostId(manual.getId()));
 
         var expired = openPost(owner, 2);
@@ -107,6 +108,7 @@ class PostCloseReasonIT extends QaIntegrationSupport {
     void detailEndpointReturnsStatusAndReasonAndKeepsExistingFields() throws Exception {
         var owner = member("상세");
         var post = openPost(owner, 2);
+        participation.apply(new MemberId(member("참여").getId()), new PostId(post.getId()));
         postUseCase.close(new MemberId(owner.getId()), new PostId(post.getId()));
         var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(owner.getId(), "qa", "qa@qa.test", Role.ROLE_MEMBER));
         mvc.perform(get("/api/v1/posts/{id}", post.getId())
