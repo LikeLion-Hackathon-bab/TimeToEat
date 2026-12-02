@@ -43,6 +43,9 @@ public final class NotificationEvents {
     /** 작성자가 신청을 승인(approved=true)하거나 거절함(신청자에게). */
     public record JoinDecided(Long postId, Long requestId, Long requesterId, boolean approved, String location) {}
 
+    /** 작성자가 모집을 마감해 대기 중이던 신청이 닫힘(신청자에게, #478). */
+    public record JoinClosed(Long postId, Long requestId, Long requesterId, String location) {}
+
     public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 
     /** 대기실 입장 성공(Socket 방 준비까지 끝남). */

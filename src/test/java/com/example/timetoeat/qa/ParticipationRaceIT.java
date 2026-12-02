@@ -71,15 +71,17 @@ class ParticipationRaceIT extends QaIntegrationSupport {
 
     @RepeatedTest(5)
     void manualCloseAndLastApplicationNeverBothWin() throws Exception {
+        // 한 자리 남은 공고: 마지막 신청과 작성자 마감이 겹친다(참여자 0명이면 마감이 안 되므로 한 명을 먼저 넣는다, #478)
         var owner = member("모집자");
-        var p = openPost(owner, 1);
+        var p = openPost(owner, 2);
+        participation.apply(new MemberId(member("먼저").getId()), new PostId(p.getId()));
         var friend = member("친구");
         var result = together(List.of(
                 () -> participation.apply(new MemberId(friend.getId()), new PostId(p.getId())),
                 () -> postUseCase.close(new MemberId(owner.getId()), new PostId(p.getId()))));
         assertEquals(List.of(200, 409), result);
         assertEquals("CLOSED", status(p.getId()));
-        assertTrue(participationRows(p.getId()) <= 1);
+        assertTrue(participationRows(p.getId()) <= 2);
     }
 
     @Test
