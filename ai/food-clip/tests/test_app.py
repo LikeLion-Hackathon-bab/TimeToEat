@@ -34,7 +34,7 @@ def client():
 
 
 def test_labels_and_embeddings_line_up():
-    assert len(appmod.CODES) == appmod.TEXT.shape[0] == 495
+    assert len(appmod.CODES) == appmod.TEXT.shape[0] == 522
     assert len(set(appmod.LABELS)) == len(appmod.LABELS)  # 같은 메뉴가 두 줄이면 확률이 반으로 나뉜다
     assert appmod.NEG.shape[1] == appmod.TEXT.shape[1]
     assert len(set(appmod.CODES)) == len(appmod.CODES)
@@ -81,7 +81,7 @@ def test_only_jpeg_and_png_are_decoded():
 
 def test_healthz():
     with client() as c:
-        assert c.get("/healthz").json()["labels"] == 495
+        assert c.get("/healthz").json()["labels"] == 522
 
 
 def test_low_confidence_is_not_decided():
