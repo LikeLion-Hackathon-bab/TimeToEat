@@ -122,7 +122,7 @@ class ArticleEditIT extends QaIntegrationSupport {
                         + "\"taggedMemberIds\":[" + ids(tagged) + "]}"));
     }
 
-    private static final String KIMBAP_HEAVEN = "{\"placeId\":\"123\",\"placeName\":\"김밥천국 강남점\",\"x\":127.02,\"y\":37.5}";
+    private static final String KIMBAP_HEAVEN = "{\"placeId\":\"123\",\"query\":\"김밥천국 강남\",\"label\":\"김밥천국 강남점\",\"placeName\":\"무시됨\",\"x\":127.02,\"y\":37.5}";
 
     private long tagId(long articleId, long memberId) {
         return jdbc.queryForObject("select id from article_tag where article_id=? and tagged_member_id=?",
@@ -194,7 +194,10 @@ class ArticleEditIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.photoChanged").value(false));
 
         JsonNode after = detail(id, a.getId());
-        assertEquals("김밥천국 강남점", after.get("restaurant").get("placeName").asText());
+        assertEquals("김밥천국 강남점", after.get("restaurant").get("label").asText());
+        assertEquals("김밥천국 강남", after.get("restaurant").get("query").asText());
+        assertEquals("https://place.map.kakao.com/123", after.get("restaurant").get("placeUrl").asText());
+        assertFalse(after.get("restaurant").has("placeName"));
         assertEquals(1, after.get("likeCount").asInt());
         assertEquals(1, after.get("commentCount").asInt());
         assertFalse(after.get("editedAt").isNull());

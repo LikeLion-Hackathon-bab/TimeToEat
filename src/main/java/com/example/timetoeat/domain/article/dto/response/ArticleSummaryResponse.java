@@ -25,7 +25,7 @@ public class ArticleSummaryResponse {
 
     private String restaurantName;
 
-    // 피드 식당 카드(시안 card_restaurant_pic)에 주소·분류·좌표가 필요하다. restaurantName 은 하위 호환으로 남긴다.
+    // restaurantName 은 사용자가 쓴 식당 이름(없으면 null). 카카오 이름은 화면이 restaurant.query 로 다시 찾는다(#485).
     private ArticleDetailResponse.RestaurantInfo restaurant;
 
     private int likeCount;
@@ -84,7 +84,7 @@ public class ArticleSummaryResponse {
                 .imageUrl(article.getImageUrl())
                 .mealDate(article.getMealDate())
                 .mealTime(article.getMealTime())
-                .restaurantName(article.getRestaurant() != null ? article.getRestaurant().getPlaceName() : null)
+                .restaurantName(article.getRestaurant() != null ? article.getRestaurant().getLabel() : null)
                 .restaurant(ArticleDetailResponse.RestaurantInfo.from(article.getRestaurant()))
                 .likeCount(article.getLikeCount())
                 .commentCount(article.getCommentCount())

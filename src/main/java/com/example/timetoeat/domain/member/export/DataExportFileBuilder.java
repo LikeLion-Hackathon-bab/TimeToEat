@@ -127,15 +127,14 @@ public class DataExportFileBuilder {
                 + "JOIN member m ON m.id = t.tagged_member_id WHERE a.author_id = ? ORDER BY t.id", rs -> {
             tagged.computeIfAbsent(rs.getLong("article_id"), k -> new ArrayList<>()).add(rs.getString("username"));
         }, memberId);
-        return list("SELECT id, meal_date, meal_time, place_name, address_name, road_address_name, category_name, "
+        return list("SELECT id, meal_date, meal_time, place_id, restaurant_query, restaurant_label, "
                 + "restaurant_place_url, image_url, like_count, comment_count, created_at FROM article "
                 + "WHERE author_id = ? ORDER BY created_at DESC, id DESC", (rs, i) -> {
             long id = rs.getLong("id");
-            Map<String, Object> restaurant = rs.getString("place_name") == null ? null : row(
-                    "name", rs.getString("place_name"),
-                    "address", rs.getString("address_name"),
-                    "roadAddress", rs.getString("road_address_name"),
-                    "category", rs.getString("category_name"),
+            Map<String, Object> restaurant = rs.getString("place_id") == null ? null : row(
+                    "placeId", rs.getString("place_id"),
+                    "name", rs.getString("restaurant_label"),
+                    "searchQuery", rs.getString("restaurant_query"),
                     "placeUrl", rs.getString("restaurant_place_url"));
             return row(
                     "id", id,
