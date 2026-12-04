@@ -5,9 +5,13 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -27,11 +31,24 @@ public class MenuProfiles {
         }
     }
 
+    /**
+     * 추천 AI 가 모르는 새 메뉴(menus.tsv 의 9로 시작하는 코드, #454·#482) 중 한 끼 식사로 추천할 것(resources/menu/extra-meals.tsv).
+     * profile 의 a 에는 싫어할 수 있는 재료(내장·향신료·비린 해산물·특수부위)만 있다. 알레르기 재료 정보는 없다.
+     */
+    public record Extra(String code, String label, Profile profile) {
+    }
+
     private final Map<String, Profile> byCode;
+    private final List<Extra> extras;
+    private final Map<String, Profile> extraByCode;
 
     // 생성자는 하나만 둔다. 둘이면 Spring 이 기본 생성자를 찾다가 빈을 만들지 못한다
     public MenuProfiles(ObjectMapper objectMapper) {
         this.byCode = Map.copyOf(load(objectMapper));
+        this.extras = List.copyOf(loadExtras());
+        Map<String, Profile> byExtra = new java.util.HashMap<>();
+        for (Extra e : extras) byExtra.put(e.code(), e.profile());
+        this.extraByCode = Map.copyOf(byExtra);
     }
 
     private static Map<String, Profile> load(ObjectMapper objectMapper) {
@@ -41,6 +58,39 @@ public class MenuProfiles {
         } catch (IOException e) {
             throw new UncheckedIOException("menu-profile.json 을 읽지 못했어요", e);
         }
+    }
+
+    private static List<Extra> loadExtras() {
+        List<Extra> out = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/extra-meals.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                String[] f = line.split("\t", -1);
+                if (f.length < 4) throw new IllegalStateException("extra-meals.tsv 칸이 모자라요: " + line);
+                out.add(new Extra(f[0], f[3].trim(), new Profile(1, codes(f[1]), codes(f[2]))));
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("extra-meals.tsv 를 읽지 못했어요", e);
+        }
+        return out;
+    }
+
+    private static List<String> codes(String cell) {
+        return cell.isBlank() ? List.of() : List.of(cell.trim().split("\\s*,\\s*"));
+    }
+
+    /** 추천 AI 후보에 더할 새 식사 메뉴. */
+    public List<Extra> extras() {
+        return extras;
+    }
+
+    /** 대표 음식 종류(첫 종류). 원래 메뉴·새 메뉴 모두. 모르면 null. */
+    public String kindOf(String code) {
+        Profile p = get(code);
+        if (p == null) p = extraByCode.get(code);
+        return p == null || p.c().isEmpty() ? null : p.c().get(0);
     }
 
     /** 프로필이 없으면 null. 새로 생긴 메뉴일 수 있다. */

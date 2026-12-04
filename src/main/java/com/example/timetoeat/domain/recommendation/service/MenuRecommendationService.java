@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,6 +51,8 @@ public class MenuRecommendationService {
     static final int POPULAR_DAYS = 14;
     /** 몇 명 이상 먹었을 때 이유로 보여 줄지. 한두 명이면 누가 먹었는지 짐작할 수 있어 3명부터 */
     static final int POPULAR_MIN_EATERS = 3;
+    /** 화면에 한 번에 보이는 추천 수(Client TOP_K). 이 묶음마다 한 종류는 절반까지만 */
+    static final int DIVERSITY_BLOCK = 5;
 
     private final RecommendGateway gateway;
     private final MealLogRepository mealLogRepository;
@@ -98,6 +101,7 @@ public class MenuRecommendationService {
         List<Ranked> ranked = new ArrayList<>();
         List<MenuRecommendationResponse.Item> candidates = ai.items() == null ? List.of() : ai.items();
         Set<String> seenLabels = new HashSet<>();
+        Set<String> seenCodes = new HashSet<>();
         Set<String> excluded = new HashSet<>(exclude);
         for (int i = 0; i < candidates.size(); i++) {
             MenuRecommendationResponse.Item item = candidates.get(i);
@@ -106,12 +110,28 @@ public class MenuRecommendationService {
             if (p != null && !p.meal()) continue; // 반찬·김치·떡·국은 한 끼 추천에서 뺀다
             if (blocked(item, p, taste)) continue;
             if (!seenLabels.add(item.label())) continue; // 이름이 같은 메뉴는 한 번만
+            seenCodes.add(item.code());
             ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(item.code(), 0L), i));
+        }
+        // 추천 AI 는 원래 메뉴 405개(대부분 한식)만 안다. 새로 더한 일식·양식·중식·아시안 식사 메뉴도 후보에 넣는다.
+        // 재료 정보가 없으니 알레르기를 등록한 회원에게는 넣지 않는다(재료 모르는 메뉴를 빼는 규칙과 같다).
+        if (!taste.hasAllergy()) {
+            List<MenuProfiles.Extra> extras = new ArrayList<>(menuProfiles.extras());
+            Collections.shuffle(extras, java.util.concurrent.ThreadLocalRandom.current());
+            int order = candidates.size();
+            for (MenuProfiles.Extra e : extras) {
+                if (excluded.contains(e.code()) || seenCodes.contains(e.code()) || !seenLabels.add(e.label())) continue;
+                MenuRecommendationResponse.Item item = new MenuRecommendationResponse.Item(e.code(), e.label(), null, List.of());
+                MenuProfiles.Profile p = e.profile(); // 싫어하는 종류·재료면 뒤로(-2)
+                ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(e.code(), 0L), order++));
+            }
         }
         // 취향 점수 → 최근 많이 먹은 회원 수 → 추천 서버 순서
         ranked.sort(Comparator.comparingInt(Ranked::taste).reversed()
                 .thenComparing(Comparator.comparingLong(Ranked::eaters).reversed())
                 .thenComparingInt(Ranked::order));
+        // 다시 추천은 k 를 크게 부르므로(본 메뉴 수만큼 더) 섞는 묶음은 화면 한 번 크기로 둔다
+        ranked = diversify(ranked, Math.min(k, DIVERSITY_BLOCK));
 
         boolean ateRecently = !recent.isEmpty();
         List<MenuRecommendationResponse.Item> items = ranked.stream().limit(k)
@@ -120,6 +140,47 @@ public class MenuRecommendationService {
                 .toList();
         return new MenuRecommendationResponse(
                 items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy());
+    }
+
+    /** 다시 추천에서 본 메뉴를 건너뛴 뒤 고른 k 개에도 같은 섞기 규칙을 쓴다. */
+    public List<MenuRecommendationResponse.Item> diversifyItems(List<MenuRecommendationResponse.Item> items, int k) {
+        List<Ranked> ranked = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            MenuRecommendationResponse.Item it = items.get(i);
+            String kind = menuProfiles.kindOf(it.code());
+            ranked.add(new Ranked(it, kind == null ? null : new MenuProfiles.Profile(1, List.of(kind), List.of()), 0, 0, i));
+        }
+        return diversify(ranked, Math.min(k, DIVERSITY_BLOCK)).stream().limit(k).map(Ranked::item).toList();
+    }
+
+    /**
+     * 같은 종류가 위쪽을 다 차지하지 않게 섞는다. 앞 k 개 안에서 한 종류는 절반(올림)까지만, 넘친 것은 그 뒤로.
+     * 다른 종류 후보가 없으면 같은 종류로 채운다. 한식을 좋아하면 한식이 여전히 가장 많이 나온다.
+     */
+    static List<Ranked> diversify(List<Ranked> sorted, int k) {
+        // k 개씩 묶음마다 같은 규칙을 쓴다. 다시 추천이 앞 묶음을 건너뛰어도 다음 묶음이 섞여 있게.
+        int cap = Math.max(1, (k + 1) / 2);
+        List<Ranked> out = new ArrayList<>(sorted.size());
+        List<Ranked> remaining = new ArrayList<>(sorted);
+        while (!remaining.isEmpty()) {
+            Map<String, Integer> used = new HashMap<>();
+            List<Ranked> block = new ArrayList<>();
+            List<Ranked> later = new ArrayList<>();
+            for (Ranked r : remaining) {
+                String kind = r.kind();
+                if (block.size() < k && (kind == null || used.getOrDefault(kind, 0) < cap)) {
+                    block.add(r);
+                    if (kind != null) used.merge(kind, 1, Integer::sum);
+                } else {
+                    later.add(r);
+                }
+            }
+            // 다른 종류가 모자라 묶음이 덜 찼으면 남은 것에서 순서대로 채운다
+            while (block.size() < k && !later.isEmpty()) block.add(later.remove(0));
+            out.addAll(block);
+            remaining = later;
+        }
+        return out;
     }
 
     /**
@@ -239,7 +300,11 @@ public class MenuRecommendationService {
         }
     }
 
-    private record Ranked(MenuRecommendationResponse.Item item, MenuProfiles.Profile profile, int taste, long eaters, int order) {
+    record Ranked(MenuRecommendationResponse.Item item, MenuProfiles.Profile profile, int taste, long eaters, int order) {
+        /** 대표 음식 종류(프로필의 첫 종류). 모르면 null. */
+        String kind() {
+            return profile == null || profile.c().isEmpty() ? null : profile.c().get(0);
+        }
     }
 
     static ResponseStatusException unavailable() {

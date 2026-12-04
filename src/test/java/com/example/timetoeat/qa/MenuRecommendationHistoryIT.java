@@ -26,6 +26,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import com.example.timetoeat.domain.recommendation.service.MenuProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -64,10 +66,13 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     @Autowired com.example.timetoeat.domain.member.service.WithdrawalDataEraser eraser;
     @Autowired org.springframework.transaction.PlatformTransactionManager txManager;
     @MockitoBean RecommendGateway gateway;
+    // 이 시험은 기록·캐시를 본다. 새 메뉴를 후보에 더하는 것은 MenuRecommendationVarietyTest 에서 본다
+    @MockitoSpyBean MenuProfiles menuProfiles;
 
     // 모두 menu-profile.json 의 한 끼 메뉴다. 08011008 은 재료 90020005, 06011001 은 프로필이 없다
     @BeforeEach
     void answerWithFourMenus() {
+        doReturn(List.of()).when(menuProfiles).extras();
         when(gateway.recommendForMember(anyLong(), anyInt(), anyInt(), anyList()))
                 .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003", "08011008", "06011001"));
     }

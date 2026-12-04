@@ -46,8 +46,16 @@ class MenuRecommendationServiceTest {
     private final MemberFoodPreferenceRepository prefs = mock(MemberFoodPreferenceRepository.class);
     private final MemberCustomAllergyRepository customs = mock(MemberCustomAllergyRepository.class);
     private final MemberCustomFoodRepository customFoods = mock(MemberCustomFoodRepository.class);
+    // 이 시험들은 추천 서버 후보만 본다. 새 메뉴를 더하는 것은 MenuRecommendationVarietyTest 에서 본다
+    private final MenuProfiles profiles = noExtras();
     private final MenuRecommendationService service = new MenuRecommendationService(
-            gateway, mealLogs, prefs, customs, customFoods, new MenuProfiles(new ObjectMapper()), Clock.fixed(NOW, ZoneId.of("Asia/Seoul")));
+            gateway, mealLogs, prefs, customs, customFoods, profiles, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")));
+
+    private static MenuProfiles noExtras() {
+        MenuProfiles p = spy(new MenuProfiles(new ObjectMapper()));
+        doReturn(List.of()).when(p).extras();
+        return p;
+    }
 
     @BeforeEach
     void noDataByDefault() {
