@@ -4,7 +4,7 @@ import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationRespons
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -22,17 +22,26 @@ class PreferUnseenTest {
 
     @Test
     void noSeenKeepsOrder() {
-        assertEquals(List.of("A", "B", "C"), codes(RecommendationHistoryService.preferUnseen(ITEMS, Set.of(), 3)));
+        assertEquals(List.of("A", "B", "C"), codes(RecommendationHistoryService.preferUnseen(ITEMS, Map.of(), 3)));
     }
 
     @Test
     void seenGoesBehindUnseen() {
-        assertEquals(List.of("D", "E", "F"), codes(RecommendationHistoryService.preferUnseen(ITEMS, Set.of("A", "B", "C"), 3)));
+        assertEquals(List.of("D", "E", "F"), codes(RecommendationHistoryService.preferUnseen(ITEMS, Map.of("A", 0, "B", 0, "C", 0), 3)));
     }
 
     @Test
     void fillsWithSeenWhenNotEnough() {
         assertEquals(List.of("E", "F", "A", "B"),
-                codes(RecommendationHistoryService.preferUnseen(ITEMS, Set.of("A", "B", "C", "D"), 4)));
+                codes(RecommendationHistoryService.preferUnseen(ITEMS, Map.of("A", 0, "B", 0, "C", 0, "D", 0), 4)));
+    }
+
+    @Test
+    void olderSeenComesBeforeJustSeen() {
+        // 후보 7개, k=5: 1회 ABCDE(지금 1번 전) → 2회 FGABC(바로 앞). 3회는 바로 앞에 없던 D,E 가 먼저.
+        var items = List.of(item("A"), item("B"), item("C"), item("D"), item("E"), item("F"), item("G"));
+        var seen = Map.of("F", 0, "G", 0, "A", 0, "B", 0, "C", 0, "D", 1, "E", 1);
+        assertEquals(List.of("D", "E", "A", "B", "C"),
+                codes(RecommendationHistoryService.preferUnseen(items, seen, 5)));
     }
 }

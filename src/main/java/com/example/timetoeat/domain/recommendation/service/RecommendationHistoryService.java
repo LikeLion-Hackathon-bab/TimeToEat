@@ -90,7 +90,7 @@ public class RecommendationHistoryService {
                     Optional<RecommendationResponse> hit = cached(meId, hash);
                     if (hit.isPresent()) return hit.get();
                 }
-                return callAndRecord(meId, k, mode, hash, recent, notInterested, refresh ? seenCodes(meId) : Set.of());
+                return callAndRecord(meId, k, mode, hash, recent, notInterested, refresh ? seenCodes(meId) : Map.of());
             });
             return outcome.shared() ? outcome.value().asCached() : outcome.value();
         } catch (SingleFlight.WaitTimeoutException e) {
@@ -103,17 +103,18 @@ public class RecommendationHistoryService {
                 .map(r -> toResponse(r, true));
     }
 
-    /** 최근에 보여 준 추천들의 메뉴 코드. */
-    private Set<String> seenCodes(Long meId) {
-        Set<String> seen = new HashSet<>();
-        for (MenuRecommendation r : recommendations.findTop3ByMemberIdAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, now().minus(SEEN_TTL))) {
-            for (RecommendedItem it : readItems(r)) if (it.code() != null) seen.add(it.code());
+    /** 최근에 보여 준 추천들의 메뉴 코드 → 몇 번째 전 추천에 있었나(0 = 바로 앞). 여러 번이면 가장 최근 것. */
+    private Map<String, Integer> seenCodes(Long meId) {
+        Map<String, Integer> seen = new HashMap<>();
+        List<MenuRecommendation> rows = recommendations.findTop3ByMemberIdAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, now().minus(SEEN_TTL));
+        for (int age = 0; age < rows.size(); age++) {
+            for (RecommendedItem it : readItems(rows.get(age))) if (it.code() != null) seen.putIfAbsent(it.code(), age);
         }
         return seen;
     }
 
     private RecommendationResponse callAndRecord(Long meId, int k, RecentMode mode, String hash,
-                                                 List<String> recent, List<String> notInterested, Set<String> seen) {
+                                                 List<String> recent, List<String> notInterested, Map<String, Integer> seen) {
         // EXCLUDE: 최근 3일 + 관심 없음을 뺀다. PENALIZE: 관심 없음만 빼고 최근 것은 뒤로 보낸다.
         List<String> exclude = mode == RecentMode.EXCLUDE
                 ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
@@ -134,12 +135,17 @@ public class RecommendationHistoryService {
         return toResponse(saved, false);
     }
 
-    /** 안 본 메뉴를 순서대로 먼저, 모자라면 본 메뉴를 순서대로 채워 k 개. */
-    static List<MenuRecommendationResponse.Item> preferUnseen(List<MenuRecommendationResponse.Item> items, Set<String> seen, int k) {
+    /**
+     * 안 본 메뉴를 순서대로 먼저, 모자라면 오래전에 본 메뉴부터 채워 k 개.
+     * 바로 앞 추천에 있던 메뉴가 가장 뒤라, 후보가 적어도 같은 결과가 연달아 나오지 않는다.
+     */
+    static List<MenuRecommendationResponse.Item> preferUnseen(List<MenuRecommendationResponse.Item> items, Map<String, Integer> seen, int k) {
         if (seen.isEmpty()) return items.stream().limit(k).toList();
         List<MenuRecommendationResponse.Item> fresh = new ArrayList<>();
         List<MenuRecommendationResponse.Item> old = new ArrayList<>();
-        for (var it : items) (it.code() != null && seen.contains(it.code()) ? old : fresh).add(it);
+        for (var it : items) (it.code() != null && seen.containsKey(it.code()) ? old : fresh).add(it);
+        // 정렬은 안정적이라 같은 묶음 안에서는 원래 순서를 지킨다
+        old.sort(Comparator.comparingInt((MenuRecommendationResponse.Item it) -> seen.get(it.code())).reversed());
         return Stream.concat(fresh.stream(), old.stream()).limit(k).toList();
     }
 
