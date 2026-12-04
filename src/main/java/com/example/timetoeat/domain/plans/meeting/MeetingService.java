@@ -52,9 +52,12 @@ public class MeetingService {
                 boolean isCompleted, String restaurantType, String type, String detailPath,
                 String status, boolean canCancel, boolean canLeave,
                 String completion, String myAttendance, boolean canConfirmAttendance,
-                String attendanceDeadline, int attendedCount, RestaurantPlace restaurantPlace) {
-        /** restaurantPlace: 확정한 식당 위치(#470). 상세에서만 채운다(목록은 null). 좌표가 없던 옛 밥약도 null. */
-        View withPlace(RestaurantPlace place) {
+                String attendanceDeadline, int attendedCount, MeetingPlaceView place) {
+        /**
+         * place: 확정한 장소·식당의 카카오 장소 참조(#470, #484). 상세에서만 채운다(목록은 null). 옛 밥약은 null.
+         * 카카오 이름·좌표는 없다. 화면이 참조로 다시 찾는다.
+         */
+        View withPlace(MeetingPlaceView place) {
             return new View(id, participants, location, time, restaurant, isCompleted, restaurantType, type, detailPath,
                     status, canCancel, canLeave, completion, myAttendance, canConfirmAttendance,
                     attendanceDeadline, attendedCount, place);
@@ -91,11 +94,22 @@ public class MeetingService {
         final Object stored;
         AlreadyConfirmed(String message, Object stored) { super(message); this.message = message; this.stored = stored; }
     }
-    record StoredRestaurant(String restaurant) {}
-    record StoredInvitationResult(String meetingAt, String location, String restaurant) {}
+    /** 409 로 돌려주는 저장된 값. 참조는 저장된 것이 있을 때만(#484). */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    record StoredRestaurant(String restaurant, PlaceRef restaurantRef) {}
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    record StoredInvitationResult(String meetingAt, String location, String restaurant,
+                                  PlaceRef locationRef, PlaceRef restaurantRef) {}
+    /**
+     * 결과와 함께 오는 장소 참조(#484). 모두 선택 값이다. legacy 는 옛 Socket 의 restaurantPlace 로
+     * 카카오 ID·장소 페이지만 쓴다(좌표·주소는 받지 않는다).
+     */
+    public record Places(PlaceRef location, PlaceRef restaurant, RestaurantPlace legacy) {
+        static final Places NONE = new Places(null, null, null);
+    }
 
     @Transactional
-    public void record(long id, String restaurant, RestaurantPlace place) {
+    public void record(long id, String restaurant, Places place) {
         // 공고 행을 잠근 뒤 상태를 본다. 대기실 나가기(RoomLeaveService)가 마지막 참여자를 빼고 공고를 다시 OPEN으로
         // 돌린 직후에 늦은 결과가 오면, 모집 중인 공고에 확정 결과가 붙는다. 그래서 OPEN이면 409(본문 data 없음)를 준다.
         var post = posts.findForUpdate(id)
@@ -110,14 +124,15 @@ public class MeetingService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
         var stored = row.getRestaurant();
         if (!stored.equals(restaurant))
-            throw new AlreadyConfirmed("이미 다른 식당으로 확정된 공고입니다.", new StoredRestaurant(stored));
+            throw new AlreadyConfirmed("이미 다른 식당으로 확정된 공고입니다.",
+                    new StoredRestaurant(stored, storedRef(PLACE_ANNOUNCEMENT, id, false)));
         savePlace(PLACE_ANNOUNCEMENT, id, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.ANNOUNCEMENT, id)); // F25: 커밋 뒤 확정 알림
     }
     /** 개별 초대 결과 저장. 같은 값 재전송은 성공, 다른 값은 409, 수락 안 된 초대는 409, 없는 초대는 404. */
     @Transactional
     public void recordInvitation(long id, java.time.OffsetDateTime meetingAt, String location, String restaurant,
-                                 RestaurantPlace place) {
+                                 Places place) {
         var invitation = invitations.findForUpdate(id) // 취소(RoomLeaveService)와 직렬화하고 커밋된 상태를 읽는다
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (invitation.getStatus() != com.example.timetoeat.domain.invitation.domain.InvitationStatus.APPROVED)
@@ -134,7 +149,8 @@ public class MeetingService {
         if (!stored.getMeetingAt().equals(local) || !stored.getLocation().equals(location)
                 || !stored.getRestaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
-                    stored.getMeetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.getLocation(), stored.getRestaurant()));
+                    stored.getMeetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.getLocation(), stored.getRestaurant(),
+                    storedRef(PLACE_INVITATION, id, true), storedRef(PLACE_INVITATION, id, false)));
         savePlace(PLACE_INVITATION, id, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION, id)); // F25: 커밋 뒤 확정 알림
     }
@@ -146,7 +162,7 @@ public class MeetingService {
      */
     @Transactional
     public void recordInvitationGroup(long groupId, java.time.OffsetDateTime meetingAt, String location, String restaurant,
-                                      RestaurantPlace place) {
+                                      Places place) {
         var group = groups.lock(groupId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다."));
         if (!group.confirmed() || groups.roster(group).size() < 2)
@@ -157,21 +173,45 @@ public class MeetingService {
         if (stored.cancelled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "취소된 밥약입니다.");
         if (!stored.meetingAt().equals(local) || !stored.location().equals(location) || !stored.restaurant().equals(restaurant))
             throw new AlreadyConfirmed("이미 다른 결과로 확정된 초대입니다.", new StoredInvitationResult(
-                    stored.meetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.location(), stored.restaurant()));
+                    stored.meetingAt().atZone(SEOUL).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")), stored.location(), stored.restaurant(),
+                    storedRef(PLACE_GROUP, groupId, true), storedRef(PLACE_GROUP, groupId, false)));
         savePlace(PLACE_GROUP, groupId, place);
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind.INVITATION_GROUP, groupId)); // F25
     }
 
-    /** 같은 결과로 저장이 끝난 뒤에만 부른다. 처음 온 위치만 남고, 이상한 값은 버린다(#470). */
-    private void savePlace(String kind, long id, RestaurantPlace place) {
+    /**
+     * 같은 결과로 저장이 끝난 뒤에만 부른다. 처음 온 값만 남고, 이상한 값은 버린다(#470).
+     * 카카오 이름·주소·좌표는 넣지 않는다. 장소 참조와 식당의 카카오 ID·장소 페이지만(#484).
+     */
+    private void savePlace(String kind, long id, Places place) {
         if (places == null || place == null) return;
-        place.sanitized().ifPresent(p -> places.record(kind, id, p.placeId(), p.lat(), p.lng(), p.address(), p.placeUrl()));
+        var location = PlaceRef.sanitize(place.location()).orElse(null);
+        var restaurant = PlaceRef.sanitize(place.restaurant()).orElse(null);
+        String placeId = restaurant != null ? restaurant.placeId() : null;
+        String placeUrl = restaurant != null ? restaurant.placeUrl() : null;
+        if (placeId == null && place.legacy() != null) {
+            // 옛 Socket: ID·장소 페이지를 같은 규칙으로 고친다(검색어가 없어 참조는 만들지 않는다)
+            var legacy = PlaceRef.sanitize(new PlaceRef(place.legacy().placeId(), place.legacy().placeUrl(),
+                    "_", null, null, null, null)).orElse(null);
+            if (legacy != null) { placeId = legacy.placeId(); placeUrl = legacy.placeUrl(); }
+        }
+        if (placeId == null && location == null && restaurant == null) return;
+        places.record(kind, id, placeId, placeUrl,
+                location == null ? null : location.toJson(), restaurant == null ? null : restaurant.toJson());
+    }
+
+    /** 409 에 실을 저장된 참조 */
+    private PlaceRef storedRef(String kind, long id, boolean location) {
+        if (places == null) return null;
+        return places.findById(new MeetingPlace.Key(kind, id))
+                .map(r -> PlaceRef.fromJson(location ? r.getLocationRef() : r.getRestaurantRef()))
+                .orElse(null);
     }
 
     private Optional<View> withPlace(String kind, Optional<View> view) {
         if (places == null) return view;
         return view.map(v -> v.withPlace(places.findById(new MeetingPlace.Key(kind, v.id()))
-                .map(RestaurantPlace::of).orElse(null)));
+                .map(MeetingPlaceView::of).orElse(null)));
     }
 
     @Transactional(readOnly=true)
