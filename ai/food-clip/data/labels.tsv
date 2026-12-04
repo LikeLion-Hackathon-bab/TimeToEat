@@ -397,3 +397,126 @@ code	label	en
 16011004	유과	yugwa, puffed rice crackers
 16011005	산자	sanja, fried rice crackers
 16011006	깨강정	kkaegangjeong, sesame brittle
+91010001	와플	Belgian waffle
+91010002	크로플	croffle, croissant dough pressed in a waffle iron
+91010003	크루아상	croissant
+91010004	식빵	sliced white bread loaf
+91010005	토스트	toast sandwich with egg and ham
+91010006	베이글	bagel with cream cheese
+91010007	소금빵	Korean salt butter roll
+91010008	단팥빵	sweet red bean paste bun
+91010009	크림빵	cream-filled bun
+91010010	소보로빵	Korean streusel bun
+91010011	도넛	glazed doughnut
+91010012	꽈배기	Korean twisted sugar doughnut
+91010013	머핀	muffin
+91010014	스콘	scone
+91010015	바게트	baguette bread
+91010016	마늘빵	garlic bread
+91010017	프렌치토스트	French toast
+91010018	팬케이크	stack of pancakes with syrup
+91010019	붕어빵	bungeoppang, fish-shaped pastry filled with red bean
+91010020	호떡	hotteok, Korean sweet syrup-filled pancake
+91010021	계란빵	gyeranppang, Korean egg bread
+91010022	에그타르트	Portuguese egg tart
+91010023	샌드위치	sandwich
+92010001	생크림케이크	strawberry cream cake
+92010002	치즈케이크	cheesecake
+92010003	초콜릿케이크	chocolate cake
+92010004	마카롱	French macarons
+92010005	쿠키	cookies
+92010006	브라우니	chocolate brownie
+92010007	과일타르트	fruit tart
+92010008	티라미수	tiramisu
+92010009	푸딩	pudding
+92010010	아이스크림	ice cream
+92010011	빙수	bingsu, Korean shaved ice dessert with fruit
+92010012	팥빙수	patbingsu, shaved ice with sweet red beans
+92010013	츄러스	churros
+92010014	탕후루	tanghulu, candied fruit on a skewer
+92010015	크레페	crepe
+92010016	요거트볼	yogurt bowl with granola and fruit
+92010017	아메리카노	iced americano coffee
+92010018	카페라테	cafe latte coffee
+92010019	버블티	bubble tea with tapioca pearls
+92010020	과일	fresh cut fruit
+93010001	피자	pizza
+93010002	햄버거	hamburger
+93010003	핫도그	hot dog
+93010004	스테이크	grilled beef steak
+93010005	리조또	risotto
+93010006	라자냐	lasagna
+93010007	감바스	gambas al ajillo, shrimp cooked in garlic olive oil
+93010008	로제파스타	rose pasta with creamy tomato sauce
+93010009	타코	tacos
+93010010	부리또	burrito
+93010011	오믈렛	omelette
+93010012	브런치플레이트	brunch plate with eggs, sausage and toast
+93010013	필라프	pilaf
+94010001	삼겹살	grilled pork belly, samgyeopsal
+94010002	목살구이	grilled pork neck
+94010003	항정살	grilled pork jowl
+94010004	차돌박이	grilled thin-sliced beef brisket
+94010005	소고기구이	grilled beef sirloin on a table grill
+94010006	양꼬치	lamb skewers
+94010007	막창구이	grilled pork large intestine
+94010008	닭발	spicy chicken feet
+94010009	보쌈	bossam, boiled pork slices with kimchi wraps
+95010001	순대	sundae, Korean blood sausage
+95010002	꼬치어묵	fish cake skewers in broth
+95010003	모둠튀김	assorted Korean fried snacks
+95010004	도시락	Korean lunch box
+95010005	컵밥	cup rice bowl
+96010001	라멘	Japanese ramen noodle soup
+96010002	규동	gyudon, Japanese beef rice bowl
+96010003	가츠동	katsudon, pork cutlet rice bowl
+96010004	텐동	tendon, tempura rice bowl
+96010005	연어덮밥	salmon rice bowl
+96010006	모둠초밥	assorted sushi platter
+96010007	오코노미야키	okonomiyaki
+96010008	타코야키	takoyaki octopus balls
+96010009	돈부리	donburi rice bowl
+96010010	샤브샤브	shabu-shabu hot pot
+97010001	마라탕	malatang, spicy Sichuan hot pot soup
+97010002	마라샹궈	mala xiang guo, spicy stir-fried pot
+97010003	꿔바로우	guobaorou, crispy sweet and sour pork
+97010004	샤오롱바오	xiaolongbao soup dumplings
+97010005	훠궈	Chinese hot pot
+97010006	팟타이	pad thai
+97010007	분짜	bun cha, Vietnamese grilled pork with noodles
+97010008	반미	banh mi sandwich
+97010009	나시고렝	nasi goreng fried rice
+97010010	똠얌꿍	tom yum goong soup
+97010011	인도커리	Indian curry with naan
+97010012	월남쌈	Vietnamese rice paper rolls
+97010013	양장피	yangjangpi, Korean-Chinese cold seafood salad with mustard sauce
+98010001	샐러드	green salad
+98010002	닭가슴살샐러드	chicken breast salad
+98010003	포케	poke bowl
+98010004	연어샐러드	salmon salad
+93010014	까르보나라	spaghetti carbonara with egg yolk, cheese and bacon
+93010015	봉골레파스타	spaghetti alle vongole with clams, garlic and olive oil
+93010016	바질페스토파스타	pasta with green basil pesto sauce
+93010017	트러플크림파스타	creamy pasta with black truffle
+93010018	명란크림파스타	creamy pasta with spicy cod roe
+93010019	뇨끼	potato gnocchi in sauce
+93010020	마르게리타피자	margherita pizza with tomato, mozzarella and basil
+93010021	페퍼로니피자	pepperoni pizza
+93010022	고르곤졸라피자	gorgonzola cheese pizza served with honey
+93010023	화덕피자	Neapolitan wood-fired pizza with charred crust
+93010024	콤비네이션피자	combination supreme pizza with sausage, peppers and olives
+93010026	그라탕	baked cheese gratin
+93010027	빠에야	Spanish seafood paella in a pan
+96010011	규카츠	gyukatsu, breaded deep-fried beef cutlet, rare inside
+96010012	히레카츠	hire katsu, breaded pork tenderloin cutlet
+96010013	냉모밀	cold soba buckwheat noodles with dipping sauce
+96010014	카레우동	curry udon noodle soup
+96010015	카츠카레	Japanese curry rice with pork cutlet
+96010016	야키소바	yakisoba, Japanese stir-fried noodles
+96010017	츠케멘	tsukemen, ramen noodles dipped in thick broth
+96010018	마제소바	mazesoba, brothless ramen with toppings and egg yolk
+96010019	부타동	butadon, grilled pork rice bowl
+96010020	가라아게	karaage, Japanese fried chicken
+96010021	카이센동	kaisendon, raw seafood rice bowl
+96010022	오야코동	oyakodon, chicken and egg rice bowl
+98010005	시저샐러드	caesar salad with romaine, croutons and parmesan

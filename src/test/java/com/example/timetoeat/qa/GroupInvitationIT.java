@@ -299,11 +299,11 @@ class GroupInvitationIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/meetings/invitation-groups/" + g + "/result")
                         .contentType(MediaType.APPLICATION_JSON).header("X-Room-Key", ROOM_KEY)
                         .content("{\"meetingAt\":\"" + resultAt + "\",\"location\":\"강남역\",\"restaurant\":\"초밥집\","
-                                + "\"restaurantPlace\":{\"placeId\":\"77\",\"lat\":37.498,\"lng\":127.028}}"))
+                                + "\"restaurantRef\":{\"placeId\":\"77\",\"query\":\"초밥\"}}"))
                 .andExpect(status().isNoContent());
         mvc.perform(get("/api/v1/meetings/invitation-groups/" + g).with(as(b.getId())))
-                .andExpect(jsonPath("$.data.restaurantPlace.placeId").value("77"))
-                .andExpect(jsonPath("$.data.restaurantPlace.lat").value(37.498));
+                .andExpect(jsonPath("$.data.place.placeId").value("77"))
+                .andExpect(jsonPath("$.data.place.restaurantRef.query").value("초밥"));
         assertEquals(1, jdbc.queryForObject("select count(*) from meeting_place where kind='INVITATION_GROUP' and ref_id=?",
                 Integer.class, g));
     }

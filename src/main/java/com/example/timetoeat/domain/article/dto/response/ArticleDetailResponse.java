@@ -127,60 +127,33 @@ public class ArticleDetailResponse {
                 .build();
     }
 
+    /** 글의 식당(#485). 카카오 이름·주소·좌표는 없다. 화면이 query 로 다시 찾는다 */
     @Getter
     @NoArgsConstructor(access = AccessLevel.PROTECTED)
     public static class RestaurantInfo {
         private String placeId;
-        private String placeName;
-        private String addressName;
-        private String roadAddressName;
-        private String phoneNumber;
         private String placeUrl;
-
-        private String categoryGroupCode;
-        private String categoryGroupName;
-        private String categoryName;
-
-        private Double x;
-        private Double y;
+        private String query;
+        private String label;
 
         @Builder
-        private RestaurantInfo(String placeId, String placeName, String addressName, String roadAddressName,
-                               String phoneNumber, String placeUrl, String categoryGroupCode,
-                               String categoryGroupName, String categoryName, Double x, Double y) {
-
+        private RestaurantInfo(String placeId, String placeUrl, String query, String label) {
             this.placeId = placeId;
-            this.placeName = placeName;
-            this.addressName = addressName;
-            this.roadAddressName = roadAddressName;
-            this.phoneNumber = phoneNumber;
             this.placeUrl = placeUrl;
-            this.categoryGroupCode = categoryGroupCode;
-            this.categoryGroupName = categoryGroupName;
-            this.categoryName = categoryName;
-            this.x = x;
-            this.y = y;
+            this.query = query;
+            this.label = label;
         }
 
         public static RestaurantInfo from(RestaurantSnapshot restaurant) {
-            if (restaurant == null) {
+            if (restaurant == null || restaurant.getPlaceId() == null) {
                 return null;
             }
-
             return RestaurantInfo.builder()
                     .placeId(restaurant.getPlaceId())
-                    .placeName(restaurant.getPlaceName())
-                    .addressName(restaurant.getAddressName())
-                    .roadAddressName(restaurant.getRoadAddressName())
-                    .phoneNumber(restaurant.getPhoneNumber())
                     .placeUrl(restaurant.getPlaceUrl())
-                    .categoryGroupCode(restaurant.getCategoryGroupCode())
-                    .categoryGroupName(restaurant.getCategoryGroupName())
-                    .categoryName(restaurant.getCategoryName())
-                    .x(restaurant.getX())
-                    .y(restaurant.getY())
+                    .query(restaurant.getQuery())
+                    .label(restaurant.getLabel())
                     .build();
-
         }
     }
 }

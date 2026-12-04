@@ -208,23 +208,14 @@ public class ArticleEditService {
     private static boolean sameRestaurant(RestaurantSnapshot a, RestaurantSnapshot b) {
         if (a == null || b == null) return a == b || (isBlank(a) && isBlank(b));
         return Objects.equals(a.getPlaceId(), b.getPlaceId())
-                && Objects.equals(a.getPlaceName(), b.getPlaceName())
-                && Objects.equals(a.getAddressName(), b.getAddressName())
-                && Objects.equals(a.getRoadAddressName(), b.getRoadAddressName())
-                && Objects.equals(a.getPhoneNumber(), b.getPhoneNumber())
                 && Objects.equals(a.getPlaceUrl(), b.getPlaceUrl())
-                && Objects.equals(a.getCategoryGroupCode(), b.getCategoryGroupCode())
-                && Objects.equals(a.getCategoryGroupName(), b.getCategoryGroupName())
-                && Objects.equals(a.getCategoryName(), b.getCategoryName())
-                && Objects.equals(a.getX(), b.getX())
-                && Objects.equals(a.getY(), b.getY());
+                && Objects.equals(a.getQuery(), b.getQuery())
+                && Objects.equals(a.getLabel(), b.getLabel());
     }
 
     /** JPA 는 열이 모두 NULL 인 embeddable 을 null 로 읽는다. 모든 값이 비었으면 식당 없음과 같다. */
     private static boolean isBlank(RestaurantSnapshot r) {
-        return r == null || (r.getPlaceId() == null && r.getPlaceName() == null && r.getAddressName() == null
-                && r.getRoadAddressName() == null && r.getPhoneNumber() == null && r.getPlaceUrl() == null
-                && r.getCategoryGroupCode() == null && r.getCategoryGroupName() == null && r.getCategoryName() == null
-                && r.getX() == null && r.getY() == null);
+        return r == null || (r.getPlaceId() == null && r.getPlaceUrl() == null
+                && r.getQuery() == null && r.getLabel() == null);
     }
 }
