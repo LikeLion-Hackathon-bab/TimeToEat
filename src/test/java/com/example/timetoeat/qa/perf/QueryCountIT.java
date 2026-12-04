@@ -52,7 +52,7 @@ class QueryCountIT extends QaIntegrationSupport {
         List<Long> authors = new ArrayList<>(friends); authors.add(me);
         for (long a : authors) {
             for (int k = 0; k < 2; k++) {
-                jdbc.update("insert into article(author_id,image_url,meal_date,meal_time,like_count,comment_count,created_at,updated_at,version,place_name) values (?,?,?,?,?,?,?,?,0,?)",
+                jdbc.update("insert into article(author_id,image_url,meal_date,meal_time,like_count,comment_count,created_at,updated_at,version,restaurant_label) values (?,?,?,?,?,?,?,?,0,?)",
                         a, "https://cdn.example.invalid/" + UUID.randomUUID() + ".png", LocalDate.now(), "12:00:00", friends.size(), 2, now(), now(), "식당");
                 long art = id();
                 if (a == me) myArticle = art;

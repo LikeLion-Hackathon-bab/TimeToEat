@@ -31,7 +31,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.15'
 
       # 시험은 가짜 인코더를 쓰므로 torch 없이 돈다
       # 버전은 requirements.txt 에서 읽어 이미지와 같게 맞춘다
@@ -57,16 +57,22 @@ jobs:
           test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}}' fc)" = "false true"
           docker image ls food-clip:ci
 
-      # 의존성(torch·transformers 등)이 바뀐 PR 은 예전 이미지와 같은 답을 내는지 사진으로 비교한다
+      # 의존성·코드가 바뀐 PR 은 예전 이미지와 같은 답을 내는지 사진으로 엄격하게 비교한다
+      # data/labels.tsv·data/text_emb.npy(메뉴 라벨)만 바뀐 PR 은 정답 수가 크게 줄지 않는지만 본다(tools/equiv.py --labels-only)
+      # data/meta.json(모델·revision) 등 data/ 의 다른 파일은 엄격한 쪽이다
       - name: Check dependency change
         id: deps
         if: github.event_name == 'pull_request'
         run: |
           git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          if git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py data/; then
-            echo changed=false >> "$GITHUB_OUTPUT"
-          else
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ ':(exclude)data/labels.tsv' ':(exclude)data/text_emb.npy'; then
             echo changed=true >> "$GITHUB_OUTPUT"
+            echo mode= >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet FETCH_HEAD -- data/labels.tsv data/text_emb.npy; then
+            echo changed=true >> "$GITHUB_OUTPUT"
+            echo mode=--labels-only >> "$GITHUB_OUTPUT"
+          else
+            echo changed=false >> "$GITHUB_OUTPUT"
           fi
 
       - name: Compare with base image
@@ -77,7 +83,7 @@ jobs:
           docker run -d --name fc-base -p 8001:8000 food-clip:base
           for i in $(seq 1 60); do curl -sf localhost:8001/healthz && break; sleep 3; done
           pip install requests
-          python tools/equiv.py http://localhost:8001/v1/infer http://localhost:8000/v1/infer
+          python tools/equiv.py http://localhost:8001/v1/infer http://localhost:8000/v1/infer ${{ steps.deps.outputs.mode }}
 
       - if: failure()
         run: docker logs fc || true
