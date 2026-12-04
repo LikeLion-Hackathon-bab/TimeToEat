@@ -20,7 +20,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -95,20 +94,42 @@ class MenuRecommendationVarietyTest {
     }
 
     @Test
-    void newMealMenusOnlyNoBreadOrDessert() {
-        List<String> codes = new ArrayList<>();
-        profiles.extras().forEach(e -> codes.add(e.code()));
-        assertFalse(codes.isEmpty());
-        assertTrue(codes.stream().noneMatch(c -> c.startsWith("9101") || c.startsWith("9201")));
-        assertTrue(codes.contains("96010001") || codes.stream().anyMatch(c -> c.startsWith("9601")));
+    void dislikedIngredientPushesNewMenusBack() {
+        FoodCode organ = mock(FoodCode.class);
+        when(organ.getCode()).thenReturn("90020008"); // 내장류
+        when(organ.getLabel()).thenReturn("내장류");
+        MemberFoodPreference dislike = mock(MemberFoodPreference.class);
+        when(dislike.getFoodCode()).thenReturn(organ);
+        when(prefs.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(7L, PreferenceType.DISLIKE)).thenReturn(List.of(dislike));
+
+        for (int run = 0; run < 20; run++) {
+            var items = service.recommendForMe(7L, 5).items();
+            assertTrue(items.stream().noneMatch(i -> i.code().equals("94010007") || i.code().equals("95010001")),
+                    () -> "막창구이·순대는 뒤로: " + items);
+        }
+    }
+
+    @Test
+    void snacksAndSidesAreNotNewMealCandidates() {
+        List<String> codes = profiles.extras().stream().map(MenuProfiles.Extra::code).toList();
+        for (String side : List.of("95010002", "95010003", "96010008", "96010020", "94010008", "92010001", "91010001"))
+            assertFalse(codes.contains(side), side);
+        assertEquals("90010002", profiles.kindOf("94010006"), "양꼬치는 중식");
+        assertEquals(List.of("90010004", "90010007"), profiles.extras().stream()
+                .filter(e -> e.code().equals("93010002")).findFirst().orElseThrow().profile().c(), "햄버거는 양식·패스트푸드");
+    }
+
+    @Test
+    void itemsPickedAfterSkippingSeenAreMixedAgain() {
+        // 다시 추천에서 본 메뉴를 건너뛰면 일식 새 메뉴만 남을 수 있다
+        var picked = service.diversifyItems(List.of(item("96010001", "라멘"), item("96010002", "규동"), item("96010003", "가츠동"),
+                item("96010004", "텐동"), item("06012005", "불고기"), item("97010006", "팟타이")), 5);
+        assertEquals(List.of("라멘", "규동", "가츠동", "불고기", "팟타이"), picked.stream().map(Item::label).toList());
     }
 
     private String kindOf(String code) {
-        MenuProfiles.Profile p = profiles.get(code);
-        if (p != null) return p.c().get(0);
-        return profiles.extras().stream().filter(e -> e.code().equals(code)).findFirst().map(MenuProfiles.Extra::kind).orElse(null);
+        return profiles.kindOf(code);
     }
-
     private static Item item(String code, String label) {
         return new Item(code, label, null, List.of());
     }

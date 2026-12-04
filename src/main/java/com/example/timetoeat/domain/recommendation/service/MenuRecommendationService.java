@@ -61,8 +61,6 @@ public class MenuRecommendationService {
     private final MemberCustomFoodRepository customFoodRepository;
     private final MenuProfiles menuProfiles;
     private final Clock clock;
-    /** 새 메뉴 후보 섞기용. 시험에서 고정할 수 있게 둔다. */
-    java.util.Random random = new java.util.Random();
 
     public static int clampTopK(int topK) {
         return Math.max(1, Math.min(topK, 10));
@@ -119,13 +117,12 @@ public class MenuRecommendationService {
         // 재료 정보가 없으니 알레르기를 등록한 회원에게는 넣지 않는다(재료 모르는 메뉴를 빼는 규칙과 같다).
         if (!taste.hasAllergy()) {
             List<MenuProfiles.Extra> extras = new ArrayList<>(menuProfiles.extras());
-            Collections.shuffle(extras, random);
+            Collections.shuffle(extras, java.util.concurrent.ThreadLocalRandom.current());
             int order = candidates.size();
             for (MenuProfiles.Extra e : extras) {
                 if (excluded.contains(e.code()) || seenCodes.contains(e.code()) || !seenLabels.add(e.label())) continue;
                 MenuRecommendationResponse.Item item = new MenuRecommendationResponse.Item(e.code(), e.label(), null, List.of());
-                MenuProfiles.Profile p = new MenuProfiles.Profile(1, List.of(e.kind()), List.of());
-                if (blocked(item, p, taste)) continue; // 직접 입력한 알레르기 글자
+                MenuProfiles.Profile p = e.profile(); // 싫어하는 종류·재료면 뒤로(-2)
                 ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(e.code(), 0L), order++));
             }
         }
@@ -143,6 +140,17 @@ public class MenuRecommendationService {
                 .toList();
         return new MenuRecommendationResponse(
                 items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy());
+    }
+
+    /** 다시 추천에서 본 메뉴를 건너뛴 뒤 고른 k 개에도 같은 섞기 규칙을 쓴다. */
+    public List<MenuRecommendationResponse.Item> diversifyItems(List<MenuRecommendationResponse.Item> items, int k) {
+        List<Ranked> ranked = new ArrayList<>(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            MenuRecommendationResponse.Item it = items.get(i);
+            String kind = menuProfiles.kindOf(it.code());
+            ranked.add(new Ranked(it, kind == null ? null : new MenuProfiles.Profile(1, List.of(kind), List.of()), 0, 0, i));
+        }
+        return diversify(ranked, Math.min(k, DIVERSITY_BLOCK)).stream().limit(k).map(Ranked::item).toList();
     }
 
     /**

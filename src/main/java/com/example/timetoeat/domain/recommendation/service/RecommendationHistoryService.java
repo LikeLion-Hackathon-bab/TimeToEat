@@ -124,8 +124,10 @@ public class RecommendationHistoryService {
         // 다시 추천이면 본 메뉴를 뒤로 보낼 수 있게 후보를 더 받는다(#488)
         int want = seen.isEmpty() ? k : k + seen.size();
         MenuRecommendationResponse answer = menus.recommend(meId, want, exclude, excludeDays, recent);
-        List<MenuRecommendationResponse.Item> ranked = preferUnseen(
-                answer.items() == null ? List.of() : answer.items(), seen, k);
+        List<MenuRecommendationResponse.Item> all = answer.items() == null ? List.of() : answer.items();
+        List<MenuRecommendationResponse.Item> ranked = seen.isEmpty() ? preferUnseen(all, seen, k)
+                // 본 메뉴를 건너뛰면 섞인 묶음이 흐트러지므로, 고른 뒤 한 번 더 섞는다(#490)
+                : menus.diversifyItems(preferUnseen(all, seen, all.size()), k);
         List<String> excluded = answer.excludedCodes() == null ? exclude : answer.excludedCodes();
         // 그다음 PENALIZE 면 고른 k 개 안에서 최근 먹은 메뉴를 뒤로 보낸다
         List<RecommendedItem> items = RecommendedItem.rank(ranked, recent, mode);
