@@ -29,8 +29,14 @@ class MeetingController {
         this.attendance = attendance;
         this.key = key;
     }
-    /** restaurantPlace: 확정한 식당 위치(선택, #470). 좌표가 이상하면 위치만 버리고 결과는 저장한다(RestaurantPlace 참고). */
-    record Selection(@NotBlank @Size(max=255) String restaurant, RestaurantPlace restaurantPlace) {}
+    /**
+     * restaurant: 대체 글자(사람이 적은 식당 이름, 없으면 '{메뉴} 식당').
+     * restaurantRef: 카카오 장소 참조(선택, #484). 이상한 값은 버리고 결과는 저장한다(PlaceRef 참고).
+     * restaurantPlace: 옛 Socket 값. 카카오 ID·장소 페이지만 쓰고 좌표·주소는 버린다.
+     */
+    record Selection(@NotBlank @Size(max=255) String restaurant, PlaceRef restaurantRef, RestaurantPlace restaurantPlace) {
+        MeetingService.Places places() { return new MeetingService.Places(null, restaurantRef, restaurantPlace); }
+    }
     /** 409 바디: 기존 형식 {code, message}에 data(저장된 결과)를 더한다. 기존 클라이언트는 data를 무시해도 된다. */
     @ExceptionHandler(MeetingService.AlreadyConfirmed.class)
     org.springframework.http.ResponseEntity<ApiResponse<Object>> alreadyConfirmed(MeetingService.AlreadyConfirmed e) {
@@ -45,12 +51,14 @@ class MeetingController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void record(@PathVariable long id, @RequestHeader("X-Room-Key") String provided, @Valid @RequestBody Selection result) {
         requireRoomKey(provided);
-        service.record(id, result.restaurant(), result.restaurantPlace());
+        service.record(id, result.restaurant(), result.places());
     }
-    /** meetingAt은 오프셋 포함 ISO 8601만 받는다. */
+    /** meetingAt은 오프셋 포함 ISO 8601만 받는다. location·restaurant 는 대체 글자, 참조는 선택(#484). */
     record InvitationResult(Long invitationId, @NotNull java.time.OffsetDateTime meetingAt,
                             @NotBlank @Size(max=255) String location, @NotBlank @Size(max=255) String restaurant,
-                            RestaurantPlace restaurantPlace) {}
+                            PlaceRef locationRef, PlaceRef restaurantRef, RestaurantPlace restaurantPlace) {
+        MeetingService.Places places() { return new MeetingService.Places(locationRef, restaurantRef, restaurantPlace); }
+    }
     @PostMapping("/invitations/{id}/result")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void recordInvitation(@PathVariable long id, @RequestHeader("X-Room-Key") String provided,
@@ -58,11 +66,13 @@ class MeetingController {
         requireRoomKey(provided);
         if (result.invitationId() != null && result.invitationId() != id)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 초대 번호가 다릅니다.");
-        service.recordInvitation(id, result.meetingAt(), result.location(), result.restaurant(), result.restaurantPlace());
+        service.recordInvitation(id, result.meetingAt(), result.location(), result.restaurant(), result.places());
     }
     record InvitationGroupResult(Long groupId, @NotNull java.time.OffsetDateTime meetingAt,
                                  @NotBlank @Size(max=255) String location, @NotBlank @Size(max=255) String restaurant,
-                                 RestaurantPlace restaurantPlace) {}
+                                 PlaceRef locationRef, PlaceRef restaurantRef, RestaurantPlace restaurantPlace) {
+        MeetingService.Places places() { return new MeetingService.Places(locationRef, restaurantRef, restaurantPlace); }
+    }
     /** 그룹 초대 대기실 결과(#399). Socket 이 방 이름 invitation:g{id} 일 때 부른다. */
     @PostMapping("/invitation-groups/{id}/result")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -71,7 +81,7 @@ class MeetingController {
         requireRoomKey(provided);
         if (result.groupId() != null && result.groupId() != id)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "경로와 본문의 그룹 번호가 다릅니다.");
-        service.recordInvitationGroup(id, result.meetingAt(), result.location(), result.restaurant(), result.restaurantPlace());
+        service.recordInvitationGroup(id, result.meetingAt(), result.location(), result.restaurant(), result.places());
     }
     @GetMapping("/invitation-groups/{id}")
     ApiResponse<MeetingService.View> invitationGroupDetail(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {

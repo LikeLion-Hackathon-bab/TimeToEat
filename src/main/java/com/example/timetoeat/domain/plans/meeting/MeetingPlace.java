@@ -6,9 +6,10 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * 확정한 식당의 위치(#470). 밥약 상세 지도에 쓴다.
+ * 확정한 장소·식당의 카카오 장소 참조(#470, #484). 밥약 상세 지도에 쓴다.
  * kind: ANNOUNCEMENT(공고, ref_id=post_id) | INVITATION(1:1 초대, invitation_id) | INVITATION_GROUP(그룹, group_id).
- * 처음 저장한 값만 남긴다(결과 저장과 같은 규칙). 좌표가 없던 옛 밥약에는 행이 없다.
+ * 카카오 이름·주소·좌표는 저장하지 않는다. place_id·place_url 은 확정 식당의 카카오 ID·장소 페이지,
+ * location_ref·restaurant_ref 는 다시 찾을 조건(PlaceRef JSON)이다. 처음 저장한 값만 남긴다.
  */
 @Entity
 @Table(name = "meeting_place")
@@ -19,10 +20,9 @@ public class MeetingPlace {
     @Id @Column(length = 24) private String kind;
     @Id @Column(name = "ref_id") private Long refId;
     @Column(name = "place_id", length = 64) private String placeId;
-    @Column(nullable = false) private double lat;
-    @Column(nullable = false) private double lng;
-    @Column(length = 255) private String address;
     @Column(name = "place_url", length = 512) private String placeUrl;
+    @Column(name = "location_ref", length = 2000) private String locationRef;
+    @Column(name = "restaurant_ref", length = 2000) private String restaurantRef;
 
     public record Key(String kind, Long refId) implements java.io.Serializable {
         public Key() { this(null, null); }

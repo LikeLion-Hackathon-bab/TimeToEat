@@ -21,7 +21,7 @@ class MeetingServiceTest {
         when(posts.findForUpdate(12L)).thenReturn(Optional.of(post));
         assertDoesNotThrow(() -> service.record(12, "초밥집", null));
         var conflict = assertThrows(MeetingService.AlreadyConfirmed.class, () -> service.record(12, "다른 식당", null));
-        assertEquals(new MeetingService.StoredRestaurant("초밥집"), conflict.stored);
+        assertEquals(new MeetingService.StoredRestaurant("초밥집", null), conflict.stored);
     }
 
     @Test void resultForAMissingPostIsNotFound() {

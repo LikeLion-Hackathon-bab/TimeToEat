@@ -372,8 +372,8 @@ class DataExportIT extends QaIntegrationSupport {
     }
 
     private long article(MemberEntity author, String imageUrl, String placeName) {
-        jdbc.update("insert into article (author_id, image_url, meal_date, meal_time, place_name, like_count, comment_count, "
-                        + "version, created_at, updated_at) values (?, ?, ?, '12:30:00', ?, 0, 0, 0, now(6), now(6))",
+        jdbc.update("insert into article (author_id, image_url, meal_date, meal_time, place_id, restaurant_label, like_count, comment_count, "
+                        + "version, created_at, updated_at) values (?, ?, ?, '12:30:00', '777', ?, 0, 0, 0, now(6), now(6))",
                 author.getId(), imageUrl, LocalDate.now(), placeName);
         return jdbc.queryForObject("select max(id) from article where author_id=?", Long.class, author.getId());
     }
