@@ -19,6 +19,9 @@ public interface MenuRecommendationRepository extends JpaRepository<MenuRecommen
     Optional<MenuRecommendation> findFirstByMemberIdAndRequestHashAndCreatedAtGreaterThanEqualOrderByIdDesc(
             Long memberId, String requestHash, LocalDateTime since);
 
+    /** 다시 추천 때 방금 보여 준 메뉴를 알려고 회원의 최근 추천 몇 행만 읽는다. */
+    List<MenuRecommendation> findTop3ByMemberIdAndCreatedAtGreaterThanEqualOrderByIdDesc(Long memberId, LocalDateTime since);
+
     Optional<MenuRecommendation> findByIdAndMemberId(Long id, Long memberId);
 
     /** 같은 추천의 선택·피드백을 차례로 처리한다. */
