@@ -219,6 +219,7 @@ class PostEditCancelIT extends QaIntegrationSupport {
     void closedExpiredAndCanceledPostsCannotBeEdited() throws Exception {
         var a = member("작성");
         var closed = recruit(a, 2);
+        join(closed, member("참여")); // 참여자가 있어야 마감된다(#478)
         mvc.perform(post("/api/v1/posts/{id}/close", closed.getId()).with(as(a))).andExpect(status().isOk());
         edit(a, closed.getId(), "{\"message\":\"마감 뒤\",\"version\":0}").andExpect(status().isConflict());
 
