@@ -36,7 +36,7 @@ public class ArticleAiCommandService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     /** 글쓴이가 직접 고른 메뉴의 신뢰도. */
-    static final double CONFIRMED_CONFIDENCE = 1.0;
+    static final double CONFIRMED_CONFIDENCE = MealLog.CONFIRMED_CONFIDENCE;
 
     public void upsertMealLog(Long articleId, AiInferenceUpsertRequest req) {
 
