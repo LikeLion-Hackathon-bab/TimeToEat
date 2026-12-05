@@ -15,7 +15,7 @@ public interface MemberAgreementRepository extends JpaRepository<MemberAgreement
     List<MemberAgreement> findLatestOfMember(@Param("memberId") Long memberId);
 
     /** 여러 회원의 항목마다 마지막 줄. {@link #findLatestOfMember}의 묶음판. */
-    @Query("select a from MemberAgreement a where a.id in "
+    @Query("select a from MemberAgreement a where a.member.id in :memberIds and a.id in "
             + "(select max(b.id) from MemberAgreement b where b.member.id in :memberIds group by b.member.id, b.termsType)")
     List<MemberAgreement> findLatestOfMembers(@Param("memberIds") java.util.Collection<Long> memberIds);
 }

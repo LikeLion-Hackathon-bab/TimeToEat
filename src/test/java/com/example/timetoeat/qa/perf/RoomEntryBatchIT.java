@@ -111,6 +111,8 @@ class RoomEntryBatchIT extends QaIntegrationSupport {
         MemberEntity nothing = memberWithoutAgreements("묶음기록없음");
         MemberEntity plain = member("묶음취향없음");
         MemberEntity agreed2 = withTaste("묶음동의2");
+        allergyRow(agreed2, false, TermsType.ALLERGY.getVersion()); // 철회했다가
+        allergyRow(agreed2, true, TermsType.ALLERGY.getVersion());  // 다시 동의(마지막 줄이 동의)
 
         List<MemberEntity> six = List.of(nothing, agreed, withdrawn, plain, oldVersion, agreed2);
         Set<MemberId> ids = new LinkedHashSet<>();
@@ -123,6 +125,7 @@ class RoomEntryBatchIT extends QaIntegrationSupport {
         assertTrue(batch.get(2).allergies().isEmpty() && batch.get(2).customAllergies().isEmpty());
         assertTrue(batch.get(4).allergies().isEmpty() && batch.get(4).customAllergies().isEmpty());
         assertEquals(List.of("새우", "땅콩"), batch.get(1).customAllergies());
+        assertEquals(List.of("새우", "땅콩"), batch.get(5).customAllergies()); // 다시 동의한 회원
         var codes = batch.get(1).menu().stream().map(MenuItemDto::code).toList();
         assertTrue(codes.contains("01010101") && codes.stream().noneMatch(MenuName::isCustomCode) && !codes.contains("01010103"), codes.toString());
 
