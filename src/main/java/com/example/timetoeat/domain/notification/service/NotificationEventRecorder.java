@@ -44,7 +44,7 @@ public class NotificationEventRecorder {
         else if (event instanceof InvitationRejectedEvent e) onInvitationRejected(e.invitation());
         else if (event instanceof PostClosedEvent e) onMatched(e.post());
         else if (event instanceof PostCompletedEvent e) onMatched(e.post());
-        else if (event instanceof PostExpiredEvent e) onExpired(e.post());
+        else if (event instanceof PostExpiredEvent e) onExpired(e.post(), e.closedRequestCount());
     }
 
     private void onInvitationSent(Invitation inv) {
@@ -79,8 +79,11 @@ public class NotificationEventRecorder {
                 "INVITATION_REJECTED:" + id);
     }
 
-    /** 참여자가 있으면 매칭 완료. 없으면 작성자에게만 함께할 사람을 찾지 못했다고 알린다(#501). */
-    private void onExpired(Post post) {
+    /**
+     * 참여자가 있으면 매칭 완료. 없으면 작성자에게만 함께할 사람을 찾지 못했다고 알린다(#501).
+     * 승인하지 않은 신청이 만료로 닫혔으면 그 수도 알린다(신청자에게는 따로 마감 알림이 간다).
+     */
+    private void onExpired(Post post, int closedRequests) {
         if (!loadParticipation.getParticipationByPostId(post.getPostId()).getMemberIds().isEmpty()) {
             onMatched(post);
             return;
@@ -89,7 +92,9 @@ public class NotificationEventRecorder {
         String place = post.getLocation() == null || post.getLocation().isBlank() ? "" : post.getLocation() + " ";
         notifications.notify(post.getMemberId().getId(), NotificationType.ANNOUNCEMENT_EXPIRED,
                 "함께할 사람을 찾지 못했어요",
-                place + "공고 모집 시간이 끝났어요. 시간을 바꿔 새 공고를 올려 보세요.",
+                place + "공고 모집 시간이 끝났어요. " + (closedRequests > 0
+                        ? "승인하지 않은 신청 " + closedRequests + "건은 마감됐어요."
+                        : "시간을 바꿔 새 공고를 올려 보세요."),
                 "/matching?tab=announcement",
                 "ANNOUNCEMENT_EXPIRED:" + postId + ":" + post.getExpiredAt()); // 재모집하면 expiredAt이 바뀌어 새 회차로 본다
     }

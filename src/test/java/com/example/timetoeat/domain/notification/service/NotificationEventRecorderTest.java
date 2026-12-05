@@ -134,6 +134,21 @@ class NotificationEventRecorderTest {
     }
 
     @Test
+    void expiredWithoutParticipantsMentionsClosedRequests() {
+        // 승인하지 않은 신청이 만료로 닫혔으면 작성자도 그 사실을 안다(#501)
+        when(participation.getParticipationByPostId(any())).thenReturn(Participation.empty(PostId.of(9L)));
+        recorder.record(new PostExpiredEvent(post("강남역"), 2));
+        verify(notifications).notify(1L, NotificationType.ANNOUNCEMENT_EXPIRED, "함께할 사람을 찾지 못했어요",
+                "강남역 공고 모집 시간이 끝났어요. 승인하지 않은 신청 2건은 마감됐어요.", "/matching?tab=announcement",
+                "ANNOUNCEMENT_EXPIRED:9:" + EXPIRED);
+        // 이 필드 전에 큐에 들어간 메시지(null)는 0건으로 본다
+        clearInvocations(notifications);
+        recorder.record(new PostExpiredEvent(post("강남역"), null));
+        verify(notifications).notify(eq(1L), any(), any(),
+                eq("강남역 공고 모집 시간이 끝났어요. 시간을 바꿔 새 공고를 올려 보세요."), any(), any());
+    }
+
+    @Test
     void expiredWithoutParticipantsAndLocationHasNoLeadingSpace() {
         when(participation.getParticipationByPostId(any())).thenReturn(Participation.empty(PostId.of(9L)));
         recorder.record(new PostExpiredEvent(post(null)));

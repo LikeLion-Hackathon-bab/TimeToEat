@@ -41,8 +41,8 @@ public class ParticipationTransactionManager {
                 !post.getExpiredAt().isAfter(java.time.LocalDateTime.now())) {
             var expired = savePost.save(post.expire());
             // 스케줄러 만료(PostCommandService.expire)와 같이 기다리던 신청을 닫는다(#501)
-            pendingRequests.closeAll(post.getPostId().getId(), post.getLocation(), true, java.time.LocalDateTime.now());
-            publishPostEvent.publish(new com.example.timetoeat.domain.post.domain.event.PostExpiredEvent(expired));
+            int closed = pendingRequests.closeAll(post.getPostId().getId(), post.getLocation(), true, java.time.LocalDateTime.now());
+            publishPostEvent.publish(new com.example.timetoeat.domain.post.domain.event.PostExpiredEvent(expired, closed));
             return null;
         }
         if (post.isOwnedBy(memberId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "자신의 공고에는 신청할 수 없습니다.");

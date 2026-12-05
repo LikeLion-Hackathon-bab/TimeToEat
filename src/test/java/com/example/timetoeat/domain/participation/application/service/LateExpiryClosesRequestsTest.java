@@ -33,6 +33,7 @@ class LateExpiryClosesRequestsTest {
         when(loadPost.findForUpdate(any())).thenReturn(Post.withId(PostId.of(9L), new MemberId(1L), 3, Status.OPEN,
                 expiredAt.minusHours(2), expiredAt, expiredAt.plusDays(1), "강남역", "점심", null));
         when(savePost.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(closer.closeAll(eq(9L), eq("강남역"), eq(true), any())).thenReturn(1);
 
         var manager = new ParticipationTransactionManager(loadPost, mock(LoadParticipation.class),
                 mock(SaveParticipation.class), savePost, publish, mock(ApplicationEventPublisher.class),
@@ -45,6 +46,6 @@ class LateExpiryClosesRequestsTest {
         assertThat(manager.apply(new MemberId(2L), PostId.of(9L))).isNull(); // 호출한 쪽이 410
 
         verify(closer).closeAll(eq(9L), eq("강남역"), eq(true), any());
-        verify(publish).publish(any(PostExpiredEvent.class));
+        verify(publish).publish(argThat(e -> e instanceof PostExpiredEvent x && x.closedRequestCount() == 1));
     }
 }

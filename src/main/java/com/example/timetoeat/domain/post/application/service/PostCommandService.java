@@ -106,8 +106,8 @@ public class PostCommandService implements PostUseCase {
         if (post.getExpiredAt().isAfter(LocalDateTime.now())) return false;
         Post savedPost = savePost.save(post.expire());
         // 직접 마감과 같이 기다리던 신청을 닫고 신청자에게 알린다(#501). 참여자가 없어도 닫는다
-        pendingRequests.closeAll(postId.getId(), post.getLocation(), true, LocalDateTime.now(clock));
-        publishPostEvent.publish(new PostExpiredEvent(savedPost));
+        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, LocalDateTime.now(clock));
+        publishPostEvent.publish(new PostExpiredEvent(savedPost, closed));
         return true;
     }
 

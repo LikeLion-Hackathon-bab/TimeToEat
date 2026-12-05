@@ -47,12 +47,14 @@ class PostExpireClosesRequestsTest {
     void expiringClosesPendingRequestsBeforePublishing() {
         when(loadPost.findForUpdate(PostId.of(9L))).thenReturn(post(Status.OPEN, LocalDateTime.now().minusMinutes(1)));
         when(savePost.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(closer.closeAll(9L, "강남역", true, NOW)).thenReturn(2);
 
         assertThat(service.expire(PostId.of(9L))).isTrue();
 
         InOrder order = inOrder(closer, publish);
         order.verify(closer).closeAll(9L, "강남역", true, NOW);
-        order.verify(publish).publish(any(PostExpiredEvent.class));
+        // 닫은 신청 수를 작성자 알림까지 넘긴다(#501)
+        order.verify(publish).publish(argThat(e -> e instanceof PostExpiredEvent x && x.closedRequestCount() == 2));
     }
 
     @Test
