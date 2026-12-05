@@ -50,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 추천 기록(#356): 추천 한 번 = 한 행, 10분 캐시·refresh·동시 요청 1회, 선택·피드백(멱등)·되돌리기·이력,
- * 관심 없음은 다음 요청의 exclude_menus 로, 남의 기록 404, 추천 서버 실패 시 행 없음, 선택은 meal_log 를 만들지 않는다.
+ * 관심 없음은 다음 요청의 exclude_menus 로, 남의 기록 404, 추천 서버 실패 시 메뉴 표 후보로 대신(캐시 안 함), 선택은 meal_log 를 만들지 않는다.
  * 거르기·줄 세우기·이유는 GET /recommendations 와 같다(#362): 알레르기 메뉴는 빠지고 근거 표시 값이 기록에 남는다.
  */
 @AutoConfigureMockMvc
@@ -153,6 +153,43 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     }
 
     @Test
+    void refreshWithSameResultReturnsPreviousRowAsExhausted() throws Exception {
+        long me = member("같은결과").getId();
+        // 후보가 둘뿐이라 다시 추천해도 같은 두 메뉴가 같은 순서로 나온다
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003"));
+
+        var first = recommend(me, "?topK=2");
+        assertFalse(first.get("exhausted").asBoolean());
+        long id = first.get("recommendationId").asLong();
+
+        var again = recommend(me, "?topK=2&refresh=true");
+        assertTrue(again.get("exhausted").asBoolean(), "더 보여 줄 메뉴가 없다");
+        assertFalse(again.get("cached").asBoolean());
+        assertEquals(id, again.get("recommendationId").asLong(), "앞 기록을 그대로 준다");
+        assertEquals(first.get("items"), again.get("items"));
+        assertEquals(1, rows("menu_recommendation", me), "같은 줄을 쌓지 않는다");
+        verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), anyList());
+
+        // 결과가 달라지면 새 기록
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003", "08011008"));
+        var changed = recommend(me, "?topK=2&refresh=true");
+        assertFalse(changed.get("exhausted").asBoolean());
+        assertNotEquals(id, changed.get("recommendationId").asLong());
+        assertEquals(2, rows("menu_recommendation", me));
+
+        // 30분이 지난 앞 기록과는 비교하지 않는다
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003"));
+        recommend(me, "?topK=2&refresh=true");
+        jdbc.update("update menu_recommendation set created_at = created_at - interval 31 minute where member_id=?", me);
+        var later = recommend(me, "?topK=2&refresh=true");
+        assertFalse(later.get("exhausted").asBoolean());
+        assertEquals(4, rows("menu_recommendation", me));
+    }
+
+    @Test
     void changingTasteInvalidatesCache() throws Exception {
         long me = member("취향바뀜").getId();
         long id = recommend(me, "").get("recommendationId").asLong();
@@ -173,13 +210,41 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     }
 
     @Test
-    void recommendServerFailureIs503AndLeavesNoRow() throws Exception {
-        long me = member("추천실패").getId();
+    void recommendServerFailureFallsBackAndIsNotCached() throws Exception {
+        long me = member("대신추천").getId();
+        // 생선(90020006) 알레르기. 대신 추천도 같은 거르기를 탄다
+        preferences.saveOnboarding(me, OnboardingPreferenceRequest.builder().allergyCodes(List.of("90020006")).build());
         when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList())).thenThrow(new IllegalStateException("down"));
-        mvc.perform(get("/api/v1/recommendations/me").with(as(me)))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.message").value("메뉴 추천 서버에 연결하지 못했어요."));
-        assertEquals(0, rows("menu_recommendation", me));
+
+        var first = recommend(me, "?topK=5");
+        assertTrue(first.get("degraded").asBoolean());
+        assertFalse(first.get("cached").asBoolean());
+        assertEquals(5, first.get("items").size());
+        assertTrue(first.get("allergyFiltered").asBoolean());
+        for (String code : first.get("items").findValuesAsString("code")) {
+            var p = menuProfiles.get(code);
+            assertNotNull(p, code);
+            assertFalse(p.a().contains("90020006"), code + " 에 생선이 들었다");
+        }
+        assertEquals(1, rows("menu_recommendation", me), "선택·피드백이 이 id 로 오니 행은 남긴다");
+        long id = first.get("recommendationId").asLong();
+        feedback(me, id, "{\"type\":\"GOOD\"}").andExpect(status().isOk());
+
+        // 대신 추천은 10분 캐시로 다시 주지 않는다. 다음 요청은 추천 서버를 다시 부른다
+        var again = recommend(me, "?topK=5");
+        assertFalse(again.get("cached").asBoolean());
+        assertTrue(again.get("degraded").asBoolean());
+        assertFalse(again.get("exhausted").asBoolean(), "대신 추천에는 '더 없음'을 붙이지 않는다");
+        assertNotEquals(id, again.get("recommendationId").asLong());
+        verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), anyList());
+
+        // 추천 서버가 돌아오면 보통 추천이 되고 그 결과는 캐시된다
+        reset(gateway);
+        when(gateway.recommendForMember(anyLong(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003"));
+        var ok = recommend(me, "?topK=5");
+        assertFalse(ok.get("degraded").asBoolean());
+        assertTrue(recommend(me, "?topK=5").get("cached").asBoolean());
     }
 
     @Test

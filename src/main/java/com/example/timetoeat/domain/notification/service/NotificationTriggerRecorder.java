@@ -206,6 +206,34 @@ public class NotificationTriggerRecorder {
         });
     }
 
+    // 10-3. 마감 뒤 대기실에서 참여자가 나감(N-B5). 확정 전이라 남은 사람이 모를 수 있어 알린다.
+    // 남은 사람끼리 계속하면 대기실로, 작성자만 남아 다시 모집하거나 대기실이 닫히면 공고 탭으로 보낸다
+    public void onRoomLeft(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft e) {
+        String who = nameOf(e.leftBy());
+        String where = place(e.location());
+        String body;
+        String url;
+        switch (e.outcome()) {
+            case "LEFT_AND_REOPENED" -> {
+                body = who + "님이 나가 " + where + "공고를 다시 모집해요. 자리가 차면 다시 알려 드려요.";
+                url = "/matching?tab=announcement";
+            }
+            case "LEFT_AND_DISSOLVED" -> {
+                body = who + "님이 나가 " + where + "밥약 대기실이 닫혔어요. 만날 시간이 가까워 다시 모집하지 않아요.";
+                url = "/matching?tab=announcement";
+            }
+            default -> {
+                body = who + "님이 " + where + "밥약 대기실에서 나갔어요. 남은 " + e.remaining() + "명이서 계속 정해요.";
+                url = "/announcement/waiting/" + e.postId();
+            }
+        }
+        for (Long r : new LinkedHashSet<>(e.receivers())) {
+            if (Objects.equals(r, e.leftBy())) continue;
+            notifications.notify(r, NotificationType.MEETING_LEFT, "참가자가 대기실에서 나갔어요", body, url,
+                    "ROOM_LEFT:A:" + e.postId() + ":" + e.round() + ":" + e.leftBy() + ":" + r);
+        }
+    }
+
     // 11. 식사 약속 시간 도래: 만남 1시간 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
     // 취소된 약속은 빼고, 빠진 참가자는 participation 행이 없어 받는 사람에서 빠진다(#331). 발송 때마다 다시 읽으니 따로 지울 예약이 없다.
     // 키에 약속 시각이 들어가 시간이 바뀐 약속은 새로 알리고, 같은 약속은 서버가 여러 번 돌아도 한 번만 간다.

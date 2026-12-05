@@ -129,7 +129,7 @@ class ProfileVersionConflictIT extends QaIntegrationSupport {
 
     @Test
     void otherMembersDetailHasNoVersions() throws Exception {
-        var me = member("본인");
+        var me = onboarded(member("본인")); // 가입을 마치지 않은 회원의 상세는 남에게 404(V-03)
         var other = member("남");
         mvc.perform(get("/api/v1/members/" + me.getId() + "/profile/detail").with(as(other.getId())))
                 .andExpect(status().isOk())
