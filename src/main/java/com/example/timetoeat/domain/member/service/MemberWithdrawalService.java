@@ -47,6 +47,7 @@ public class MemberWithdrawalService {
     private final WithdrawalDataEraser eraser;
     private final com.example.timetoeat.global.auth.jwt.RefreshRotationGrace rotationGrace;
     private final FriendDirectory friends;
+    private final com.example.timetoeat.domain.plans.meeting.MeetingService meetings;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
@@ -73,10 +74,8 @@ public class MemberWithdrawalService {
                         // 결과가 저장된 그룹 초대(#399)는 끝난 밥약이다
                         + "AND NOT EXISTS (SELECT 1 FROM invitation_group_member gm JOIN confirmed_invitation_group_meeting cg "
                         + "ON cg.group_id = gm.group_id WHERE gm.invitation_id = i.id)", memberId),
-                count("SELECT COUNT(*) FROM confirmed_meeting c JOIN post p ON p.id = c.post_id WHERE p.meeting_at > :now "
-                        + "AND (p.member_id = :id OR EXISTS (SELECT 1 FROM participation pa WHERE pa.post_id = p.id AND pa.member_id = :id))", memberId)
-                        + count("SELECT COUNT(*) FROM confirmed_invitation_meeting c JOIN invitation i ON i.id = c.invitation_id "
-                        + "WHERE c.meeting_at > :now AND (i.inviter_id = :id OR i.invitee_id = :id)", memberId),
+                // 내 밥약 화면과 같은 값으로 센다. 그룹 초대 약속도 들어가고 취소된 약속은 빠진다.
+                meetings.counts(memberId).planned(),
                 count("SELECT COUNT(*) FROM member_coupon WHERE member_id = :id AND used_at IS NULL", memberId),
                 friends.friendIdsOf(memberId).size()
         );
