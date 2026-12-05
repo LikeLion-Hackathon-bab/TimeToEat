@@ -325,7 +325,10 @@ class NotificationTypesIT extends QaIntegrationSupport {
 
         // 등록만으로는 쿠폰이 없다. 받은 사람이 첫 밥 인증을 하면 쿠폰 알림이 온다
         none(newbie.getId(), "COUPON_ISSUED");
-        article(newbie, List.of());
+        // 사진만 올린 글은 식사 인증이 아니다(E-04). 메뉴를 고르면(식사 확인) 그때 쿠폰이 나간다
+        long first = article(newbie, List.of());
+        mvc.perform(put("/api/v1/articles/" + first + "/meal-suggestion").with(as(newbie.getId()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"01014004\"}")).andExpect(status().isOk());
         var c = await(newbie.getId(), "COUPON_ISSUED", 1).get(0);
         assertEquals("쿠폰이 도착했어요", c.get("title"));
         assertEquals("친구 초대 리워드 쿠폰이 쿠폰함에 들어왔어요.", c.get("body"));
