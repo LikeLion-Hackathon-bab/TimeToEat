@@ -25,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MenuProfilesTest {
     private static final String DAIRY = "90020002";
     private static final String JAPANESE = "90010003";
+    private static final String WHEAT = "90020007";
+    /** 밀가루 면·만두피·튀김옷이 드는 이름. 쌀국수는 쌀면이라 뺀다 */
+    private static final Pattern WHEAT_NAME = Pattern.compile("면|국수|만두|우동|가스$|라면|스파게티|수제비|자장|짜장");
+    private static final Set<String> NOT_WHEAT = Set.of("02011020");
     /** 빵가루·루·치즈·버터·크림이 드는 이름 */
     private static final Pattern DAIRY_NAME = Pattern.compile("크림|치즈|카레|하이라이스|돈가스|가스$|오므라이스|햄버거스테이크");
     private static final Pattern JAPANESE_NAME = Pattern.compile("초밥|롤$|우동");
@@ -45,6 +49,21 @@ class MenuProfilesTest {
         }
         assertTrue(checked >= 10, "확인한 메뉴가 너무 적어요: " + checked);
         assertEquals(List.of(), missing, "유제품 재료가 빠진 식사 메뉴");
+    }
+
+    @Test
+    void mealMenusWithWheatInTheNameHaveWheat() throws IOException {
+        List<String> missing = new ArrayList<>();
+        int checked = 0;
+        for (var e : names().entrySet()) {
+            MenuProfiles.Profile p = profiles.get(e.getKey());
+            if (p == null || !p.meal() || NOT_WHEAT.contains(e.getKey())) continue;
+            if (!WHEAT_NAME.matcher(e.getValue()).find()) continue;
+            checked++;
+            if (!p.a().contains(WHEAT)) missing.add(e.getKey() + " " + e.getValue());
+        }
+        assertTrue(checked >= 20, "확인한 메뉴가 너무 적어요: " + checked);
+        assertEquals(List.of(), missing, "밀 재료가 빠진 식사 메뉴");
     }
 
     @Test
