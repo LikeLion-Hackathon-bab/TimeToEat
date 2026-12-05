@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/** 같은 회원의 가입·취향 저장이 동시에 들어와도 모두 성공하고 취향은 한 벌만 남는다(#303). */
+/** 같은 회원의 가입·취향 저장이 동시에 들어와도 500 없이 끝나고 취향은 한 벌만 남는다(#303). 가입 저장은 하나만 통과한다(#499). */
 @AutoConfigureMockMvc
 class OnboardingConcurrentSaveIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
@@ -55,17 +55,19 @@ class OnboardingConcurrentSaveIT extends QaIntegrationSupport {
     }
 
     @RepeatedTest(3)
-    void sameMemberOnboardingAtOnceAllSucceed() throws Exception {
+    void sameMemberOnboardingAtOnceOnlyOneSucceeds() throws Exception {
         long me = member("동시가입").getId();
         String body = "{\"userName\":\"동시\",\"likedCodes\":[\"90010001\",\"90010002\"],\"allergyCodes\":[\"90020005\"]}";
         var tasks = new ArrayList<Callable<Integer>>();
         for (int i = 0; i < 4; i++) tasks.add(() -> send(me, "/api/v1/onboarding", body));
-        assertEquals(List.of(204, 204, 204, 204), together(tasks));
+        var statuses = together(tasks);
+        assertEquals(1, statuses.stream().filter(s -> s == 204).count());
+        assertEquals(3, statuses.stream().filter(s -> s == 409).count());
         assertEquals(3, rows(me));
     }
 
     @RepeatedTest(3)
-    void onboardingAndPreferenceSaveAtOnceAllSucceed() throws Exception {
+    void onboardingAgainIsRejectedWhilePreferenceSavesSucceed() throws Exception {
         long me = member("동시수정").getId();
         // 이미 가입을 마친 회원이 두 화면에서 같은 값을 동시에 저장한다
         assertEquals(204, send(me, "/api/v1/onboarding", "{\"userName\":\"동시\",\"likedCodes\":[\"90010001\"]}"));
@@ -76,7 +78,7 @@ class OnboardingConcurrentSaveIT extends QaIntegrationSupport {
             tasks.add(() -> send(me, "/api/v1/preferences/onboarding", prefs));
             tasks.add(() -> send(me, "/api/v1/onboarding", onboard));
         }
-        assertEquals(List.of(204, 204, 204, 204), together(tasks));
+        assertEquals(List.of(204, 409, 204, 409), together(tasks));
         assertEquals(3, rows(me));
     }
 }
