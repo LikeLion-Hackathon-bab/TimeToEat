@@ -24,7 +24,7 @@ class OnboardingKeepsProviderImageTest {
     private final MemberJpaRepository members = mock(MemberJpaRepository.class);
     private final AgreementQueryService agreements = mock(AgreementQueryService.class);
     private final OnboardingFacadeService service = new OnboardingFacadeService(profiles, prefs, agreements, members,
-            mock(MemberPreferenceProfileRepository.class), mock(MemberFoodPreferenceRepository.class));
+            new OnboardingStatus(mock(MemberPreferenceProfileRepository.class), mock(MemberFoodPreferenceRepository.class)));
 
     private static ProfileOnboardingRequest request(String image) {
         var r = mock(ProfileOnboardingRequest.class);

@@ -3,7 +3,9 @@ package com.example.timetoeat.global.auth.demo;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.member.repository.SocialAccountRepository;
+import com.example.timetoeat.domain.member.service.OnboardingStatus;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
+import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.global.auth.jwt.JwtService;
 import com.example.timetoeat.global.auth.model.Role;
@@ -31,11 +33,12 @@ class DemoLoginUnitTest {
     MemberJpaRepository members;
     SocialAccountRepository socials;
     MemberFoodPreferenceRepository prefs;
+    MemberPreferenceProfileRepository prefProfiles;
     JwtService jwt;
 
     DemoLoginService service(String until) {
         var props = new DemoLoginProperties(SECRET, new DemoLoginWindow(true, until, Clock.fixed(NOW, ZoneOffset.UTC)));
-        return new DemoLoginService(props, members, socials, prefs, jwt);
+        return new DemoLoginService(props, members, socials, new OnboardingStatus(prefProfiles, prefs), jwt);
     }
 
     MockMvc mvc(DemoLoginService svc, DemoLoginRateLimiter limiter) {
@@ -51,6 +54,7 @@ class DemoLoginUnitTest {
         members = mock(MemberJpaRepository.class);
         socials = mock(SocialAccountRepository.class);
         prefs = mock(MemberFoodPreferenceRepository.class);
+        prefProfiles = mock(MemberPreferenceProfileRepository.class);
         jwt = mock(JwtService.class);
         for (int n = 1; n <= 5; n++) {
             long id = 100 + n;
@@ -153,6 +157,14 @@ class DemoLoginUnitTest {
         when(prefs.existsByMember_Id(101L)).thenReturn(true);
         var r = service("").login(SECRET, 1);
         assertEquals(DemoLoginService.Outcome.OK, r.outcome());
+        assertFalse(r.signupRequired());
+    }
+
+    // 취향은 비웠어도 가입 저장(취향 프로필 행)을 마쳤으면 OAuth 로그인과 같이 온보딩으로 보내지 않는다(#499)
+    @Test void demoMemberWithProfileRowSkipsOnboarding() {
+        when(prefProfiles.existsById(101L)).thenReturn(true);
+        when(prefs.existsByMember_Id(101L)).thenReturn(false);
+        var r = service("").login(SECRET, 1);
         assertFalse(r.signupRequired());
     }
 

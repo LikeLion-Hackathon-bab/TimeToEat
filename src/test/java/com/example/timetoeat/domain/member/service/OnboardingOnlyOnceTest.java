@@ -30,7 +30,7 @@ class OnboardingOnlyOnceTest {
     private final MemberPreferenceProfileRepository prefProfiles = mock(MemberPreferenceProfileRepository.class);
     private final MemberFoodPreferenceRepository foodPrefs = mock(MemberFoodPreferenceRepository.class);
     private final OnboardingFacadeService service =
-            new OnboardingFacadeService(profiles, prefs, agreements, members, prefProfiles, foodPrefs);
+            new OnboardingFacadeService(profiles, prefs, agreements, members, new OnboardingStatus(prefProfiles, foodPrefs));
 
     private final ProfileOnboardingRequest request = mock(ProfileOnboardingRequest.class);
 
