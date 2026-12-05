@@ -14,6 +14,10 @@ public interface MemberFoodPreferenceRepository extends JpaRepository<MemberFood
     @EntityGraph(attributePaths = "foodCode")
     List<MemberFoodPreference> findByMember_IdAndTypeOrderByFoodCode_LabelAsc(Long memberId, PreferenceType type);
 
+    /** 여러 회원의 취향(이름 순). 회원별·종류별로 나눠 쓰면 {@link #findByMember_IdAndTypeOrderByFoodCode_LabelAsc}와 순서가 같다. */
+    @EntityGraph(attributePaths = "foodCode")
+    List<MemberFoodPreference> findByMember_IdInOrderByFoodCode_LabelAsc(java.util.Collection<Long> memberIds);
+
     void deleteByMember_IdAndType(Long memberId, PreferenceType type);
 
     boolean existsByMember_IdAndFoodCode_CodeAndType(Long memberId, String code, PreferenceType type);
