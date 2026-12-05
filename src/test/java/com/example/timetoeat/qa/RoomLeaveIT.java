@@ -213,4 +213,41 @@ class RoomLeaveIT extends QaIntegrationSupport {
         assertEquals("APPROVED", statusOf(done));
         verify(socket, never()).leaveInvitation(anyLong(), anyLong());
     }
+
+    private java.util.List<String> leftNotices(long receiver) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            var rows = jdbc.queryForList("select concat(body, '|', url) from notification where receiver_id=? and type='MEETING_LEFT'",
+                    String.class, receiver);
+            if (!rows.isEmpty()) return rows;
+            Thread.sleep(100);
+        }
+        return java.util.List.of();
+    }
+
+    @Test
+    void othersInTheWaitingRoomAreToldWhoLeft() throws Exception {
+        var owner = member("한지우"); var a = member("김나연"); var b = member("조민혁");
+        var p = closed(owner, seoulNow().plusDays(1));
+        join(p, a, b);
+        mvc.perform(delete("/api/v1/participate/" + p.getId()).with(as(a.getId()))).andExpect(status().isNoContent());
+        for (var who : java.util.List.of(owner, b)) {
+            var rows = leftNotices(who.getId());
+            assertEquals(1, rows.size(), "받은 사람 " + who.getUsername());
+            assertTrue(rows.get(0).contains("김나연님이") && rows.get(0).contains("남은 2명이서"), rows.get(0));
+            assertTrue(rows.get(0).endsWith("|/announcement/waiting/" + p.getId()), rows.get(0));
+        }
+        Thread.sleep(300);
+        assertEquals(0, leftNotices(a.getId()).size()); // 나간 사람에게는 보내지 않는다
+    }
+
+    @Test
+    void authorLeftAloneIsToldThePostRecruitsAgain() throws Exception {
+        var owner = member("최수아"); var a = member("박하린");
+        var p = closed(owner, seoulNow().plusDays(1));
+        join(p, a);
+        mvc.perform(delete("/api/v1/participate/" + p.getId()).with(as(a.getId()))).andExpect(status().isNoContent());
+        var rows = leftNotices(owner.getId());
+        assertEquals(1, rows.size());
+        assertTrue(rows.get(0).contains("다시 모집해요") && rows.get(0).endsWith("|/matching?tab=announcement"), rows.get(0));
+    }
 }
