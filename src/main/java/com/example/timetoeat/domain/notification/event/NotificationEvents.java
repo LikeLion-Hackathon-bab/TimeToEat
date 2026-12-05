@@ -43,8 +43,12 @@ public final class NotificationEvents {
     /** 작성자가 신청을 승인(approved=true)하거나 거절함(신청자에게). */
     public record JoinDecided(Long postId, Long requestId, Long requesterId, boolean approved, String location) {}
 
-    /** 작성자가 모집을 마감해 대기 중이던 신청이 닫힘(신청자에게, #478). */
-    public record JoinClosed(Long postId, Long requestId, Long requesterId, String location) {}
+    /** 모집이 끝나 대기 중이던 신청이 닫힘(신청자에게). 작성자가 마감함(#478) 또는 모집 시간이 끝남(timeUp, #501). */
+    public record JoinClosed(Long postId, Long requestId, Long requesterId, String location, boolean timeUp) {
+        public JoinClosed(Long postId, Long requestId, Long requesterId, String location) {
+            this(postId, requestId, requesterId, location, false);
+        }
+    }
 
     public enum RoomKind { ANNOUNCEMENT, INVITATION, INVITATION_GROUP }
 

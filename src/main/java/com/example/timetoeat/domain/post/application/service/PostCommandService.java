@@ -31,8 +31,7 @@ public class PostCommandService implements PostUseCase {
     private final com.example.timetoeat.domain.post.adap.out.persistence.PostRepository postRepository;
     private final com.example.timetoeat.domain.member.repository.MemberJpaRepository memberRepository;
     private final com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository participations;
-    private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
-    private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser pendingRequests;
     private final Clock clock;
 
     @Override
@@ -93,13 +92,7 @@ public class PostCommandService implements PostUseCase {
         Post closedPost = post.close();
         Post savedPost = savePost.save(closedPost);
         // 기다리던 승인제 신청은 더 받을 수 없으니 닫고, 신청자에게 마감됐다고 알린다(커밋 뒤 발송)
-        LocalDateTime now = LocalDateTime.now(clock);
-        for (var request : joinRequests.findByPostAndStatus(postId.getId(),
-                com.example.timetoeat.domain.participation.request.JoinRequestStatus.PENDING)) {
-            request.decide(com.example.timetoeat.domain.participation.request.JoinRequestStatus.REJECTED, now);
-            events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.JoinClosed(
-                    postId.getId(), request.getId(), request.getMember().getId(), post.getLocation()));
-        }
+        pendingRequests.closeAll(postId.getId(), post.getLocation(), false, LocalDateTime.now(clock));
         publishPostEvent.publish(new PostClosedEvent(savedPost));
         return String.valueOf(savedPost.getPostId().getId());
     }
@@ -112,7 +105,9 @@ public class PostCommandService implements PostUseCase {
         if (post.getStatus() != Status.OPEN) return false;
         if (post.getExpiredAt().isAfter(LocalDateTime.now())) return false;
         Post savedPost = savePost.save(post.expire());
-        publishPostEvent.publish(new PostExpiredEvent(savedPost));
+        // 직접 마감과 같이 기다리던 신청을 닫고 신청자에게 알린다(#501). 참여자가 없어도 닫는다
+        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, LocalDateTime.now(clock));
+        publishPostEvent.publish(new PostExpiredEvent(savedPost, closed));
         return true;
     }
 

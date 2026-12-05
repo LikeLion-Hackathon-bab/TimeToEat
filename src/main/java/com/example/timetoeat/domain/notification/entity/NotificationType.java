@@ -17,6 +17,8 @@ public enum NotificationType {
     ANNOUNCEMENT_UPDATED,
     /** 참여한 공고를 작성자가 취소함(E2E-11). */
     ANNOUNCEMENT_CANCELED,
+    /** 참여자 없이 모집 시간이 끝난 공고(작성자에게, #501). */
+    ANNOUNCEMENT_EXPIRED,
     /** 빈자리 알림을 켠 공고에 자리가 다시 생김(E2E-12). 자동 참여는 없다. */
     SEAT_OPENED,
     /** 승인제 공고에 참가 신청이 옴(작성자에게, E2E-12). */
@@ -60,7 +62,7 @@ public enum NotificationType {
         return switch (this) {
             case POST_TAGGED, POST_LIKED, COMMENT_CREATED, REPLY_CREATED,
                  FRIEND_REQUEST_RECEIVED, FRIEND_REQUEST_ACCEPTED -> NotificationGroup.ACTIVITY;
-            case ANNOUNCEMENT_JOINED, ANNOUNCEMENT_UPDATED, ANNOUNCEMENT_CANCELED, MATCHING_COMPLETED,
+            case ANNOUNCEMENT_JOINED, ANNOUNCEMENT_UPDATED, ANNOUNCEMENT_CANCELED, ANNOUNCEMENT_EXPIRED, MATCHING_COMPLETED,
                  SEAT_OPENED, JOIN_REQUESTED, JOIN_APPROVED, JOIN_REJECTED,
                  INVITATION_SENT, INVITATION_ACCEPTED, INVITATION_REJECTED,
                  MEETING_COORDINATING, MEETING_CONFIRMED, MEETING_REMINDER, MEETING_CANCELLED, MEETING_LEFT -> NotificationGroup.MEAL;

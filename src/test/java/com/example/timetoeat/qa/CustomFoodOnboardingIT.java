@@ -39,6 +39,14 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
                         + (dislikedJson == null ? "" : ",\"customDislikedFoods\":" + dislikedJson) + "}"));
     }
 
+    /** 가입을 마친 뒤 다시 저장할 때는 프로필 수정의 취향 저장을 쓴다(가입 저장은 한 번만, #499). */
+    private ResultActions resave(long me, String likedJson, String dislikedJson) throws Exception {
+        return mvc.perform(post("/api/v1/preferences/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"likedCodes\":[\"90010001\"]"
+                        + (likedJson == null ? "" : ",\"customLikedFoods\":" + likedJson)
+                        + (dislikedJson == null ? "" : ",\"customDislikedFoods\":" + dislikedJson) + "}"));
+    }
+
     private ResultActions detail(long me) throws Exception {
         return mvc.perform(get("/api/v1/members/me/profile/detail").with(as(me)));
     }
@@ -56,8 +64,8 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")))
                 .andExpect(jsonPath("$.data.likes[0].code").value("90010001"));
 
-        // 필드가 없으면(예전 앱) 저장된 값을 그대로 둔다
-        onboard(me, null, null).andExpect(status().isNoContent());
+        // 필드가 없으면(예전 앱) 저장된 값을 그대로 둔다. 가입을 마친 뒤라 프로필 수정 저장으로 보낸다(#499).
+        resave(me, null, null).andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("마라탕", "떡볶이", "쌀국수")))
                 .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
 
@@ -67,7 +75,7 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
                 .andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))
                 .andExpect(jsonPath("$.data.customDislikedFoods", contains("고수")));
-        onboard(me, null, "[]").andExpect(status().isNoContent());
+        resave(me, null, "[]").andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))
                 .andExpect(jsonPath("$.data.customDislikedFoods", empty()));
     }
@@ -79,11 +87,11 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
         // 칸마다 10개: 두 칸 합쳐 20개도 통과, 공백만 다른 중복은 하나로 센다
         onboard(me, ten + ",\" a1 \"]", "[\"b1\",\"b2\",\"b3\",\"b4\",\"b5\",\"b6\",\"b7\",\"b8\",\"b9\",\"b10\"]")
                 .andExpect(status().isNoContent());
-        onboard(me, ten + ",\"a11\"]", null)
+        resave(me, ten + ",\"a11\"]", null)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_CUSTOM_FOODS"));
-        onboard(me, "[\"  " + "가".repeat(20) + "  \"]", null).andExpect(status().isNoContent());
-        onboard(me, null, "[\"" + "가".repeat(21) + "\"]")
+        resave(me, "[\"  " + "가".repeat(20) + "  \"]", null).andExpect(status().isNoContent());
+        resave(me, null, "[\"" + "가".repeat(21) + "\"]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CUSTOM_FOOD_TOO_LONG"));
         // 실패한 요청은 저장된 값을 바꾸지 않는다
@@ -100,7 +108,7 @@ class CustomFoodOnboardingIT extends QaIntegrationSupport {
 
         // 한 칸만 보내도 저장된 반대 칸과 겹치면 막는다
         onboard(me, "[\"피자\"]", "[\"고수\"]").andExpect(status().isNoContent());
-        onboard(me, null, "[\"피자\"]")
+        resave(me, null, "[\"피자\"]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("DUPLICATED_BETWEEN_LIKE_AND_DISLIKE"));
         detail(me).andExpect(jsonPath("$.data.customLikedFoods", contains("피자")))

@@ -3,7 +3,7 @@ package com.example.timetoeat.global.auth.demo;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.member.repository.SocialAccountRepository;
-import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
+import com.example.timetoeat.domain.member.service.OnboardingStatus;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.global.auth.jwt.JwtService;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +22,7 @@ public class DemoLoginService {
     private final DemoLoginProperties properties;
     private final MemberJpaRepository members;
     private final SocialAccountRepository socialAccounts;
-    private final MemberFoodPreferenceRepository preferences;
+    private final OnboardingStatus onboardingStatus;
     private final JwtService jwtService;
 
     public enum Outcome { OK, EXPIRED, BAD_SECRET, BAD_ACCOUNT, NOT_DEMO_MEMBER }
@@ -45,8 +45,8 @@ public class DemoLoginService {
             return Result.of(Outcome.NOT_DEMO_MEMBER);
         }
         TokenDto tokens = jwtService.issueForMember(member.getId());
-        // OAuth 첫 로그인과 같이, 선호 입력 전이면 온보딩으로 보낸다.
-        boolean signupRequired = !preferences.existsByMember_Id(member.getId());
+        // OAuth 로그인과 같은 기준으로, 가입을 마치지 않았으면 온보딩으로 보낸다(#499).
+        boolean signupRequired = !onboardingStatus.isDone(member.getId());
         return new Result(Outcome.OK, tokens, signupRequired);
     }
 

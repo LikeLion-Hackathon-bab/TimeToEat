@@ -33,6 +33,13 @@ class CustomAllergyOnboardingIT extends QaIntegrationSupport {
                         + (customJson == null ? "" : ",\"customAllergyLabels\":" + customJson) + "}"));
     }
 
+    /** 가입을 마친 뒤 같은 값을 다시 저장할 때는 프로필 수정의 취향 저장을 쓴다(가입 저장은 한 번만, #499). */
+    private org.springframework.test.web.servlet.ResultActions resave(long me, String customJson) throws Exception {
+        return mvc.perform(post("/api/v1/preferences/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"likedCodes\":[\"90010001\"],\"allergyCodes\":[\"90020005\"]"
+                        + (customJson == null ? "" : ",\"customAllergyLabels\":" + customJson) + "}"));
+    }
+
     private org.springframework.test.web.servlet.ResultActions detail(long me) throws Exception {
         return mvc.perform(get("/api/v1/members/me/profile/detail").with(as(me)));
     }
@@ -45,14 +52,19 @@ class CustomAllergyOnboardingIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.customAllergyLabels", contains("땅콩", "키위", "복숭아")))
                 .andExpect(jsonPath("$.data.allergies[0].code").value("90020005"));
 
-        // 다시 저장하면 교체된다(프로필 수정과 같은 규칙). 필드가 없으면 비운다.
-        onboard(me, "[\"새우\"]").andExpect(status().isNoContent());
+        // 가입 저장은 한 번만 된다(#499)
+        onboard(me, "[\"새우\"]").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ONBOARDING_ALREADY_DONE"));
+        detail(me).andExpect(jsonPath("$.data.customAllergyLabels", contains("땅콩", "키위", "복숭아")));
+
+        // 프로필 수정에서 다시 저장하면 교체된다. 필드가 없으면 비운다.
+        resave(me, "[\"새우\"]").andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customAllergyLabels", contains("새우")));
         mvc.perform(post("/api/v1/preferences/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"allergyCodes\":[],\"customAllergyLabels\":[\"게\"]}"))
                 .andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customAllergyLabels", contains("게")));
-        onboard(me, null).andExpect(status().isNoContent());
+        resave(me, null).andExpect(status().isNoContent());
         detail(me).andExpect(jsonPath("$.data.customAllergyLabels", empty()));
     }
 
@@ -62,11 +74,11 @@ class CustomAllergyOnboardingIT extends QaIntegrationSupport {
         // 공백만 다른 중복은 하나로 센다: 10개 + 중복 1개는 통과
         onboard(me, "[\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\",\"a10\",\" a1 \"]")
                 .andExpect(status().isNoContent());
-        onboard(me, "[\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\",\"a10\",\"a11\"]")
+        resave(me, "[\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\",\"a10\",\"a11\"]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("TOO_MANY_CUSTOM_ALLERGIES"));
-        onboard(me, "[\"  " + "가".repeat(20) + "  \"]").andExpect(status().isNoContent());
-        onboard(me, "[\"" + "가".repeat(21) + "\"]")
+        resave(me, "[\"  " + "가".repeat(20) + "  \"]").andExpect(status().isNoContent());
+        resave(me, "[\"" + "가".repeat(21) + "\"]")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CUSTOM_ALLERGY_TOO_LONG"));
         // 실패한 요청은 저장된 값을 바꾸지 않는다
