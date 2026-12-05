@@ -51,8 +51,10 @@ public class WithdrawalDataEraser {
             // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.
             // 누가 일으켰는지는 중복 방지 키(dedup_key)나 주소로 찾는다(NotificationTriggerRecorder 의 키 모양과 같다).
             // 내 글·댓글을 지우기 전에 돈다.
+            // 키 끝(회원 번호)과 비교할 때 양쪽 콜레이션을 utf8mb4_bin 으로 맞춘다. 표(utf8mb4_unicode_ci)와
+            // 연결(드라이버 기본 utf8mb4_0900_ai_ci)이 다르면 MySQL 이 비교를 거절해 탈퇴가 500 이 됐다(#498).
             new String[]{"notification", "DELETE FROM notification WHERE type IN ('POST_LIKED', 'ANNOUNCEMENT_JOINED') "
-                    + "AND SUBSTRING_INDEX(dedup_key, ':', -1) = CAST(:id AS CHAR)"},
+                    + "AND SUBSTRING_INDEX(dedup_key, ':', -1) COLLATE utf8mb4_bin = CONVERT(:id USING utf8mb4) COLLATE utf8mb4_bin"},
             new String[]{"notification", "DELETE FROM notification WHERE type IN ('COMMENT_CREATED', 'REPLY_CREATED') "
                     + "AND dedup_key IN (SELECT CONCAT(t.type, ':', c.id) FROM article_comment c "
                     + "CROSS JOIN (SELECT 'COMMENT_CREATED' AS type UNION ALL SELECT 'REPLY_CREATED') t WHERE c.author_id = :id)"},
