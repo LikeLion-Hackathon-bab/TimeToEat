@@ -12,6 +12,10 @@ public interface MemberBlockRepository extends JpaRepository<MemberBlock, Member
 
     List<MemberBlock> findByBlockerIdOrderByCreatedAtDesc(Long blockerId);
 
+    /** 여러 회원의 차단 관계를 한 번에 읽는다. [차단한 id, 차단된 id] 쌍(방향 무관하게 쓰는 곳은 양쪽에 넣는다). */
+    @Query("select b.blockerId, b.blockedId from MemberBlock b where b.blockerId in :ids or b.blockedId in :ids")
+    List<Object[]> findPairsOf(@Param("ids") java.util.Collection<Long> memberIds);
+
     /** 내가 차단했거나 나를 차단한 회원 id. */
     @Query("""
             select case when b.blockerId = :me then b.blockedId else b.blockerId end
