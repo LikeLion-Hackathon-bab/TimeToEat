@@ -91,7 +91,9 @@ public class RecommendationHistoryService {
                     Optional<RecommendationResponse> hit = cached(meId, hash);
                     if (hit.isPresent()) return hit.get();
                 }
-                return callAndRecord(meId, k, mode, hash, recent, notInterested, refresh ? seenCodes(meId) : Map.of());
+                List<MenuRecommendation> shown = refresh ? recentlyShown(meId) : List.of();
+                return callAndRecord(meId, k, mode, hash, recent, notInterested, seenCodes(shown),
+                        shown.isEmpty() ? null : shown.get(0));
             });
             return outcome.shared() ? outcome.value().asCached() : outcome.value();
         } catch (SingleFlight.WaitTimeoutException e) {
@@ -101,21 +103,30 @@ public class RecommendationHistoryService {
 
     private Optional<RecommendationResponse> cached(Long meId, String hash) {
         return recommendations.findFirstByMemberIdAndRequestHashAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, hash, now().minus(CACHE_TTL))
-                .map(r -> toResponse(r, true, false));
+                .map(r -> toResponse(r, true, false, false));
+    }
+
+    /** SEEN_TTL 안에 보여 준 추천 최근 3개(새것부터). */
+    private List<MenuRecommendation> recentlyShown(Long meId) {
+        return recommendations.findTop3ByMemberIdAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, now().minus(SEEN_TTL));
     }
 
     /** 최근에 보여 준 추천들의 메뉴 코드 → 몇 번째 전 추천에 있었나(0 = 바로 앞). 여러 번이면 가장 최근 것. */
-    private Map<String, Integer> seenCodes(Long meId) {
+    private Map<String, Integer> seenCodes(List<MenuRecommendation> rows) {
         Map<String, Integer> seen = new HashMap<>();
-        List<MenuRecommendation> rows = recommendations.findTop3ByMemberIdAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, now().minus(SEEN_TTL));
         for (int age = 0; age < rows.size(); age++) {
             for (RecommendedItem it : readItems(rows.get(age))) if (it.code() != null) seen.putIfAbsent(it.code(), age);
         }
         return seen;
     }
 
+    /**
+     * previous = 다시 추천일 때 SEEN_TTL 안의 바로 앞 추천(없거나 일반 요청이면 null).
+     * 다시 추천 결과가 previous 와 메뉴·순서까지 같으면 새 행을 만들지 않고 previous 를 exhausted=true 로 돌려준다(#526).
+     */
     private RecommendationResponse callAndRecord(Long meId, int k, RecentMode mode, String hash,
-                                                 List<String> recent, List<String> notInterested, Map<String, Integer> seen) {
+                                                 List<String> recent, List<String> notInterested, Map<String, Integer> seen,
+                                                 MenuRecommendation previous) {
         // EXCLUDE: 최근 3일 + 관심 없음을 뺀다. PENALIZE: 관심 없음만 빼고 최근 것은 뒤로 보낸다.
         List<String> exclude = mode == RecentMode.EXCLUDE
                 ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
@@ -132,17 +143,28 @@ public class RecommendationHistoryService {
         List<String> excluded = answer.excludedCodes() == null ? exclude : answer.excludedCodes();
         // 그다음 PENALIZE 면 고른 k 개 안에서 최근 먹은 메뉴를 뒤로 보낸다
         List<RecommendedItem> items = RecommendedItem.rank(ranked, recent, mode);
+        boolean degraded = answer.degraded();
+        // 후보가 모자라 같은 조건·같은 결과가 또 나왔다. 같은 줄을 기록에 쌓지 않고, 더 보여 줄 메뉴가 없다고 알린다(#526).
+        // 대신 추천(degraded)은 메뉴 표에서 무작위로 고른 것이라 "더 없음"이 성립하지 않아 비교하지 않는다
+        if (!degraded && previous != null && previous.getRecentMode() == mode
+                && (hash.equals(previous.getRequestHash()) || degradedHash(hash).equals(previous.getRequestHash()))
+                && codesOf(items).equals(codesOf(readItems(previous)))) {
+            return toResponse(previous, false, false, true);
+        }
         // 빈 추천도 노출 기록으로 남긴다. 대신 추천(degraded)도 선택·피드백이 이 id 로 오니 행은 남긴다.
         // 다만 요청 해시를 바꿔 저장해 10분 캐시에 걸리지 않게 한다. 다음 요청은 추천 서버를 다시 부른다(#516)
-        boolean degraded = answer.degraded();
         MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, degraded ? degradedHash(hash) : hash, mode,
                 write(items), write(excluded), answer.personalized(), answer.tasteApplied(), answer.allergyFiltered()));
-        return toResponse(saved, false, degraded);
+        return toResponse(saved, false, degraded, false);
     }
 
     /** 대신 추천 행의 요청 해시. 원래 해시와 겹치지 않는 64자라 캐시 조회(같은 해시)에 걸리지 않는다. */
     static String degradedHash(String hash) {
         return Sha256.hex("degraded|" + hash);
+    }
+
+    private static List<String> codesOf(List<RecommendedItem> items) {
+        return items.stream().map(RecommendedItem::code).toList();
     }
 
     /**
@@ -237,10 +259,10 @@ public class RecommendationHistoryService {
                 .orElseThrow(() -> new CustomException(RecommendationErrorCode.INVALID_RECOMMENDATION_ITEM));
     }
 
-    private RecommendationResponse toResponse(MenuRecommendation r, boolean cached, boolean degraded) {
+    private RecommendationResponse toResponse(MenuRecommendation r, boolean cached, boolean degraded, boolean exhausted) {
         return new RecommendationResponse(r.getId(), r.getRecentMode(), cached, r.getCreatedAt(),
                 readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r),
-                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered(), degraded);
+                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered(), degraded, exhausted);
     }
 
     private RecommendationDetailResponse toDetail(MenuRecommendation r) {

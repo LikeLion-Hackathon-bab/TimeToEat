@@ -153,6 +153,43 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     }
 
     @Test
+    void refreshWithSameResultReturnsPreviousRowAsExhausted() throws Exception {
+        long me = member("같은결과").getId();
+        // 후보가 둘뿐이라 다시 추천해도 같은 두 메뉴가 같은 순서로 나온다
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003"));
+
+        var first = recommend(me, "?topK=2");
+        assertFalse(first.get("exhausted").asBoolean());
+        long id = first.get("recommendationId").asLong();
+
+        var again = recommend(me, "?topK=2&refresh=true");
+        assertTrue(again.get("exhausted").asBoolean(), "더 보여 줄 메뉴가 없다");
+        assertFalse(again.get("cached").asBoolean());
+        assertEquals(id, again.get("recommendationId").asLong(), "앞 기록을 그대로 준다");
+        assertEquals(first.get("items"), again.get("items"));
+        assertEquals(1, rows("menu_recommendation", me), "같은 줄을 쌓지 않는다");
+        verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), anyList());
+
+        // 결과가 달라지면 새 기록
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003", "08011008"));
+        var changed = recommend(me, "?topK=2&refresh=true");
+        assertFalse(changed.get("exhausted").asBoolean());
+        assertNotEquals(id, changed.get("recommendationId").asLong());
+        assertEquals(2, rows("menu_recommendation", me));
+
+        // 30분이 지난 앞 기록과는 비교하지 않는다
+        when(gateway.recommendForMember(eq(me), anyInt(), anyInt(), anyList()))
+                .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003"));
+        recommend(me, "?topK=2&refresh=true");
+        jdbc.update("update menu_recommendation set created_at = created_at - interval 31 minute where member_id=?", me);
+        var later = recommend(me, "?topK=2&refresh=true");
+        assertFalse(later.get("exhausted").asBoolean());
+        assertEquals(4, rows("menu_recommendation", me));
+    }
+
+    @Test
     void changingTasteInvalidatesCache() throws Exception {
         long me = member("취향바뀜").getId();
         long id = recommend(me, "").get("recommendationId").asLong();
