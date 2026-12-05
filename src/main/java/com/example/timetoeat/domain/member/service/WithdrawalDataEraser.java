@@ -64,9 +64,11 @@ public class WithdrawalDataEraser {
                     + "AND url IN (SELECT CONCAT('/post/', a.id) FROM article a WHERE a.author_id = :id)"},
             new String[]{"notification", "DELETE FROM notification WHERE type = 'REFERRAL_ACTIVITY' "
                     + "AND dedup_key IN (SELECT CONCAT('REFERRAL_ACTIVITY:', r.id) FROM referral_code r WHERE r.used_by_id = :id)"},
-            // 초대 보냄(내가 초대한 사람에게)·수락·거절(나를 초대한 사람에게). 키는 INVITATION_*:{초대}.
+            // 초대 보냄(내가 초대한 사람에게). 키는 INVITATION_SENT:{보낸 사람}:{받는 사람}:{시각}(NotificationEventRecorder).
+            // 초대 번호로 찾으면 하나도 맞지 않았다(#508). 끝의 ':' 까지 붙여 id 7 탈퇴에 id 77 알림이 지워지지 않게 한다.
             new String[]{"notification", "DELETE FROM notification WHERE type = 'INVITATION_SENT' "
-                    + "AND dedup_key IN (SELECT CONCAT('INVITATION_SENT:', i.id) FROM invitation i WHERE i.inviter_id = :id)"},
+                    + "AND dedup_key LIKE CONCAT('INVITATION_SENT:', :id, ':%')"},
+            // 수락·거절(나를 초대한 사람에게). 키는 INVITATION_*:{초대}.
             new String[]{"notification", "DELETE FROM notification WHERE type IN ('INVITATION_ACCEPTED', 'INVITATION_REJECTED') "
                     + "AND dedup_key IN (SELECT CONCAT(t.type, ':', i.id) FROM invitation i "
                     + "CROSS JOIN (SELECT 'INVITATION_ACCEPTED' AS type UNION ALL SELECT 'INVITATION_REJECTED') t WHERE i.invitee_id = :id)"},

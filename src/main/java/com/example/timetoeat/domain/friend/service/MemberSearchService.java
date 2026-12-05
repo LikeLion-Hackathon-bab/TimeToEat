@@ -20,7 +20,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 회원 검색과 친구 추천(#352). 나와 차단 관계(어느 쪽이든)인 회원은 보이지 않는다.
+ * 회원 검색과 친구 추천(#352). 나와 차단 관계(어느 쪽이든)인 회원과 가입을 마치지 않은 회원(#500)은 보이지 않는다.
  * 결과에는 id·닉네임·프로필 사진·관계·함께 아는 친구 수만 준다(이메일·카카오 id 없음). 2~20자(2자는 앞부분 일치만), 최대 20명, 회원당 분당 60번·하루 300번.
  * 결과마다 관계(친구·요청 보냄·요청 받음·없음)와 함께 아는 친구 수를 붙여, 동명이인을 화면에서 구분하게 한다.
  */
@@ -74,6 +74,9 @@ public class MemberSearchService {
                 mutualCount.merge(c, 1, Integer::sum);
             }
         }
+        if (mutualCount.isEmpty()) return List.of();
+        // 가입을 마치지 않은 회원(약관·온보딩 전에 나감)은 추천하지 않는다(#500). 10명을 자르기 전에 뺀다.
+        mutualCount.keySet().retainAll(new HashSet<>(members.findOnboardedIds(mutualCount.keySet())));
         List<Long> top = mutualCount.entrySet().stream()
                 .sorted(Map.Entry.<Long, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey(Comparator.reverseOrder())))
                 .limit(SUGGESTION_LIMIT).map(Map.Entry::getKey).toList();

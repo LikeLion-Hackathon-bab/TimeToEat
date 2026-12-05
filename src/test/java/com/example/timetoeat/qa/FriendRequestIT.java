@@ -81,6 +81,17 @@ class FriendRequestIT extends QaIntegrationSupport {
                 Math.min(a.getId(), b.getId()), Math.max(a.getId(), b.getId()));
     }
 
+    /** 이 시험의 회원은 가입을 마친 회원이다(검색·추천에 나오려면 필요, #500). */
+    @Override
+    protected MemberEntity member(String name) {
+        return onboarded(super.member(name));
+    }
+
+    /** 카카오 로그인만 하고 약관·온보딩에서 나간 회원 */
+    private MemberEntity signupUnfinished(String name) {
+        return super.member(name);
+    }
+
     private String uniq(String base) { return base + UUID.randomUUID().toString().substring(0, 6); }
 
     @Test
@@ -277,6 +288,9 @@ class FriendRequestIT extends QaIntegrationSupport {
         jdbc.update("update member set status='WITHDRAWN' where id=?", gone.getId());
         jdbc.update("update member set status='SUSPENDED' where id=?", paused.getId());
         mvc.perform(get("/api/v1/members/search").param("q", "떠남" + tag).with(as(me.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
+        // 가입(약관·온보딩)을 마치지 않은 회원은 빠짐(#500)
+        signupUnfinished("미가입" + tag);
+        mvc.perform(get("/api/v1/members/search").param("q", "미가입" + tag).with(as(me.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
         // 나 자신은 빠짐, 결과 없음은 빈 목록
         mvc.perform(get("/api/v1/members/search").param("q", "검색" + tag).with(as(me.getId()))).andExpect(jsonPath("$.data", hasSize(0)));
         // 1자·21자·빈 값은 400
@@ -295,6 +309,10 @@ class FriendRequestIT extends QaIntegrationSupport {
         link(f1, both);
         link(f2, both);
         link(f1, one);
+        // 친구의 친구여도 가입을 마치지 않았으면 추천하지 않는다(#500)
+        var unfinished = signupUnfinished("미가입친구" + tag);
+        link(f1, unfinished);
+        link(f2, unfinished);
         mvc.perform(get("/api/v1/friends/suggestions").with(as(me.getId())))
                 .andExpect(jsonPath("$.data[*].memberId", contains(both.getId().intValue(), one.getId().intValue())))
                 .andExpect(jsonPath("$.data[0].mutualFriendCount").value(2))

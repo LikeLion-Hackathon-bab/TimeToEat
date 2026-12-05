@@ -60,6 +60,42 @@ public class NotificationCommandService {
     }
 
     /**
+     * 같은 dedupKey 로 합쳐지는 알림에 새 사건이 오면, 새 알림을 만들지 않고 남은 알림이 새 주소를 가리키게 한 뒤
+     * 다시 안 읽음으로 둔다(#502). 합치지 않으면 남은 알림이 옛 대상(예: 이미 거절한 초대장)을 연다.
+     * newer 는 남은 알림의 주소를 받아 이번 사건이 더 새것인지 답한다. 늦게 온 옛 사건(재전달)은 주소를 되돌리지 않는다.
+     * 이미 읽은 알림이 다시 안 읽음이 될 때만 푸시를 다시 보낸다. 안 읽은 채로 남아 있으면 조용히 주소만 바꾼다
+     * (취소·재전송을 되풀이해 푸시를 쏟지 못하게 하려고 합치는 것이므로).
+     * 같은 키가 없으면 {@link #notify} 와 같다(회원이 지운 키면 만들지 않는다).
+     */
+    public void notifyOrRepoint(Long receiverId, NotificationType type, String title, String body, String url, String dedupKey,
+                                java.util.function.Predicate<String> newer) {
+        if (receiverId == null) return;
+        if (dedupKey == null || url == null) {
+            notify(receiverId, type, title, body, url, dedupKey);
+            return;
+        }
+        var existing = repository.findByDedupKey(dedupKey);
+        if (existing.isEmpty()) {
+            notify(receiverId, type, title, body, url, dedupKey);
+            // 동시에 온 다른 사건이 같은 키로 먼저 만들었으면 아래에서 이번 주소로 맞춘다
+            existing = repository.findByDedupKey(dedupKey);
+            if (existing.isEmpty()) return;
+        }
+        Notification n = existing.get();
+        if (!receiverId.equals(n.getReceiverId()) || url.equals(n.getUrl())) return; // 같은 사건(재전달) 또는 방금 만든 알림
+        if (n.getUrl() != null && !newer.test(n.getUrl())) return;
+        boolean wasRead = n.isRead();
+        if (repository.repoint(n.getId(), n.getUrl(), url) == 0) return;
+        log.debug("notification repointed key={} url={}", dedupKey, url);
+        if (!wasRead || !settings.allowsPush(receiverId, type)) return;
+        try {
+            pushSender.send(receiverId, new PushMessage(title, body, url));
+        } catch (RuntimeException e) {
+            log.warn("push send failed receiver={} type={} msg={}", receiverId, type, e.getMessage());
+        }
+    }
+
+    /**
      * 읽음은 조건부 update 한 문장으로 한다. 읽어 둔 엔티티를 고치면 그사이 지워진 행에 update 가 0행이 되어 500 이었다(#401).
      * 이미 읽은 알림은 그대로 204(멱등), 없거나 남의 알림이면 404.
      */
