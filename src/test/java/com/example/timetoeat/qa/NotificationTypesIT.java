@@ -347,11 +347,16 @@ class NotificationTypesIT extends QaIntegrationSupport {
             article(me, List.of());
             long id = jdbc.queryForObject("select max(id) from article where author_id=?", Long.class, me.getId());
             jdbc.update("update article set created_at=? where id=?", today.minusDays(d).atTime(12, 0), id);
+            mealLogged(id, me.getId());
         }
         // 위 6개는 만들 때 연속 1~6일째라 7의 배수가 아니다. 여기서 '없음'은 세지 않는다:
         // 전체 실행에서 다른 시험 컨텍스트의 늦은 알림 스레드가 스키마를 다시 만든 뒤 같은 회원 id로 쓸 수 있다.
-        article(me, List.of()); // 오늘: 7일 연속
-        article(me, List.of()); // 같은 날 두 번째 글: 중복 알림 없음
+        // 오늘 글은 사진만으로는 세지 않는다. 메뉴를 고르면(식사 확인) 7일 연속이 되어 알린다
+        long todayPost = article(me, List.of());
+        mvc.perform(put("/api/v1/articles/" + todayPost + "/meal-suggestion").with(as(me.getId()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"01014004\"}")).andExpect(status().isOk());
+        long second = article(me, List.of()); // 같은 날 두 번째 글: 중복 알림 없음
+        mealLogged(second, me.getId());
         var n = await(me.getId(), "CHALLENGE_ACHIEVED", 1).get(0);
         assertEquals(1, jdbc.queryForObject("select count(*) from notification where dedup_key=?", Integer.class,
                 "CHALLENGE_ACHIEVED:WEEK:" + me.getId() + ":" + today));
