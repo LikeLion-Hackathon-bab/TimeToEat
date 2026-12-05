@@ -114,10 +114,31 @@ class NotificationEventRecorderTest {
     }
 
     @Test
-    void postWithoutParticipantsNotifiesNobody() {
+    void closedPostWithoutParticipantsNotifiesNobody() {
+        when(participation.getParticipationByPostId(any())).thenReturn(Participation.empty(PostId.of(9L)));
+        recorder.record(new PostClosedEvent(post("강남역")));
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void expiredWithoutParticipantsTellsOnlyTheOwner() {
+        // #501: 카드만 사라지고 아무 알림이 없었다. 작성자에게 함께할 사람을 찾지 못했다고 알린다
         when(participation.getParticipationByPostId(any())).thenReturn(Participation.empty(PostId.of(9L)));
         recorder.record(new PostExpiredEvent(post("강남역")));
-        verifyNoInteractions(notifications);
+        verify(notifications).notify(1L, NotificationType.ANNOUNCEMENT_EXPIRED, "함께할 사람을 찾지 못했어요",
+                "강남역 공고 모집 시간이 끝났어요. 시간을 바꿔 새 공고를 올려 보세요.", "/matching?tab=announcement",
+                "ANNOUNCEMENT_EXPIRED:9:" + EXPIRED);
+        verifyNoMoreInteractions(notifications);
+        assertEquals(com.example.timetoeat.domain.notification.entity.NotificationGroup.MEAL,
+                NotificationType.ANNOUNCEMENT_EXPIRED.group(), "밥약 알림 묶음을 끄면 함께 꺼진다");
+    }
+
+    @Test
+    void expiredWithoutParticipantsAndLocationHasNoLeadingSpace() {
+        when(participation.getParticipationByPostId(any())).thenReturn(Participation.empty(PostId.of(9L)));
+        recorder.record(new PostExpiredEvent(post(null)));
+        verify(notifications).notify(eq(1L), eq(NotificationType.ANNOUNCEMENT_EXPIRED), any(),
+                eq("공고 모집 시간이 끝났어요. 시간을 바꿔 새 공고를 올려 보세요."), any(), any());
     }
 
     @Test

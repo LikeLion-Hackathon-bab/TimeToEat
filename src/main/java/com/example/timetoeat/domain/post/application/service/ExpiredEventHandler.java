@@ -44,7 +44,8 @@ public class ExpiredEventHandler implements EventHandler<PostExpiredEvent> {
 
         Participation participation = loadParticipation.getParticipationByPostId(postId);
         // 참여자 없이 만료된 공고는 CLOSED만 하고 대기실을 만들지 않는다. 작성자 혼자인 방은 대기실 목록
-        // (PostRepository.findWaitingRooms: 참여 행 필요)에도 안 보이고 알림(NotificationEventRecorder)도 보내지 않는다.
+        // (PostRepository.findWaitingRooms: 참여 행 필요)에도 안 보인다. 작성자에게는 함께할 사람을 찾지 못했다는 알림만 간다
+        // (NotificationEventRecorder, #501). 기다리던 승인제 신청은 만료 트랜잭션에서 닫고 신청자에게 알린다.
         if (participation.getMemberIds().isEmpty()) return;
         Set<MemberId> memberIds = new java.util.LinkedHashSet<>(participation.getMemberIds());
         memberIds.add(event.post().getMemberId());
