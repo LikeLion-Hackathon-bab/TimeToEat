@@ -181,7 +181,8 @@ public class NotificationTriggerRecorder {
             String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
             String body = e.tooFewMembers()
                     ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
-                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요.";
+                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요."
+                            + (e.note() == null ? "" : " 이유: " + e.note());
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.cancelledBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_CANCELLED,
