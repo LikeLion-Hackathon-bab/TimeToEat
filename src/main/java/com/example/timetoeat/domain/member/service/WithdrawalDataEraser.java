@@ -53,8 +53,10 @@ public class WithdrawalDataEraser {
             // 내 글·댓글을 지우기 전에 돈다.
             // 키 끝(회원 번호)과 비교할 때 양쪽 콜레이션을 utf8mb4_bin 으로 맞춘다. 표(utf8mb4_unicode_ci)와
             // 연결(드라이버 기본 utf8mb4_0900_ai_ci)이 다르면 MySQL 이 비교를 거절해 탈퇴가 500 이 됐다(#498).
+            // 표가 utf8mb3 여도 utf8mb4_bin 을 붙일 수 있게 컬럼 쪽도 utf8mb4 로 바꾼다.
             new String[]{"notification", "DELETE FROM notification WHERE type IN ('POST_LIKED', 'ANNOUNCEMENT_JOINED') "
-                    + "AND SUBSTRING_INDEX(dedup_key, ':', -1) COLLATE utf8mb4_bin = CONVERT(:id USING utf8mb4) COLLATE utf8mb4_bin"},
+                    + "AND CONVERT(SUBSTRING_INDEX(dedup_key, ':', -1) USING utf8mb4) COLLATE utf8mb4_bin "
+                    + "= CONVERT(:id USING utf8mb4) COLLATE utf8mb4_bin"},
             new String[]{"notification", "DELETE FROM notification WHERE type IN ('COMMENT_CREATED', 'REPLY_CREATED') "
                     + "AND dedup_key IN (SELECT CONCAT(t.type, ':', c.id) FROM article_comment c "
                     + "CROSS JOIN (SELECT 'COMMENT_CREATED' AS type UNION ALL SELECT 'REPLY_CREATED') t WHERE c.author_id = :id)"},

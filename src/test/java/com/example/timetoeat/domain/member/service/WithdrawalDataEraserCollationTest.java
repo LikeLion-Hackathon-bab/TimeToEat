@@ -18,8 +18,9 @@ class WithdrawalDataEraserCollationTest {
         assertThat(casts).isNotEmpty();
         for (String sql : casts) {
             assertThat(sql).doesNotContain("CAST(:id AS CHAR)");
-            assertThat(sql).contains("SUBSTRING_INDEX(dedup_key, ':', -1) COLLATE utf8mb4_bin = "
-                    + "CONVERT(:id USING utf8mb4) COLLATE utf8mb4_bin");
+            // 표가 utf8mb3 이면 utf8mb4_bin 을 바로 붙일 수 없다. 컬럼 쪽도 utf8mb4 로 바꾼다
+            assertThat(sql).contains("CONVERT(SUBSTRING_INDEX(dedup_key, ':', -1) USING utf8mb4) COLLATE utf8mb4_bin "
+                    + "= CONVERT(:id USING utf8mb4) COLLATE utf8mb4_bin");
         }
     }
 }
