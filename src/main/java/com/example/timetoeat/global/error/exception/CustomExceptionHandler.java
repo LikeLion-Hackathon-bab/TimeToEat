@@ -85,7 +85,17 @@ public class CustomExceptionHandler {
         // 이유 없이 던진 곳(예: NOT_FOUND)은 영어 상태 문구("Not Found") 대신 한국어 기본 문구를 쓴다(#242).
         String message = error.getReason() != null && !error.getReason().isBlank()
                 ? error.getReason() : defaultMessage(status.value());
-        return ResponseEntity.status(status).body(ApiResponse.builder()
+        if (status.is5xxServerError()) {
+            // 대기실 준비 실패(503) 같은 서버 쪽 실패는 원인이 로그에 남아야 한다. 원인 예외가 있으면 그 한 줄을 남긴다.
+            Throwable cause = error.getCause();
+            log.error("responseStatus {} : {} cause={}", status.value(), message,
+                    cause == null ? "-" : cause.getClass().getSimpleName() + ": " + cause.getMessage());
+        }
+        var builder = ResponseEntity.status(status);
+        if (status.value() == 503) {
+            builder.header(org.springframework.http.HttpHeaders.RETRY_AFTER, "2");
+        }
+        return builder.body(ApiResponse.builder()
                 .code("HTTP_" + status.value()).message(message).build());
     }
 
@@ -140,6 +150,20 @@ public class CustomExceptionHandler {
         log.error("Redis unavailable {} : {}", e.getClass().getSimpleName(), rootSummary(e));
         return unavailable(REDIS_RETRY_AFTER_SECONDS);
     }
+
+    /**
+     * 연결 풀에서 DB 연결을 제때 못 받았거나(풀 대기 초과) DB 연결이 끊긴 경우 503 + Retry-After.
+     * 이전에는 500 으로 나가 화면이 "알 수 없는 오류"를 보였다. 잠깐 뒤 다시 하면 되는 일이다.
+     */
+    @ExceptionHandler({org.springframework.transaction.CannotCreateTransactionException.class,
+            org.springframework.dao.DataAccessResourceFailureException.class})
+    public ResponseEntity<ApiResponse<Object>> handleDbUnavailable(Exception e) {
+        log.error("DB unavailable {} : {}", e.getClass().getSimpleName(), rootSummary(e));
+        return unavailable(DB_RETRY_AFTER_SECONDS);
+    }
+
+    /** 풀에 연결이 돌아오거나 DB 가 다시 붙는 시간. */
+    static final int DB_RETRY_AFTER_SECONDS = 2;
 
     /** 잠금 경합은 곧 풀린다. */
     static final int LOCK_RETRY_AFTER_SECONDS = 1;

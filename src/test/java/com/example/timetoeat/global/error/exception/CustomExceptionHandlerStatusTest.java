@@ -32,6 +32,19 @@ class CustomExceptionHandlerStatusTest {
         @GetMapping("/probe/conflict")
         String conflict() { throw new org.springframework.web.ErrorResponseException(org.springframework.http.HttpStatus.CONFLICT); }
 
+        @GetMapping("/probe/room-unavailable")
+        String roomUnavailable() {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "대기실 연결을 다시 시도해 주세요.",
+                    new java.net.ConnectException("socket down"));
+        }
+
+        @GetMapping("/probe/no-connection")
+        String noConnection() {
+            throw new org.springframework.transaction.CannotCreateTransactionException("Could not open JPA EntityManager",
+                    new java.sql.SQLTransientConnectionException("HikariPool-1 - Connection is not available"));
+        }
+
         @GetMapping("/probe/boom")
         String boom() { throw new IllegalStateException("bug"); }
     }
@@ -93,5 +106,19 @@ class CustomExceptionHandlerStatusTest {
     @Test void validJsonStillWorks() throws Exception {
         mvc.perform(post("/probe/json").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test void serverSideResponseStatusKeepsMessageAndAddsRetryAfter() throws Exception {
+        mvc.perform(get("/probe/room-unavailable"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.message").value("대기실 연결을 다시 시도해 주세요."));
+    }
+
+    @Test void noDbConnectionIs503NotUnknownError() throws Exception {
+        mvc.perform(get("/probe/no-connection"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "2"))
+                .andExpect(jsonPath("$.code").value("HTTP_503"));
     }
 }
