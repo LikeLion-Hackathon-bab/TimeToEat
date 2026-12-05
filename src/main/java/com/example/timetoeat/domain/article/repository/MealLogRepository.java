@@ -32,6 +32,11 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
             Long memberId, Instant from, Instant to
     );
 
+    /** 여러 회원의 기간 안 식사 기록(최근 순). 조율방 참여자 정보를 한 번에 만들 때 쓴다. 색인 (member_id, ts_utc). */
+    List<MealLog> findAllByMember_IdInAndTsUtcBetweenOrderByTsUtcDesc(
+            java.util.Collection<Long> memberIds, Instant from, Instant to
+    );
+
     /**
      * 최근에 메뉴별로 먹은 회원 수(나 빼고). 개인 추천에서 기록이 없는 새 계정에게 많이 먹는 메뉴를 앞에 둔다.
      * 결과 행: [code(String), 회원 수(Long)]
