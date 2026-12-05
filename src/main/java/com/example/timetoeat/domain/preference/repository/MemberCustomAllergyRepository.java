@@ -12,6 +12,9 @@ public interface MemberCustomAllergyRepository extends JpaRepository<MemberCusto
 
     List<MemberCustomAllergy> findByMember_IdOrderBySortOrderAscIdAsc(Long memberId);
 
+    /** 여러 회원의 직접 적은 알레르기(순서대로). 회원별로 나누면 위 메서드와 순서가 같다. */
+    List<MemberCustomAllergy> findByMember_IdInOrderBySortOrderAscIdAsc(java.util.Collection<Long> memberIds);
+
     @Modifying(flushAutomatically = true)
     @Query("delete from MemberCustomAllergy a where a.member.id = :memberId")
     int deleteAllOfMember(@Param("memberId") Long memberId);

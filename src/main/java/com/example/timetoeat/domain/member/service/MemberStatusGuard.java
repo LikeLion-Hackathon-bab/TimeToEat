@@ -26,6 +26,8 @@ public class MemberStatusGuard {
     private final long ttlMs;
     private final LongSupplier clock;
     private final ConcurrentHashMap<Long, Entry> cache = new ConcurrentHashMap<>();
+    /** evict 할 때마다 오른다. DB 를 읽는 사이 evict 가 있었으면 읽은 값(정지 전 ACTIVE 일 수 있음)을 담지 않는다. */
+    private final java.util.concurrent.atomic.AtomicLong evictions = new java.util.concurrent.atomic.AtomicLong();
     private static final int MAX_ENTRIES = 10_000;
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -53,7 +55,9 @@ public class MemberStatusGuard {
 
     /** 상태를 바꾼 뒤 부른다. 다음 요청부터 새 상태를 본다. */
     public void evict(Long memberId) {
-        if (memberId != null) cache.remove(memberId);
+        if (memberId == null) return;
+        evictions.incrementAndGet();
+        cache.remove(memberId);
     }
 
     MemberStatus statusOf(Long memberId) {
@@ -61,10 +65,14 @@ public class MemberStatusGuard {
         long now = clock.getAsLong();
         Entry e = cache.get(memberId);
         if (e != null && now - e.at() < ttlMs) return e.status();
+        long seen = evictions.get();
         MemberStatus status = memberRepo.findStatusById(memberId).orElse(null);
-        if (status != null && ttlMs > 0) {
+        if (status != null && ttlMs > 0 && evictions.get() == seen) {
             if (cache.size() >= MAX_ENTRIES) cache.clear();
-            cache.put(memberId, new Entry(status, now));
+            Entry entry = new Entry(status, now);
+            cache.put(memberId, entry);
+            // 확인과 put 사이에 evict 가 끼었으면 방금 넣은 값을 도로 뺀다
+            if (evictions.get() != seen) cache.remove(memberId, entry);
         }
         return status;
     }
