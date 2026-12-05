@@ -172,15 +172,25 @@ public class FriendRequestService {
         Map<Long, MemberEntity> byId = members.findAllById(rows.stream().map(r -> r.otherThan(me)).toList()).stream()
                 .collect(Collectors.toMap(MemberEntity::getId, Function.identity()));
         Set<Long> mine = new HashSet<>(directory.friendIdsOf(me));
-        List<FriendRequestItemResponse> out = new ArrayList<>();
+        // 행마다 areFriends·friendIdsOf 를 부르던 N+1(요청 1건당 SQL 약 14개)을 묶음 조회로 바꾼다. 결과는 같다.
+        Set<Long> exact = directory.exactFriendIds(me);
+        List<FriendRequest> shown = new ArrayList<>();
         for (FriendRequest r : rows) {
             Long other = r.otherThan(me);
             MemberEntity m = byId.get(other);
             if (m == null || !m.isActive() || blocked.contains(other)) continue;
             // 요청이 대기 중인 사이 추천 코드로 친구가 됐으면 요청함에 보이지 않게 한다(관계 조회도 FRIEND)
-            if (mine.contains(other) || directory.areFriends(me, other)) continue;
+            if (mine.contains(other) || exact.contains(other)) continue;
+            shown.add(r);
+        }
+        Map<Long, List<Long>> theirs = mine.isEmpty() ? Map.of()
+                : directory.friendIdsOfMany(shown.stream().map(r -> r.otherThan(me)).toList());
+        List<FriendRequestItemResponse> out = new ArrayList<>(shown.size());
+        for (FriendRequest r : shown) {
+            Long other = r.otherThan(me);
+            MemberEntity m = byId.get(other);
             out.add(new FriendRequestItemResponse(r.getId(), other, m.getUsername(), m.getProfileImageUrl(),
-                    r.getCreatedAt(), mutual(mine, other)));
+                    r.getCreatedAt(), mutual(mine, theirs.getOrDefault(other, List.of()))));
         }
         return out;
     }
@@ -191,21 +201,22 @@ public class FriendRequestService {
         List<FriendRequest> rows = requests.findByReceiverIdAndStatusOrderByIdDesc(me, FriendRequestStatus.PENDING, PageRequest.of(0, BOX_LIMIT));
         if (rows.isEmpty()) return new FriendRequestCountResponse(0);
         Set<Long> blocked = blockQuery.blockedEitherWay(me);
-        Set<Long> mine = new HashSet<>(directory.friendIdsOf(me));
+        // 행마다 areFriends 를 부르던 N+1 대신 정확한 친구 집합을 한 번 구한다(30명 제한 없음, areFriends 와 같은 기준)
+        Set<Long> exact = directory.exactFriendIds(me);
         Map<Long, MemberEntity> byId = members.findAllById(rows.stream().map(FriendRequest::getRequesterId).toList()).stream()
                 .collect(Collectors.toMap(MemberEntity::getId, Function.identity()));
         long n = rows.stream().map(FriendRequest::getRequesterId).filter(id -> {
             MemberEntity m = byId.get(id);
-            return m != null && m.isActive() && !blocked.contains(id) && !mine.contains(id) && !directory.areFriends(me, id);
+            return m != null && m.isActive() && !blocked.contains(id) && !exact.contains(id);
         }).count();
         return new FriendRequestCountResponse(n);
     }
 
-    /** 내 친구 집합과 상대 친구 집합의 교집합 크기. */
-    int mutual(Set<Long> myFriends, Long other) {
+    /** 내 친구 집합과 상대 친구 목록({@link FriendDirectory#friendIdsOf})의 교집합 크기. */
+    static int mutual(Set<Long> myFriends, List<Long> theirFriends) {
         if (myFriends.isEmpty()) return 0;
         int n = 0;
-        for (Long id : directory.friendIdsOf(other)) if (myFriends.contains(id)) n++;
+        for (Long id : theirFriends) if (myFriends.contains(id)) n++;
         return n;
     }
 

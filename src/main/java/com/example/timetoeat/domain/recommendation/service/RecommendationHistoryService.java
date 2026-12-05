@@ -13,6 +13,7 @@ import com.example.timetoeat.domain.recommendation.exception.RecommendationError
 import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationFeedbackRepository;
 import com.example.timetoeat.domain.recommendation.repository.MenuRecommendationRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.global.util.Sha256;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -100,7 +101,7 @@ public class RecommendationHistoryService {
 
     private Optional<RecommendationResponse> cached(Long meId, String hash) {
         return recommendations.findFirstByMemberIdAndRequestHashAndCreatedAtGreaterThanEqualOrderByIdDesc(meId, hash, now().minus(CACHE_TTL))
-                .map(r -> toResponse(r, true));
+                .map(r -> toResponse(r, true, false));
     }
 
     /** 최근에 보여 준 추천들의 메뉴 코드 → 몇 번째 전 추천에 있었나(0 = 바로 앞). 여러 번이면 가장 최근 것. */
@@ -120,7 +121,7 @@ public class RecommendationHistoryService {
                 ? Stream.concat(recent.stream(), notInterested.stream()).distinct().toList()
                 : notInterested;
         int excludeDays = mode == RecentMode.EXCLUDE ? MenuRecommendationService.EXCLUDE_DAYS : 0;
-        // GET /recommendations 와 같은 거르기(알레르기 등)·줄 세우기·이유(#362). 실패하면 503, 행 없음
+        // GET /recommendations 와 같은 거르기(알레르기 등)·줄 세우기·이유(#362). 추천 서버가 실패하면 메뉴 표 후보로 대신한다(#516)
         // 다시 추천이면 본 메뉴를 뒤로 보낼 수 있게 후보를 더 받는다(#488)
         int want = seen.isEmpty() ? k : k + seen.size();
         MenuRecommendationResponse answer = menus.recommend(meId, want, exclude, excludeDays, recent);
@@ -131,10 +132,17 @@ public class RecommendationHistoryService {
         List<String> excluded = answer.excludedCodes() == null ? exclude : answer.excludedCodes();
         // 그다음 PENALIZE 면 고른 k 개 안에서 최근 먹은 메뉴를 뒤로 보낸다
         List<RecommendedItem> items = RecommendedItem.rank(ranked, recent, mode);
-        // 빈 추천도 노출 기록으로 남긴다
-        MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, hash, mode, write(items), write(excluded),
-                answer.personalized(), answer.tasteApplied(), answer.allergyFiltered()));
-        return toResponse(saved, false);
+        // 빈 추천도 노출 기록으로 남긴다. 대신 추천(degraded)도 선택·피드백이 이 id 로 오니 행은 남긴다.
+        // 다만 요청 해시를 바꿔 저장해 10분 캐시에 걸리지 않게 한다. 다음 요청은 추천 서버를 다시 부른다(#516)
+        boolean degraded = answer.degraded();
+        MenuRecommendation saved = recommendations.save(new MenuRecommendation(meId, degraded ? degradedHash(hash) : hash, mode,
+                write(items), write(excluded), answer.personalized(), answer.tasteApplied(), answer.allergyFiltered()));
+        return toResponse(saved, false, degraded);
+    }
+
+    /** 대신 추천 행의 요청 해시. 원래 해시와 겹치지 않는 64자라 캐시 조회(같은 해시)에 걸리지 않는다. */
+    static String degradedHash(String hash) {
+        return Sha256.hex("degraded|" + hash);
     }
 
     /**
@@ -229,10 +237,10 @@ public class RecommendationHistoryService {
                 .orElseThrow(() -> new CustomException(RecommendationErrorCode.INVALID_RECOMMENDATION_ITEM));
     }
 
-    private RecommendationResponse toResponse(MenuRecommendation r, boolean cached) {
+    private RecommendationResponse toResponse(MenuRecommendation r, boolean cached, boolean degraded) {
         return new RecommendationResponse(r.getId(), r.getRecentMode(), cached, r.getCreatedAt(),
                 readItems(r).stream().map(RecommendedItem::toResponse).toList(), readCodes(r),
-                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered());
+                r.isPersonalized(), r.isTasteApplied(), r.isAllergyFiltered(), degraded);
     }
 
     private RecommendationDetailResponse toDetail(MenuRecommendation r) {
