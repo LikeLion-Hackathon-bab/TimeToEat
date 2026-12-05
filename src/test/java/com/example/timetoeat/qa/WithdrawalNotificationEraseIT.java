@@ -3,13 +3,19 @@ package com.example.timetoeat.qa;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.UploadMethod;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
+import com.example.timetoeat.domain.invitation.domain.Invitation;
+import com.example.timetoeat.domain.invitation.domain.InvitationStatus;
+import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
+import com.example.timetoeat.domain.invitation.domain.vo.InvitationId;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.entity.RefreshToken;
 import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
 import com.example.timetoeat.domain.member.service.WithdrawalDataEraser;
 import com.example.timetoeat.domain.notification.event.NotificationEvents;
 import com.example.timetoeat.domain.post.adap.out.persistence.PostEntity;
+import com.example.timetoeat.domain.notification.service.NotificationEventRecorder;
 import com.example.timetoeat.domain.notification.service.NotificationTriggerRecorder;
+import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -40,6 +46,7 @@ class WithdrawalNotificationEraseIT extends QaIntegrationSupport {
     @Autowired RefreshTokenRepository sessions;
     @Autowired ArticleRepository articles;
     @Autowired NotificationTriggerRecorder recorder;
+    @Autowired NotificationEventRecorder eventRecorder;
     @Autowired WithdrawalDataEraser eraser;
     @Autowired TransactionTemplate tx;
 
@@ -70,6 +77,13 @@ class WithdrawalNotificationEraseIT extends QaIntegrationSupport {
     private void notify(MemberEntity receiver, String type, String body, String url, String key) {
         jdbc.update("insert into notification (receiver_id, category, type, title, body, url, is_read, dedup_key, created_at, updated_at) "
                 + "values (?, 'ALARM', ?, '알림', ?, ?, false, ?, now(), now())", receiver.getId(), type, body, url, key);
+    }
+
+    /** 초대 보냄 알림을 실제 기록 경로(NotificationEventRecorder)로 만든다. 키 모양을 시험에서 따로 짓지 않는다(#508). */
+    private void inviteSent(long invitationId, MemberEntity inviter, MemberEntity invitee) {
+        eventRecorder.record(new InvitationSentEvent(Invitation.withId(new InvitationId(invitationId),
+                new MemberId(inviter.getId()), new MemberId(invitee.getId()), "밥", InvitationStatus.PENDING,
+                java.time.LocalDateTime.now())));
     }
 
     private PostEntity room(MemberEntity owner, MemberEntity... joined) {
@@ -212,11 +226,12 @@ class WithdrawalNotificationEraseIT extends QaIntegrationSupport {
         long accepted = invitation(friend, gone, "APPROVED"); // friend 의 초대를 gone 이 수락
         long rejected = invitation(other, gone, "REJECTED");  // other 의 초대를 gone 이 거절
         long kept = invitation(other, friend, "PENDING");     // gone 과 무관한 초대
-        notify(friend, "INVITATION_SENT", "초대탈퇴자님이 함께 밥 먹자고 초대했어요.", "/read-invitation/" + sent, "INVITATION_SENT:" + sent);
+        inviteSent(sent, gone, friend);
         notify(friend, "INVITATION_ACCEPTED", "초대탈퇴자님이 초대를 수락했어요. 약속을 조율해 보세요.",
                 "/invitation/waiting/" + accepted, "INVITATION_ACCEPTED:" + accepted);
         notify(other, "INVITATION_REJECTED", "초대탈퇴자님이 이번 초대는 어렵다고 했어요.", "/matching", "INVITATION_REJECTED:" + rejected);
-        notify(friend, "INVITATION_SENT", "초대남은이님이 함께 밥 먹자고 초대했어요.", "/read-invitation/" + kept, "INVITATION_SENT:" + kept);
+        inviteSent(kept, other, friend);
+        assertThat(bodies(friend)).contains("초대탈퇴자님이 함께 밥 먹자고 초대했어요.", "초대남은이님이 함께 밥 먹자고 초대했어요.");
         // gone 이 보낸 초대(sent)에 대한 수락 키는 gone 이 받는 쪽이므로 다른 회원 것을 지우지 않는지 확인용
         notify(other, "INVITATION_ACCEPTED", "초대친구님이 초대를 수락했어요. 약속을 조율해 보세요.",
                 "/invitation/waiting/" + sent, "INVITATION_ACCEPTED:" + sent);
