@@ -234,6 +234,7 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
         var again = recommend(me, "?topK=5");
         assertFalse(again.get("cached").asBoolean());
         assertTrue(again.get("degraded").asBoolean());
+        assertFalse(again.get("exhausted").asBoolean(), "대신 추천에는 '더 없음'을 붙이지 않는다");
         assertNotEquals(id, again.get("recommendationId").asLong());
         verify(gateway, times(2)).recommendForMember(eq(me), anyInt(), anyInt(), anyList());
 
