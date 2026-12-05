@@ -69,7 +69,10 @@ public class MemberStatusGuard {
         MemberStatus status = memberRepo.findStatusById(memberId).orElse(null);
         if (status != null && ttlMs > 0 && evictions.get() == seen) {
             if (cache.size() >= MAX_ENTRIES) cache.clear();
-            cache.put(memberId, new Entry(status, now));
+            Entry entry = new Entry(status, now);
+            cache.put(memberId, entry);
+            // 확인과 put 사이에 evict 가 끼었으면 방금 넣은 값을 도로 뺀다
+            if (evictions.get() != seen) cache.remove(memberId, entry);
         }
         return status;
     }
