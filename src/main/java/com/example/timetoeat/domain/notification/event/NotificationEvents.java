@@ -61,12 +61,25 @@ public final class NotificationEvents {
     /**
      * 확정된 밥약이 취소됨(#331). receivers 는 취소 시점의 참가자 중 취소한 사람을 뺀 회원(트랜잭션 안에서 정한다).
      * tooFewMembers: 참여자가 모두 빠져 자동 취소됨(이때 cancelledBy 는 마지막으로 빠진 사람).
+     * note: 취소한 사람이 고른 이유 문구(D-12). 없으면 null.
      */
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
-                                   java.util.List<Long> receivers) {}
+                                   java.util.List<Long> receivers, String note) {
+        public MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers, java.util.List<Long> receivers) {
+            this(kind, roomId, cancelledBy, tooFewMembers, receivers, null);
+        }
+    }
 
     /** 참가자가 약속에서 빠짐(#331 공고, #441 그룹 초대). receivers 는 남은 참가자, remaining 은 남은 인원. */
     public record MeetingLeft(RoomKind kind, Long roomId, Long leftBy, int remaining, java.util.List<Long> receivers) {}
+
+    /**
+     * 마감 뒤(확정 전) 참여자가 공고 대기실에서 나감(N-B5). receivers 는 남은 사람(작성자 포함, 나간 사람 제외), remaining 은 남은 인원.
+     * outcome: LEFT(남은 사람끼리 계속), LEFT_AND_REOPENED(작성자만 남아 다시 모집), LEFT_AND_DISSOLVED(대기실 닫힘).
+     * round 는 마감 회차(공고 expired_at)라 다시 모집한 뒤 같은 사람이 또 나가도 알림이 간다.
+     */
+    public record RoomLeft(Long postId, Long leftBy, java.util.List<Long> receivers, int remaining, String outcome,
+                           String location, LocalDateTime round) {}
 
     /** 추천 코드 수령. */
     public record ReferralRedeemed(Long referralCodeId, Long inviterId, Long redeemerId, boolean rewardEligible) {

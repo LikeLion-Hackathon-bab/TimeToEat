@@ -38,7 +38,7 @@ class MemberSearchOnboardedOnlyTest {
     void 가입을_마치지_않은_친구의_친구는_추천하지_않는다() {
         when(directory.friendIdsOf(1L)).thenReturn(List.of(2L));
         // 3: 함께 아는 친구 1명, 가입 마침 / 4: 가입 안 마침
-        when(directory.friendIdsOf(2L)).thenReturn(List.of(1L, 3L, 4L));
+        when(directory.friendIdsOfMany(anyCollection())).thenReturn(java.util.Map.of(2L, List.of(1L, 3L, 4L)));
         when(blocks.blockedEitherWay(1L)).thenReturn(Set.of());
         when(unlinks.findUnlinkedIds(1L)).thenReturn(List.of());
         when(requests.findPendingInvolving(1L)).thenReturn(List.of());
@@ -59,7 +59,7 @@ class MemberSearchOnboardedOnlyTest {
     @Test
     void 후보가_없으면_가입_여부를_묻지_않는다() {
         when(directory.friendIdsOf(1L)).thenReturn(List.of(2L));
-        when(directory.friendIdsOf(2L)).thenReturn(List.of(1L));
+        when(directory.friendIdsOfMany(anyCollection())).thenReturn(java.util.Map.of(2L, List.of(1L)));
         when(blocks.blockedEitherWay(1L)).thenReturn(Set.of());
         when(unlinks.findUnlinkedIds(1L)).thenReturn(List.of());
 
