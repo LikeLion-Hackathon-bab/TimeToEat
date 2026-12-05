@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.invitation.domain.InvitationStatus;
 import com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository;
 import com.example.timetoeat.domain.post.adap.out.persistence.PostRepository;
 import com.example.timetoeat.domain.post.application.service.MatchingPostService;
+import com.example.timetoeat.domain.post.domain.RecruitWindow;
 import com.example.timetoeat.domain.post.domain.Status;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -15,7 +16,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
@@ -31,9 +31,6 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class RoomLeaveService {
-    /** 다시 모집할 때 주는 모집 기간. 공고 생성과 같은 2시간이고, 만남 시각을 넘지 않는다. */
-    static final Duration REOPEN_WINDOW = Duration.ofHours(2);
-
     private final PostRepository posts;
     private final ParticipationRepository participations;
     private final MeetingRepository meetings;
@@ -75,16 +72,16 @@ public class RoomLeaveService {
             // 작성자가 탈퇴·정지됐으면 되살리지 않는다(탈퇴 정리가 방을 해산하는 중일 수 있다)
             // 모집 중인 공고는 한 사람당 1개(#461). 이 공고가 마감된 사이 작성자가 새 공고를 올렸으면 되살리지 않는다.
             // 공고 작성(PostCommandService.create)과 같은 회원 행 잠금으로 한 줄로 세운다
-            if (post.getMeetingAt() != null && post.getMeetingAt().isAfter(now) && post.getMember().isActive()
+            // 다시 모집해도 공고 작성과 같이 2시간·만나기 30분 전까지만 받는다(N-B2). 10분도 못 받으면 다시 열지 않는다
+            if (post.getMeetingAt() != null && RecruitWindow.canReopen(now, post.getMeetingAt()) && post.getMember().isActive()
                     && !authorHasOtherOpenPost(post.getMember().getId(), now)) {
-                var until = now.plus(REOPEN_WINDOW);
                 post.setStatus(Status.OPEN);
                 post.setCloseReason(null); // 다시 모집 중: 마감 사유를 지운다
-                post.setExpiredAt(until.isBefore(post.getMeetingAt()) ? until : post.getMeetingAt());
+                post.setExpiredAt(RecruitWindow.deadline(now, post.getMeetingAt()));
                 outcome = Outcome.LEFT_AND_REOPENED;
                 events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened(postId)); // 다시 모집: 빈자리 알림(E2E-12)
             } else {
-                outcome = Outcome.LEFT_AND_DISSOLVED; // 만남 시각이 지났으면 되살리지 않는다(대기실 목록에서도 빠진다)
+                outcome = Outcome.LEFT_AND_DISSOLVED; // 모집할 시간이 없으면 되살리지 않는다(대기실 목록에서도 빠진다)
             }
         }
         boolean dissolve = alone;

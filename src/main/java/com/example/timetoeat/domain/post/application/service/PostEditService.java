@@ -75,6 +75,13 @@ public class PostEditService implements EditPostUseCase {
         int targetCount = c.targetCount() == null ? post.getTargetCount() : c.targetCount();
         if (c.meetingAt() != null && !meetingAt.isAfter(now))
             throw error(HttpStatus.BAD_REQUEST, "만날 시간이 이미 지났어요. 시간을 다시 골라 주세요.");
+        // 시간을 바꿀 때는 작성과 같은 범위만(N-B2). 그대로 두면 이미 정한 시간이라 다시 보지 않는다
+        if (!meetingAt.equals(post.getMeetingAt())) {
+            if (com.example.timetoeat.domain.post.domain.RecruitWindow.tooSoon(now, meetingAt))
+                throw error(HttpStatus.BAD_REQUEST, com.example.timetoeat.domain.post.domain.RecruitWindow.TOO_SOON);
+            if (com.example.timetoeat.domain.post.domain.RecruitWindow.tooFar(now, meetingAt))
+                throw error(HttpStatus.BAD_REQUEST, com.example.timetoeat.domain.post.domain.RecruitWindow.TOO_FAR);
+        }
 
         boolean scheduleChanged = !meetingAt.equals(post.getMeetingAt()) || !location.equals(post.getLocation());
         List<Long> joined = participations.findAllByPostId(postId.getId()).stream()
