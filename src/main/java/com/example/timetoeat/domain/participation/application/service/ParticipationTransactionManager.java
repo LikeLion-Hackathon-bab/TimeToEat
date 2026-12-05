@@ -31,6 +31,7 @@ public class ParticipationTransactionManager {
     private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
+    private final com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser pendingRequests;
 
     /** 만료된 공고면 null(호출한 쪽이 410). */
     @Transactional
@@ -39,6 +40,8 @@ public class ParticipationTransactionManager {
         if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN &&
                 !post.getExpiredAt().isAfter(java.time.LocalDateTime.now())) {
             var expired = savePost.save(post.expire());
+            // 스케줄러 만료(PostCommandService.expire)와 같이 기다리던 신청을 닫는다(#501)
+            pendingRequests.closeAll(post.getPostId().getId(), post.getLocation(), true, java.time.LocalDateTime.now());
             publishPostEvent.publish(new com.example.timetoeat.domain.post.domain.event.PostExpiredEvent(expired));
             return null;
         }
