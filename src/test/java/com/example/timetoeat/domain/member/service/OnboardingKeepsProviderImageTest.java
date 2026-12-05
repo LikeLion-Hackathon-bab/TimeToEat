@@ -3,6 +3,8 @@ package com.example.timetoeat.domain.member.service;
 import com.example.timetoeat.domain.member.dto.request.ProfileOnboardingRequest;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
+import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.domain.preference.service.PreferenceCommandService;
 import com.example.timetoeat.domain.terms.service.AgreementQueryService;
 import org.junit.jupiter.api.Test;
@@ -21,7 +23,8 @@ class OnboardingKeepsProviderImageTest {
     private final PreferenceCommandService prefs = mock(PreferenceCommandService.class);
     private final MemberJpaRepository members = mock(MemberJpaRepository.class);
     private final AgreementQueryService agreements = mock(AgreementQueryService.class);
-    private final OnboardingFacadeService service = new OnboardingFacadeService(profiles, prefs, agreements, members);
+    private final OnboardingFacadeService service = new OnboardingFacadeService(profiles, prefs, agreements, members,
+            new OnboardingStatus(mock(MemberPreferenceProfileRepository.class), mock(MemberFoodPreferenceRepository.class)));
 
     private static ProfileOnboardingRequest request(String image) {
         var r = mock(ProfileOnboardingRequest.class);
