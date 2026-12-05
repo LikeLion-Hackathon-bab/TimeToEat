@@ -3,6 +3,7 @@ package com.example.timetoeat.qa;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.UploadMethod;
 import com.example.timetoeat.domain.article.event.ArticleCreatedEvent;
+import com.example.timetoeat.domain.article.event.MealVerifiedEvent;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.referral.service.ReferralCommandService;
@@ -61,11 +62,46 @@ class ReferralRewardIT extends QaIntegrationSupport {
         return new MemberEntity[]{inviter, invitee};
     }
 
-    /** 첫 식사 인증 글을 저장하고, 글 작성 커밋 뒤와 같은 이벤트를 넘긴다 */
+    /** 식사로 확인된 첫 식사 인증 글을 저장하고, 글 작성 커밋 뒤와 같은 이벤트를 넘긴다 */
     private void post(MemberEntity author) {
-        var a = articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/r.jpg")
-                .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
+        var a = photoOnly(author);
+        mealLogged(a.getId(), author.getId());
         listener.on(new ArticleCreatedEvent(a.getId(), author.getId(), a.getImageUrl(), LocalDateTime.now()));
+    }
+
+    /** 사진만 올린 글(음식이 안 보이고 메뉴도 고르지 않음) */
+    private Article photoOnly(MemberEntity author) {
+        return articles.save(Article.builder().author(author).imageUrl("https://cdn.example.invalid/r.jpg")
+                .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
+    }
+
+    @Test
+    void photoWithoutMealIsNotRewardedUntilMealIsConfirmed() {
+        var m = joined("사진");
+        var a = photoOnly(m[1]);
+        listener.on(new ArticleCreatedEvent(a.getId(), m[1].getId(), a.getImageUrl(), LocalDateTime.now()));
+        sweeper.sweep();
+        assertEquals("PENDING", status(m[1]), "음식이 확인되지 않은 사진은 보상하지 않는다");
+        assertEquals(0, inviteCoupons(m[0]) + inviteCoupons(m[1]));
+
+        // 메뉴를 고르면(식사 기록이 생기면) 그때 보상한다
+        mealLogged(a.getId(), m[1].getId());
+        listener.on(new MealVerifiedEvent(a.getId(), m[1].getId()));
+        assertEquals("REWARDED", status(m[1]));
+        assertEquals(1, inviteCoupons(m[0]));
+        assertEquals(1, inviteCoupons(m[1]));
+    }
+
+    @Test
+    void hiddenPostDoesNotQualify() {
+        var m = joined("숨김");
+        var a = photoOnly(m[1]);
+        mealLogged(a.getId(), m[1].getId());
+        jdbc.update("update article set hidden_at=now() where id=?", a.getId());
+        listener.on(new MealVerifiedEvent(a.getId(), m[1].getId()));
+        sweeper.sweep();
+        assertEquals("PENDING", status(m[1]), "운영자가 숨긴 글은 식사 인증으로 치지 않는다");
+        assertEquals(0, inviteCoupons(m[0]) + inviteCoupons(m[1]));
     }
 
     @Test
@@ -110,8 +146,9 @@ class ReferralRewardIT extends QaIntegrationSupport {
     @Test
     void concurrentProcessingRewardsOnce() throws Exception {
         var m = joined("3");
-        articles.save(Article.builder().author(m[1]).imageUrl("https://cdn.example.invalid/c.jpg")
+        var a = articles.save(Article.builder().author(m[1]).imageUrl("https://cdn.example.invalid/c.jpg")
                 .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
+        mealLogged(a.getId(), m[1].getId());
         long id = referralId(m[1]);
         var pool = Executors.newFixedThreadPool(8);
         var start = new CountDownLatch(1);
@@ -246,8 +283,9 @@ class ReferralRewardIT extends QaIntegrationSupport {
         for (int i = 0; i < n; i++) {
             var invitee = member("동시가입" + i);
             referrals.redeem(invitee.getId(), referrals.create(inviter.getId()).getCode());
-            articles.save(Article.builder().author(invitee).imageUrl("https://cdn.example.invalid/m" + i + ".jpg")
+            var a = articles.save(Article.builder().author(invitee).imageUrl("https://cdn.example.invalid/m" + i + ".jpg")
                     .mealDate(LocalDate.now()).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
+            mealLogged(a.getId(), invitee.getId());
             ids.add(referralId(invitee));
             invitees.add(invitee);
         }

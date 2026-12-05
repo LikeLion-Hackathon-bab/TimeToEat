@@ -129,6 +129,7 @@ class HundredConcurrentRequestsIT extends QaIntegrationSupport {
             Timestamp at = Timestamp.valueOf(LocalDateTime.now().minusDays(d));
             jdbc.update("insert into article(author_id,image_url,meal_date,meal_time,like_count,comment_count,created_at,updated_at,version) values (?,?,?,?,0,0,?,?,0)",
                     me.getId(), "https://cdn.example.invalid/" + UUID.randomUUID() + ".png", LocalDate.now().minusDays(d), "12:00:00", at, at);
+            mealLogged(jdbc.queryForObject("select max(id) from article where author_id=?", Long.class, me.getId()), me.getId());
         }
         var r = together(i -> post("/api/v1/challenges/me/reward").param("type", "WEEK").with(as(me.getId())));
         assertEquals(Map.of(204, 1, 409, N - 1), r);

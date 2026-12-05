@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.article.service;
 import com.example.timetoeat.domain.article.dto.request.AiInferenceUpsertRequest;
 import com.example.timetoeat.domain.article.entity.Article;
 import com.example.timetoeat.domain.article.entity.MealLog;
+import com.example.timetoeat.domain.article.event.MealVerifiedEvent;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
@@ -12,6 +13,8 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 
 import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +40,20 @@ public class ArticleAiCommandService {
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     /** 글쓴이가 직접 고른 메뉴의 신뢰도. */
     static final double CONFIRMED_CONFIDENCE = 1.0;
+
+    /** 생성자를 바꾸지 않으려고 따로 받는다(시험이 생성자를 직접 쓴다). */
+    private ApplicationEventPublisher events;
+
+    @Autowired(required = false)
+    void setEvents(ApplicationEventPublisher events) {
+        this.events = events;
+    }
+
+    // 글쓴이 식사 기록이 새로 생기면 알린다. 보상·챌린지가 커밋 뒤 다시 센다.
+    private void verified(Article article, Long memberId) {
+        Long authorId = article.getAuthor().getId();
+        if (events != null && authorId.equals(memberId)) events.publishEvent(new MealVerifiedEvent(article.getId(), authorId));
+    }
 
     public void upsertMealLog(Long articleId, AiInferenceUpsertRequest req) {
 
@@ -84,14 +101,17 @@ public class ArticleAiCommandService {
             mealLogRepository.findByArticle_IdAndMember_Id(article.getId(), memberId)
                     .ifPresentOrElse(
                             log -> log.update(code, label, CONFIRMED_CONFIDENCE, log.getTsUtc()),
-                            () -> mealLogRepository.save(MealLog.builder()
-                                    .article(article)
-                                    .member(em.getReference(MemberEntity.class, memberId))
-                                    .code(code)
-                                    .label(label)
-                                    .confidence(CONFIRMED_CONFIDENCE)
-                                    .tsUtc(defaultTs)
-                                    .build()));
+                            () -> {
+                                mealLogRepository.save(MealLog.builder()
+                                        .article(article)
+                                        .member(em.getReference(MemberEntity.class, memberId))
+                                        .code(code)
+                                        .label(label)
+                                        .confidence(CONFIRMED_CONFIDENCE)
+                                        .tsUtc(defaultTs)
+                                        .build());
+                                verified(article, memberId);
+                            });
         }
     }
 
@@ -136,6 +156,7 @@ public class ArticleAiCommandService {
                             .tsUtc(tsUtc)
                             .build();
                     mealLogRepository.save(newLog);
+                    verified(article, memberId);
                 });
     }
 }
