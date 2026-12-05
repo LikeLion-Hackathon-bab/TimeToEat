@@ -77,7 +77,7 @@ public class MenuRecommendationService {
     }
 
     /**
-     * 후보 받기 → 거르기 → 줄 세우기 → 이유. 실패는 503.
+     * 후보 받기 → 거르기 → 줄 세우기 → 이유. 추천 서버가 실패하면 메뉴 표 후보로 대신하고 degraded=true(#516).
      * excludeCodes 는 exclude_menus 로 가고 결과에서도 빠진다. excludeDays 0 이면 추천 서버가 최근 식사를 따로 빼지 않는다(PENALIZE).
      * recentCodes = 최근 3일 먹은 코드. 이 메뉴엔 "안 먹은 메뉴" 이유를 붙이지 않는다(PENALIZE 에서 남는다).
      * 트랜잭션을 두지 않는다. 추천 서버를 기다리는 동안 DB 연결을 쥐고 있지 않게 하려고(조회는 각각 짧게 끝난다).
@@ -90,11 +90,14 @@ public class MenuRecommendationService {
         Taste taste = loadTaste(meId);
 
         MenuRecommendationResponse ai;
+        boolean degraded = false;
         try {
             ai = gateway.recommendForMember(meId, excludeDays, CANDIDATE_POOL, exclude);
         } catch (RuntimeException e) {
-            log.warn("AI recommend failed member={} msg={}", meId, e.getMessage());
-            throw unavailable();
+            // 추천 서버는 후보만 준다. 거르기·순위·이유는 여기서 하니 메뉴 표의 식사 메뉴로 대신한다(#516)
+            log.warn("AI recommend failed, using local candidates member={} msg={}", meId, e.getMessage());
+            ai = localCandidates(exclude);
+            degraded = true;
         }
 
         Map<String, Long> eaters = countEaters(meId, now.minus(Duration.ofDays(POPULAR_DAYS)));
@@ -139,7 +142,23 @@ public class MenuRecommendationService {
                         reasons(r, taste, ateRecently && !recent.contains(r.item().code()))))
                 .toList();
         return new MenuRecommendationResponse(
-                items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy());
+                items, ai.excludedCodes(), taste.any() || ateRecently, taste.any(), taste.hasAllergy(), degraded);
+    }
+
+    /**
+     * 추천 서버 대신 쓸 후보. 메뉴 표의 식사 메뉴(이름을 아는 것)를 무작위로 섞어 CANDIDATE_POOL 개.
+     * 추천 서버처럼 순서에 뜻이 없고, 뒤의 거르기·취향 순위·종류 섞기는 똑같이 탄다.
+     */
+    private MenuRecommendationResponse localCandidates(List<String> exclude) {
+        Set<String> skip = new HashSet<>(exclude);
+        List<MenuProfiles.Meal> meals = new ArrayList<>(menuProfiles.localMeals());
+        Collections.shuffle(meals, java.util.concurrent.ThreadLocalRandom.current());
+        List<MenuRecommendationResponse.Item> items = meals.stream()
+                .filter(m -> !skip.contains(m.code()))
+                .limit(CANDIDATE_POOL)
+                .map(m -> new MenuRecommendationResponse.Item(m.code(), m.label(), null, List.of()))
+                .toList();
+        return new MenuRecommendationResponse(items, new ArrayList<>(exclude));
     }
 
     /** 다시 추천에서 본 메뉴를 건너뛴 뒤 고른 k 개에도 같은 섞기 규칙을 쓴다. */

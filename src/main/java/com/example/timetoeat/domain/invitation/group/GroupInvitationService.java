@@ -237,8 +237,10 @@ public class GroupInvitationService {
 
     // ---------- 대기실
 
-    /** 대기실 입장. 확정된 그룹의 명단(보낸 사람 + 수락한 사람)만. Socket 방을 준비한다. */
-    @Transactional(readOnly = true)
+    /**
+     * 대기실 입장. 확정된 그룹의 명단(보낸 사람 + 수락한 사람)만. Socket 방을 준비한다.
+     * 트랜잭션을 걸지 않는다. 걸면 Socket 응답(최대 4초)을 기다리는 동안 DB 연결을 붙잡는다. 공고·1:1 초대 입장과 같은 모양이다.
+     */
     public void enter(Long viewer, long groupId) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var group = store.find(groupId).filter(GroupInvitationStore.Group::confirmed).orElseThrow(GroupInvitationService::notFound);
