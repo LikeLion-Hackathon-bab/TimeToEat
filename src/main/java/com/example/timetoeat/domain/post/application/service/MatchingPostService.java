@@ -139,7 +139,9 @@ public class MatchingPostService {
                 // Socket 의 leave 는 같은 요청을 여러 번 받아도 결과가 같다.
                 .retryWhen(reactor.util.retry.Retry.backoff(5, java.time.Duration.ofSeconds(1))
                         .maxBackoff(java.time.Duration.ofSeconds(8))
-                        .filter(MatchingPostService::retryableLeaveError))
+                        .filter(MatchingPostService::retryableLeaveError)
+                        // 다 써도 실패하면 "Retries exhausted" 대신 마지막 원인을 로그에 남긴다
+                        .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
                 .subscribe(
                         r -> log.info("대기실 나가기 알림 성공 {} id={} user={} dissolve={}", path, id, userId, dissolve),
                         e -> log.warn("대기실 나가기 알림 실패 {} id={} user={} msg={}", path, id, userId, e.getMessage()));
