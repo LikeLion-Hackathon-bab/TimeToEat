@@ -90,12 +90,12 @@ class TermsAgreementIT extends QaIntegrationSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.allRequiredAgreed").value(true))
                 .andExpect(jsonPath("$.data.items[?(@.type=='MARKETING')].agreed").value(false));
-        onboard(me, false).andExpect(status().isNoContent());
-        assertEquals(1, prefRows(me));
-
-        // 알레르기는 별도 동의 없이 저장할 수 없다(가입 저장·프로필 수정 모두)
+        // 알레르기는 별도 동의 없이 저장할 수 없다(가입 저장·프로필 수정 모두). 가입 저장은 한 번만 되므로 먼저 본다(#499).
         onboard(me, true).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("ALLERGY_CONSENT_REQUIRED"));
+        assertEquals(0, prefRows(me));
+        onboard(me, false).andExpect(status().isNoContent());
+        assertEquals(1, prefRows(me));
         mvc.perform(post("/api/v1/preferences/onboarding").with(as(me)).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"customAllergyLabels\":[\"게\"]}"))
                 .andExpect(status().isBadRequest())

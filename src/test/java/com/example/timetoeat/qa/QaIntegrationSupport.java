@@ -63,6 +63,13 @@ public abstract class QaIntegrationSupport {
         return m;
     }
 
+    /** 가입 저장(온보딩)을 마친 회원으로 만든다. 가입 저장이 남기는 취향 프로필 행을 넣는다. 검색·추천은 이런 회원만 보여 준다(#500). */
+    protected MemberEntity onboarded(MemberEntity m) {
+        jdbc.update("insert into member_preference_profile (member_id, revision, created_at, updated_at) values (?, 0, now(), now())",
+                m.getId());
+        return m;
+    }
+
     /** 약관 동의 기록이 하나도 없는 회원(가입 직후, 또는 약관 기능 전에 가입한 회원) */
     protected MemberEntity memberWithoutAgreements(String name) {
         return members.save(MemberEntity.builder()

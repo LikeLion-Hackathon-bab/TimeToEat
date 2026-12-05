@@ -65,6 +65,8 @@ public class FriendRequestService {
         // 무엇을 읽기 전에 먼저 잠근다. 그 뒤의 확인은 모두 잠금 뒤의 값이다
         members.lockPairInIdOrder(Math.min(me, receiverId), Math.max(me, receiverId));
         requireVisibleMember(me, receiverId);
+        // 가입(약관·온보딩)을 마치지 않은 회원에게는 보낼 수 없다. 검색에 안 보이는 회원과 같은 404(#500)
+        if (members.findOnboardedIds(List.of(receiverId)).isEmpty()) throw new CustomException(FriendErrorCode.MEMBER_NOT_FOUND);
         if (directory.areFriends(me, receiverId)) throw new CustomException(FriendErrorCode.ALREADY_FRIEND);
 
         Optional<FriendRequest> pending = requests.findByPendingKey(FriendRequest.pairKey(me, receiverId));

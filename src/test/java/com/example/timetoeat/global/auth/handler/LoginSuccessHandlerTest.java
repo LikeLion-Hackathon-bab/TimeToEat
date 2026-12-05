@@ -1,5 +1,6 @@
 package com.example.timetoeat.global.auth.handler;
 
+import com.example.timetoeat.domain.member.service.OnboardingStatus;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.global.auth.dto.Oauth2UserInfo;
@@ -25,7 +26,7 @@ class LoginSuccessHandlerTest {
     private final JwtService jwt = mock(JwtService.class);
     private final MemberPreferenceProfileRepository profiles = mock(MemberPreferenceProfileRepository.class);
     private final MemberFoodPreferenceRepository foods = mock(MemberFoodPreferenceRepository.class);
-    private final LoginSuccessHandler handler = new LoginSuccessHandler(jwt, profiles, foods);
+    private final LoginSuccessHandler handler = new LoginSuccessHandler(jwt, new OnboardingStatus(profiles, foods));
 
     @BeforeEach
     void setUp() {

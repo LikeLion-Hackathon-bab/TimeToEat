@@ -22,6 +22,7 @@ public class OnboardingFacadeService {
     private final PreferenceCommandService preferenceCommandService;
     private final AgreementQueryService agreementQueryService;
     private final MemberJpaRepository memberJpaRepository;
+    private final OnboardingStatus onboardingStatus;
 
     // 온보딩: 프로필 + 선호/비선호/알러지 저장(원자적 처리)
     public void onboard(Long meId, ProfileOnboardingRequest request) {
@@ -31,6 +32,10 @@ public class OnboardingFacadeService {
         // 동의 철회(AgreementCommandService)도 같은 행을 잠가, 철회 직후 알레르기가 다시 저장되지 않는다.
         var me = memberJpaRepository.findByIdForUpdate(meId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        // 가입은 한 번만 저장한다. 마친 회원이 뒤로 가기로 온보딩에 돌아와 다시 저장하면
+        // 이름이 바뀌고 취향이 비어 버렸다(#499). 프로필 변경은 내 정보 수정(PATCH 프로필, 취향 저장)으로 한다.
+        // 잠근 뒤에 보므로 동시에 온 두 번째 저장도 첫 저장 결과를 보고 409 가 된다.
+        if (onboardingStatus.isDone(meId)) throw new CustomException(MemberErrorCode.ONBOARDING_ALREADY_DONE);
         // 필수 약관(만 14세 이상·이용약관·개인정보 수집·이용)에 동의하지 않았으면 400, 아무것도 저장하지 않는다.
         agreementQueryService.requireRequiredAgreed(meId);
 

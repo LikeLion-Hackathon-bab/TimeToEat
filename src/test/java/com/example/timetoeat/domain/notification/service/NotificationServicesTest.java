@@ -142,8 +142,8 @@ class NotificationServicesTest {
         for (var t : NotificationType.values())
             assertEquals(news.contains(t) ? NotificationCategory.LOCAL_NEWS : NotificationCategory.ALARM, t.category(), t.name());
         var friend = EnumSet.of(NotificationType.FRIEND_REQUEST_RECEIVED, NotificationType.FRIEND_REQUEST_ACCEPTED);
-        // §14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종(E2E-11) + 빈자리·참가 신청 4종(E2E-12)
-        assertEquals(23, NotificationType.values().length - news.size() - friend.size(), "§14.2 일반 알림 15종 + #331 2종 + 공고 수정·취소 2종 + 빈자리·신청 4종");
+        // §14.2 일반 알림 15종 + 약속 취소·빠짐 2종(#331) + 공고 수정·취소 2종(E2E-11) + 빈자리·참가 신청 4종(E2E-12) + 참여자 없이 만료 1종(#501)
+        assertEquals(24, NotificationType.values().length - news.size() - friend.size(), "§14.2 일반 알림 15종 + #331 2종 + 공고 수정·취소 2종 + 빈자리·신청 4종 + 만료 1종");
     }
 
     @Test
