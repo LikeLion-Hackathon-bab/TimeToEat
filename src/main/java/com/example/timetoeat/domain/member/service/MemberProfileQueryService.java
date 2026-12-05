@@ -30,6 +30,7 @@ public class MemberProfileQueryService {
     private final MemberCustomFoodRepository customFoodRepository;
     private final AllergyVisibility allergyVisibility;
     private final MemberPreferenceProfileRepository preferenceProfileRepository;
+    private final com.example.timetoeat.domain.friend.service.FriendDirectory friendDirectory;
 
     public ProfileResponse getMyProfile(Long meId) {
         return getProfile(meId);
@@ -48,6 +49,12 @@ public class MemberProfileQueryService {
     public ProfileDetailResponse getProfileDetail(Long viewerId, Long memberId) {
         MemberEntity target = memberJpaRepository.findById(memberId)
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+        // 가입(약관·온보딩)을 마치지 않은 회원은 검색·친구 요청처럼 다른 사람에게 없는 회원이다(#500). 주소로 직접 열어도 같은 404.
+        // 이미 친구인 사이(가입 단계가 생기기 전 데이터)는 그대로 보인다
+        if (!memberId.equals(viewerId) && memberJpaRepository.findOnboardedIds(java.util.List.of(memberId)).isEmpty()
+                && !friendDirectory.areFriends(viewerId, memberId)) {
+            throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
 
         var likes = foodPreferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(memberId, PreferenceType.LIKE).stream()
                 .map(p -> new ProfileDetailResponse.PreferenceItem(p.getFoodCode().getCode(), p.getFoodCode().getLabel()))
