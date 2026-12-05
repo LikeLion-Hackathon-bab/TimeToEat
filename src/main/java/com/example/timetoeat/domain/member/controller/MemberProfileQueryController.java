@@ -29,9 +29,10 @@ public class MemberProfileQueryController {
     }
 
     @GetMapping("/{memberId}/profile")
-    public ApiResponse<ProfileResponse> getProfile(@PathVariable @Positive Long memberId) {
-
-        return ApiResponse.success(queryService.getProfile(memberId));
+    public ApiResponse<ProfileResponse> getProfile(
+            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @PathVariable @Positive Long memberId) {
+        return ApiResponse.success(queryService.getProfile(meId, memberId));
     }
 
     // 2) /profile/detail -> { memberId, userName, profileImageUrl, bio, meetingCount, liked, disliked, allergy }

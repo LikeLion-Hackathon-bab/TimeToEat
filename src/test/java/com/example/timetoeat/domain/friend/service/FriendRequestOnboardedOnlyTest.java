@@ -40,4 +40,23 @@ class FriendRequestOnboardedOnlyTest {
         verify(requests, never()).saveAndFlush(any());
         verifyNoInteractions(events);
     }
+
+    @Test
+    void 가입을_마치지_않은_회원과의_관계는_없는_회원으로_답한다() {
+        when(members.findStatusById(2L)).thenReturn(Optional.of(MemberStatus.ACTIVE));
+        when(members.findOnboardedIds(List.of(2L))).thenReturn(List.of());
+
+        var e = assertThrows(CustomException.class, () -> service.relation(1L, 2L));
+
+        assertThat(e.getBaseError()).isEqualTo(FriendErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    @Test
+    void 가입을_마친_회원과의_관계는_그대로_답한다() {
+        when(members.findStatusById(2L)).thenReturn(Optional.of(MemberStatus.ACTIVE));
+        when(members.findOnboardedIds(List.of(2L))).thenReturn(List.of(2L));
+        when(requests.findByPendingKey(any())).thenReturn(Optional.empty());
+
+        assertThat(service.relation(1L, 2L).relation().name()).isEqualTo("NONE");
+    }
 }

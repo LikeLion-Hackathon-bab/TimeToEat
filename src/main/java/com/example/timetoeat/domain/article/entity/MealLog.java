@@ -29,6 +29,17 @@ import java.util.Objects;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class MealLog extends BaseTimeEntity {
 
+    /** 글쓴이가 직접 고르거나 확인한 메뉴의 신뢰도. 사진 인식 추정값은 이보다 작다. */
+    public static final double CONFIRMED_CONFIDENCE = 1.0;
+    /** 사진 인식 추정값의 상한. 아주 확실한 사진이 1.0 으로 와도 확인된 기록과 섞이지 않게 한다. */
+    public static final double MAX_INFERRED_CONFIDENCE = 0.999;
+
+    /** 사진 인식 추정값을 0 ~ MAX_INFERRED_CONFIDENCE 로 자른다. */
+    public static double inferredConfidence(double raw) {
+        if (Double.isNaN(raw)) return 0.0;
+        return Math.max(0.0, Math.min(MAX_INFERRED_CONFIDENCE, raw));
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

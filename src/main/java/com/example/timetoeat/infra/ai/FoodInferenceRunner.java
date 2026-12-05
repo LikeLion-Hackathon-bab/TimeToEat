@@ -84,7 +84,8 @@ public class FoodInferenceRunner {
             log.warn("No image to infer. articleId={}", articleId);
             return;
         }
-        mark(articleId, imageUrl, MealAnalysisStatus.PENDING);
+        // PENDING 행은 글 작성·사진 고치기 트랜잭션이 이미 만들었다. 여기서 다시 쓰면 커밋 뒤 요청 스레드가
+        // 글 작성 연결을 쥔 채 두 번째 DB 연결을 빌린다(연결 풀 교착 위험). 그래서 쓰지 않는다.
         if (executor.getQueue().size() >= MAX_PENDING) {
             log.warn("food-ai queue full ({}), hand over to retry queue if enabled. articleId={}", MAX_PENDING, articleId);
             // 재시도 큐가 있으면 거기서 처리되니 PENDING 그대로, 없으면 여기서 끝이다
