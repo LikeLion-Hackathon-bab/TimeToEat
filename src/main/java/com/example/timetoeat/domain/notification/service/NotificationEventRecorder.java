@@ -49,12 +49,26 @@ public class NotificationEventRecorder {
 
     private void onInvitationSent(Invitation inv) {
         Long id = inv.invitationId().id();
-        notifications.notify(inv.inviteeId().getId(), NotificationType.INVITATION_SENT,
+        notifications.notifyOrRepoint(inv.inviteeId().getId(), NotificationType.INVITATION_SENT,
                 "식사 초대가 도착했어요",
                 nameOf(inv.inviterId()) + "님이 함께 밥 먹자고 초대했어요.",
-                "/read-invitation/" + id,
+                INVITATION_URL + id,
                 // 같은 사람이 같은 친구에게 한 시간 안에 다시 보내면 알림은 한 번만(취소·재전송 반복 막기). 초대장은 목록에 보인다.
-                "INVITATION_SENT:" + inv.inviterId().getId() + ":" + inv.inviteeId().getId() + ":" + hourOf(inv.createdAt()));
+                // 합칠 때는 남은 알림이 새 초대장을 가리키고 다시 안 읽음이 된다. 거절한 옛 초대장이 열리지 않게(#502).
+                "INVITATION_SENT:" + inv.inviterId().getId() + ":" + inv.inviteeId().getId() + ":" + hourOf(inv.createdAt()),
+                oldUrl -> invitationIdOf(oldUrl) < id);
+    }
+
+    private static final String INVITATION_URL = "/read-invitation/";
+
+    /** 알림 주소의 초대장 번호. 모양이 다르면 0(새 초대가 이긴다). */
+    static long invitationIdOf(String url) {
+        if (url == null || !url.startsWith(INVITATION_URL)) return 0L;
+        try {
+            return Long.parseLong(url.substring(INVITATION_URL.length()));
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     private static String hourOf(java.time.LocalDateTime at) {

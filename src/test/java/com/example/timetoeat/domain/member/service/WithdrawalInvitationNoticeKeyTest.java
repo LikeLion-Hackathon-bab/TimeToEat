@@ -41,7 +41,7 @@ class WithdrawalInvitationNoticeKeyTest {
         recorder.record(new InvitationSentEvent(Invitation.withId(new InvitationId(500L), new MemberId(inviterId),
                 new MemberId(inviteeId), "밥", InvitationStatus.PENDING, LocalDateTime.of(2026, 12, 5, 12, 30))));
         var key = ArgumentCaptor.forClass(String.class);
-        verify(notifications).notify(eq(inviteeId), eq(NotificationType.INVITATION_SENT), any(), any(), any(), key.capture());
+        verify(notifications).notifyOrRepoint(eq(inviteeId), eq(NotificationType.INVITATION_SENT), any(), any(), any(), key.capture(), any());
         return key.getValue();
     }
 

@@ -63,9 +63,22 @@ class NotificationEventRecorderTest {
     @Test
     void invitationSentGoesToInviteeWithInviterName() {
         recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING)));
-        verify(notifications).notify(2L, NotificationType.INVITATION_SENT, "식사 초대가 도착했어요",
-                "가람님이 함께 밥 먹자고 초대했어요.", "/read-invitation/7",
-                "INVITATION_SENT:1:2:" + EXPIRED.minusDays(1).truncatedTo(java.time.temporal.ChronoUnit.HOURS));
+        var newer = org.mockito.ArgumentCaptor.forClass(java.util.function.Predicate.class);
+        verify(notifications).notifyOrRepoint(eq(2L), eq(NotificationType.INVITATION_SENT), eq("식사 초대가 도착했어요"),
+                eq("가람님이 함께 밥 먹자고 초대했어요."), eq("/read-invitation/7"),
+                eq("INVITATION_SENT:1:2:" + EXPIRED.minusDays(1).truncatedTo(java.time.temporal.ChronoUnit.HOURS)), newer.capture());
+        // 합칠 때 남은 알림이 더 옛 초대장을 가리킬 때만 이번 초대장으로 바꾼다(#502)
+        assertTrue(newer.getValue().test("/read-invitation/6"));
+        assertFalse(newer.getValue().test("/read-invitation/7"));
+        assertFalse(newer.getValue().test("/read-invitation/8"));
+        assertTrue(newer.getValue().test("/somewhere"));
+    }
+
+    @Test
+    void invitationIdIsReadFromTheUrl() {
+        assertEquals(42L, NotificationEventRecorder.invitationIdOf("/read-invitation/42"));
+        assertEquals(0L, NotificationEventRecorder.invitationIdOf("/read-invitation/abc"));
+        assertEquals(0L, NotificationEventRecorder.invitationIdOf(null));
     }
 
     @Test
@@ -88,7 +101,7 @@ class NotificationEventRecorderTest {
     void unknownMemberNameFallsBackToFriend() {
         when(members.findById(1L)).thenReturn(Optional.empty());
         recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING)));
-        verify(notifications).notify(eq(2L), any(), any(), eq("친구님이 함께 밥 먹자고 초대했어요."), any(), any());
+        verify(notifications).notifyOrRepoint(eq(2L), any(), any(), eq("친구님이 함께 밥 먹자고 초대했어요."), any(), any(), any());
     }
 
     @Test
@@ -161,7 +174,7 @@ class NotificationEventRecorderTest {
         // 삼키면 메시지가 정상 처리로 끝나 알림이 사라진다(#236). 무한 재전달은 리스너 설정(재시도 5번 → dead-letter)이 막는다
         when(participation.getParticipationByPostId(any())).thenThrow(new IllegalStateException("db down"));
         assertThrows(IllegalStateException.class, () -> recorder.record(new PostClosedEvent(post("강남역"))));
-        doThrow(new RuntimeException("x")).when(notifications).notify(any(), any(), any(), any(), any(), any());
+        doThrow(new RuntimeException("x")).when(notifications).notifyOrRepoint(any(), any(), any(), any(), any(), any(), any());
         assertThrows(RuntimeException.class, () -> recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING))));
     }
 }

@@ -51,6 +51,20 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     boolean existsByDedupKey(String dedupKey);
 
+    Optional<Notification> findByDedupKey(String dedupKey);
+
+    /**
+     * 합친 알림이 가리키는 곳을 새 주소로 바꾸고 다시 안 읽음으로 둔다(#502).
+     * 읽은 뒤 주소가 바뀌지 않았을 때만 바꾼다(그사이 다른 갱신이 먼저 했으면 0).
+     */
+    @org.springframework.transaction.annotation.Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update Notification n set n.url = :url, n.read = false, n.readAt = null
+            where n.id = :id and n.url = :oldUrl
+            """)
+    int repoint(@Param("id") Long id, @Param("oldUrl") String oldUrl, @Param("url") String url);
+
     /** 내 일반 알림 전부 읽음(동네 소식 제외). */
     @Modifying(clearAutomatically = true)
     @Query("""
