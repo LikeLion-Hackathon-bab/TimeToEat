@@ -110,10 +110,15 @@ class MeetingController {
     record CancelResult(String outcome) {}
     private static Long me(CustomOauth2User viewer) { return viewer == null ? null : viewer.getMemberId(); }
 
+    /** 취소 본문(선택). note: SCHEDULE | HEALTH | PLACE_TIME | PEOPLE, 함께하는 사람의 취소 알림에 붙는다(D-12). 본문 없이 보내도 된다. */
+    record CancelRequest(String note) {}
+    private static CancelNote noteOf(CancelRequest body) { return body == null ? null : CancelNote.parse(body.note()); }
+
     /** 공고 밥약 취소(#331). 공고를 올린 사람만. 이미 취소됐으면 같은 결과(재전송 안전). */
     @PostMapping("/{id}/cancel")
-    ApiResponse<CancelResult> cancel(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
-        return ApiResponse.success(new CancelResult(cancels.cancelAnnouncement(me(viewer), id).name()), "약속을 취소했어요.");
+    ApiResponse<CancelResult> cancel(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
+                                     @RequestBody(required = false) CancelRequest body) {
+        return ApiResponse.success(new CancelResult(cancels.cancelAnnouncement(me(viewer), id, noteOf(body)).name()), "약속을 취소했어요.");
     }
     /** 공고 밥약에서 빠지기(#331). 참여자만. */
     @PostMapping("/{id}/leave")
@@ -122,13 +127,15 @@ class MeetingController {
     }
     /** 초대 밥약 취소(#331). 두 사람 중 누구든. */
     @PostMapping("/invitations/{id}/cancel")
-    ApiResponse<CancelResult> cancelInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
-        return ApiResponse.success(new CancelResult(cancels.cancelInvitation(me(viewer), id).name()), "약속을 취소했어요.");
+    ApiResponse<CancelResult> cancelInvitation(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
+                                               @RequestBody(required = false) CancelRequest body) {
+        return ApiResponse.success(new CancelResult(cancels.cancelInvitation(me(viewer), id, noteOf(body)).name()), "약속을 취소했어요.");
     }
     /** 그룹 초대 밥약 취소(#441). 초대를 보낸 사람만. */
     @PostMapping("/invitation-groups/{id}/cancel")
-    ApiResponse<CancelResult> cancelInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id) {
-        return ApiResponse.success(new CancelResult(cancels.cancelInvitationGroup(me(viewer), id).name()), "약속을 취소했어요.");
+    ApiResponse<CancelResult> cancelInvitationGroup(@AuthenticationPrincipal CustomOauth2User viewer, @PathVariable long id,
+                                                    @RequestBody(required = false) CancelRequest body) {
+        return ApiResponse.success(new CancelResult(cancels.cancelInvitationGroup(me(viewer), id, noteOf(body)).name()), "약속을 취소했어요.");
     }
     /** 그룹 초대 밥약에서 빠지기(#441). 수락해서 들어온 친구만. */
     @PostMapping("/invitation-groups/{id}/leave")

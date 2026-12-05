@@ -148,6 +148,11 @@ public class NotificationTriggerListener {
     public void on(MeetingLeft e) { later("meeting-left", () -> recorder.onLeft(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft e) {
+        later("room-left", () -> recorder.onRoomLeft(e));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(ReferralRedeemed e) { later("referral", () -> recorder.onReferral(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
