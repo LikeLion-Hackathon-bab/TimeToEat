@@ -54,6 +54,16 @@ public class AgreementQueryService {
         return Optional.ofNullable(latest(memberId).get(type)).map(MemberAgreement::agreesToCurrent).orElse(false);
     }
 
+    /** 여러 회원 중 이 항목을 지금 버전으로 동의한 회원 id. {@link #isAgreed}와 같은 기준(마지막 줄). 쿼리 1번. */
+    public java.util.Set<Long> agreedMembers(java.util.Collection<Long> memberIds, TermsType type) {
+        java.util.Set<Long> out = new java.util.HashSet<>();
+        if (memberIds == null || memberIds.isEmpty()) return out;
+        for (MemberAgreement a : repository.findLatestOfMembers(memberIds)) {
+            if (a.getTermsType() == type && a.agreesToCurrent()) out.add(a.getMember().getId());
+        }
+        return out;
+    }
+
     /** 지금 버전에 동의한 시각. 동의하지 않았으면 비어 있다. */
     public Optional<LocalDateTime> agreedAt(Long memberId, TermsType type) {
         return Optional.ofNullable(latest(memberId).get(type))

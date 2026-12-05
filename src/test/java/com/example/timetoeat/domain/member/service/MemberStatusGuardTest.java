@@ -63,4 +63,20 @@ class MemberStatusGuardTest {
         now.addAndGet(5_001); // 다른 서버가 바꿨어도 ttl 뒤에는 새 값을 본다
         assertThrows(CustomException.class, () -> guard.requireActive(1L));
     }
+
+    @Test
+    void evictDuringReadDoesNotCacheOldStatus() {
+        // 요청이 정지 전 상태(ACTIVE)를 읽는 사이 정지가 커밋되고 evict 됐다
+        AtomicLong reads = new AtomicLong();
+        when(repo.findStatusById(4L)).thenAnswer(i -> {
+            if (reads.incrementAndGet() == 1) {
+                guard.evict(4L);
+                return Optional.of(MemberStatus.ACTIVE);
+            }
+            return Optional.of(MemberStatus.SUSPENDED);
+        });
+        assertDoesNotThrow(() -> guard.requireActive(4L)); // 이 요청은 옛 값으로 통과(필터를 이미 지난 요청과 같음)
+        CustomException s = assertThrows(CustomException.class, () -> guard.requireActive(4L));
+        assertEquals(MemberErrorCode.MEMBER_SUSPENDED, s.getBaseError());
+    }
 }
