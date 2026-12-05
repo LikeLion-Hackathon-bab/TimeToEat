@@ -25,6 +25,10 @@ public interface FriendshipRepository extends JpaRepository<Friendship, FriendUn
             """)
     List<Long> findFriendIds(@Param("me") Long memberId);
 
+    /** 여러 회원의 요청 수락 관계를 한 번에 읽는다. [low id, high id] 쌍. */
+    @Query("select f.id.memberLowId, f.id.memberHighId from Friendship f where f.id.memberLowId in :ids or f.id.memberHighId in :ids")
+    List<Object[]> findPairsOf(@Param("ids") java.util.Collection<Long> memberIds);
+
     default boolean existsPair(Long a, Long b) {
         return existsById(new FriendUnlink.Pair(a, b));
     }

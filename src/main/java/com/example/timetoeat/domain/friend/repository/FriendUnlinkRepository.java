@@ -33,6 +33,10 @@ public interface FriendUnlinkRepository extends JpaRepository<FriendUnlink, Frie
             """)
     List<Long> findUnlinkedIds(@Param("me") Long memberId);
 
+    /** 여러 회원의 끊은 쌍을 한 번에 읽는다. [low id, high id] 쌍. */
+    @Query("select u.id.memberLowId, u.id.memberHighId from FriendUnlink u where u.id.memberLowId in :ids or u.id.memberHighId in :ids")
+    List<Object[]> findPairsOf(@Param("ids") java.util.Collection<Long> memberIds);
+
     default boolean isUnlinked(Long a, Long b) {
         return existsById(new FriendUnlink.Pair(a, b));
     }
