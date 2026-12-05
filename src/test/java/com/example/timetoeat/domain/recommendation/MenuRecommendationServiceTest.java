@@ -17,7 +17,6 @@ import com.example.timetoeat.infra.ai.RecommendGateway;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -207,11 +206,47 @@ class MenuRecommendationServiceTest {
     }
 
     @Test
-    void recommendServerFailureBecomes503() {
+    void recommendServerFailureFallsBackToLocalMealsWithSameFilters() {
         when(gateway.recommendForMember(anyLong(), anyInt(), anyInt(), anyList())).thenThrow(new IllegalStateException("down"));
+        when(mealLogs.findCodesSince(anyLong(), any())).thenReturn(List.of("06012005")); // 불고기를 최근에 먹었다
+        givenPrefs(PreferenceType.ALLERGY, code("90020006", "생선"));
+        MemberCustomAllergy shrimp = custom("새우");
+        when(customs.findByMember_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of(shrimp));
 
-        var ex = assertThrows(ResponseStatusException.class, () -> service.recommendForMe(7L, 5));
-        assertEquals(503, ex.getStatusCode().value());
+        // 후보를 무작위로 섞으니 여러 번 본다
+        for (int i = 0; i < 30; i++) {
+            MenuRecommendationResponse res = service.recommendForMe(7L, 5);
+            assertTrue(res.degraded());
+            assertEquals(5, res.items().size());
+            assertTrue(res.allergyFiltered());
+            assertEquals(List.of("06012005"), res.excludedCodes());
+            assertEquals(5, res.items().stream().map(Item::label).distinct().count());
+            for (Item it : res.items()) {
+                MenuProfiles.Profile p = profiles.get(it.code());
+                assertNotNull(p, it.code());
+                assertTrue(p.meal(), it.label() + " 은 식사 메뉴");
+                assertFalse(p.a().contains("90020006"), it.label() + " 에 생선이 들었다");
+                assertFalse(it.label().contains("새우"), it.label());
+                assertNotEquals("06012005", it.code(), "최근 먹은 메뉴는 뺀다");
+                assertFalse(it.label().matches("\\d+"), "이름 없는 코드는 쓰지 않는다");
+            }
+        }
+    }
+
+    @Test
+    void recommendServerAnswerIsNotDegraded() {
+        aiReturns(BULGOGI);
+        assertFalse(service.recommendForMe(7L, 5).degraded());
+    }
+
+    @Test
+    void localMealsHaveNamesAndAreMeals() {
+        List<MenuProfiles.Meal> meals = profiles.localMeals();
+        assertTrue(meals.size() > 100, "식사 메뉴 " + meals.size());
+        for (MenuProfiles.Meal m : meals) {
+            assertTrue(profiles.get(m.code()).meal());
+            assertNotEquals(m.code(), m.label());
+        }
     }
 
     @Test
