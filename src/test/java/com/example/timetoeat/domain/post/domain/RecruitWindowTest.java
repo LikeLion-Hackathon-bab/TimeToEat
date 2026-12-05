@@ -50,4 +50,12 @@ class RecruitWindowTest {
         // 늦추면 마감은 그대로
         assertThat(post.edit("점심", NOW.plusHours(8), "정문", 3).getExpiredAt()).isEqualTo(NOW.plusHours(2));
     }
+
+    @Test
+    void editKeepingMeetingTimeKeepsDeadline() {
+        // 예전 규칙(만날 시간까지 모집)으로 올린 공고: 만나기 20분 전인데 마감은 만날 시간
+        Post legacy = Post.withId(PostId.of(1L), new MemberId(1L), 3, Status.OPEN, NOW.minusMinutes(100), NOW.plusMinutes(20),
+                NOW.plusMinutes(20), "정문", "점심", null);
+        assertThat(legacy.edit("저녁", NOW.plusMinutes(20), "정문", 3).getExpiredAt()).isEqualTo(NOW.plusMinutes(20));
+    }
 }
