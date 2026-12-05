@@ -41,6 +41,12 @@ public class MenuProfiles {
     private final Map<String, Profile> byCode;
     private final List<Extra> extras;
     private final Map<String, Profile> extraByCode;
+    /** 프로필이 있는 식사 메뉴 중 이름(menus.tsv)을 아는 것. 추천 서버가 실패했을 때 후보로 쓴다(#516). */
+    private final List<Meal> localMeals;
+
+    /** 추천 서버 없이 쓸 수 있는 식사 메뉴. */
+    public record Meal(String code, String label) {
+    }
 
     // 생성자는 하나만 둔다. 둘이면 Spring 이 기본 생성자를 찾다가 빈을 만들지 못한다
     public MenuProfiles(ObjectMapper objectMapper) {
@@ -49,6 +55,34 @@ public class MenuProfiles {
         Map<String, Profile> byExtra = new java.util.HashMap<>();
         for (Extra e : extras) byExtra.put(e.code(), e.profile());
         this.extraByCode = Map.copyOf(byExtra);
+        Map<String, String> names = loadNames();
+        List<Meal> meals = new ArrayList<>();
+        for (var e : new java.util.TreeMap<>(byCode).entrySet()) {
+            String label = names.get(e.getKey());
+            if (e.getValue().meal() && label != null) meals.add(new Meal(e.getKey(), label));
+        }
+        this.localMeals = List.copyOf(meals);
+    }
+
+    /** menus.tsv 의 코드 → 이름. 이름이 코드와 같은 줄(이름을 모르는 코드)은 뺀다. */
+    private static Map<String, String> loadNames() {
+        Map<String, String> out = new java.util.HashMap<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/menus.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                String[] f = line.split("\t", -1);
+                if (f.length < 2) continue;
+                String code = f[0].trim();
+                String label = f[1].trim();
+                if (label.isEmpty() || label.equals(code)) continue;
+                out.put(code, label);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("menus.tsv 를 읽지 못했어요", e);
+        }
+        return out;
     }
 
     private static Map<String, Profile> load(ObjectMapper objectMapper) {
@@ -84,6 +118,11 @@ public class MenuProfiles {
     /** 추천 AI 후보에 더할 새 식사 메뉴. */
     public List<Extra> extras() {
         return extras;
+    }
+
+    /** 추천 서버가 실패했을 때 후보로 쓸 식사 메뉴(코드 순). 섞는 것은 부르는 쪽이 한다. */
+    public List<Meal> localMeals() {
+        return localMeals;
     }
 
     /** 대표 음식 종류(첫 종류). 원래 메뉴·새 메뉴 모두. 모르면 null. */

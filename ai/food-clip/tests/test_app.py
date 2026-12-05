@@ -1,5 +1,9 @@
+import asyncio
 import io
+import threading
+import time
 
+import httpx
 import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -134,3 +138,71 @@ def test_big_photo_is_shrunk_and_bomb_is_400():
         finally:
             Image.MAX_IMAGE_PIXELS = old
         assert r.status_code == 400
+
+
+class SlowEncoder:
+    """추론이 오래 걸리는 가짜. 스레드에서 돌아야 이벤트 루프가 멈추지 않는다."""
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.running = 0
+        self.most = 0
+        self.lock = threading.Lock()
+
+    def __call__(self, img):
+        with self.lock:
+            self.running += 1
+            self.most = max(self.most, self.running)
+        time.sleep(self.seconds)
+        with self.lock:
+            self.running -= 1
+        return appmod.TEXT[0].copy()
+
+
+def _infer_and_health_together(monkeypatch, seconds, wait_s):
+    enc = SlowEncoder(seconds)
+    appmod.app.state.encoder = enc
+    monkeypatch.setattr(appmod, "QUEUE_WAIT_S", wait_s)
+    # 시험마다 새 이벤트 루프를 쓰니 자리도 새로 만든다
+    monkeypatch.setattr(appmod, "_SLOTS", asyncio.Semaphore(1))
+
+    async def go():
+        transport = httpx.ASGITransport(app=appmod.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+            def infer():
+                return c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.png", _png(), "image/png")})
+
+            first = asyncio.create_task(infer())
+            await asyncio.sleep(0.05)
+            second = asyncio.create_task(infer())
+            t = time.time()
+            health = await c.get("/healthz")
+            health_s = time.time() - t
+            return await first, await second, health, health_s
+
+    return enc, asyncio.run(go())
+
+
+def test_queue_wait_over_limit_is_503_and_health_is_not_blocked(monkeypatch):
+    enc, (first, second, health, health_s) = _infer_and_health_together(monkeypatch, seconds=1.0, wait_s=0.2)
+    assert first.status_code == 200
+    assert second.status_code == 503 and second.json()["detail"]
+    assert second.headers["retry-after"] == "5"
+    assert health.status_code == 200 and health_s < 0.5  # 추론 중에도 상태 검사는 바로 답한다
+    assert enc.most == 1
+
+
+def test_waiting_within_limit_runs_one_at_a_time(monkeypatch):
+    enc, (first, second, _, _) = _infer_and_health_together(monkeypatch, seconds=0.3, wait_s=5)
+    assert first.status_code == 200 and second.status_code == 200
+    assert enc.most == 1  # 한 번에 하나만 추론한다
+    assert appmod._SLOTS._value == 1  # 끝나면 자리를 돌려준다
+
+
+def test_bad_image_releases_slot(monkeypatch):
+    monkeypatch.setattr(appmod, "_SLOTS", asyncio.Semaphore(1))
+    with client() as c:
+        r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.jpg", b"hello", "image/jpeg")})
+        assert r.status_code == 400
+        r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.jpg", _png(), "image/jpeg")})
+        assert r.status_code == 200
+    assert appmod._SLOTS._value == 1
