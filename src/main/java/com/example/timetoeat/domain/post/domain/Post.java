@@ -121,11 +121,14 @@ public class Post {
     }
 
     /**
-     * 작성자 수정. 모집 마감 시각은 늘리지 않고, 만날 시간이 마감보다 앞당겨지면 만날 시간에 맞춘다.
+     * 작성자 수정. 모집 마감 시각은 늘리지 않고, 만날 시간이 앞당겨지면 만나기 30분 전에 맞춘다(N-B2).
+     * 만날 시간을 그대로 두면 마감도 그대로 둔다. 예전 규칙(만날 시간까지 모집)으로 올린 공고의 문구만 고쳐도
+     * 마감이 지난 시각으로 당겨져 바로 닫히지 않게 한다.
      * 상태·권한·값 검사는 서비스(PostEditService)가 한다.
      */
     public Post edit(String message, LocalDateTime meetingAt, String location, int targetCount) {
-        LocalDateTime until = meetingAt.isBefore(this.expiredAt) ? meetingAt : this.expiredAt;
+        LocalDateTime byMeeting = meetingAt.minus(RecruitWindow.CLOSE_BEFORE_MEETING);
+        LocalDateTime until = meetingAt.equals(this.meetingAt) || !byMeeting.isBefore(this.expiredAt) ? this.expiredAt : byMeeting;
         return new Post(this.postId, this.memberId, targetCount, this.status, this.createdAt, until,
                 meetingAt, location, message, this.closeReason, this.version + 1);
     }

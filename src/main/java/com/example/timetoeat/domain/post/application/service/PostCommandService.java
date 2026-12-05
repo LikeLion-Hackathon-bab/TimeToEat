@@ -7,6 +7,7 @@ import com.example.timetoeat.domain.post.application.port.out.PublishPostEvent;
 import com.example.timetoeat.domain.post.application.port.in.command.CreatePostCommand;
 import com.example.timetoeat.domain.post.application.port.in.usecase.PostUseCase;
 import com.example.timetoeat.domain.post.domain.Post;
+import com.example.timetoeat.domain.post.domain.RecruitWindow;
 import com.example.timetoeat.domain.post.domain.Status;
 import com.example.timetoeat.domain.post.domain.event.PostClosedEvent;
 import com.example.timetoeat.domain.post.domain.event.PostExpiredEvent;
@@ -43,6 +44,11 @@ public class PostCommandService implements PostUseCase {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "만날 시간이 이미 지났어요. 시간을 다시 골라 주세요.");
         }
+        // 모집은 만나기 30분 전에 끝난다(N-B2). 모집할 시간이 모자라거나 모레 이후면 받지 않는다
+        if (RecruitWindow.tooSoon(now, meetingAt)) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, RecruitWindow.TOO_SOON);
+        if (RecruitWindow.tooFar(now, meetingAt)) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, RecruitWindow.TOO_FAR);
         // 모집 중인 공고는 한 사람당 1개(#461). 나의 공고 시트·마감·취소가 1개 기준이고, 모집이 2시간뿐이라
         // 동시에 두 공고를 모으면 둘 다 지키기 어렵다. 같은 회원의 동시 요청은 회원 행 잠금으로 한 줄로 세운다.
         // 잠금이 이 트랜잭션의 첫 읽기여야 아래 일반 읽기가 먼저 커밋된 공고를 본다(MySQL 반복 읽기 스냅샷은 첫 일반 읽기에서 잡힌다).
@@ -54,14 +60,13 @@ public class PostCommandService implements PostUseCase {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "모집 중인 공고가 이미 있습니다.");
         }
-        // 모집은 2시간 동안 받되, 만날 시간이 그보다 가까우면 만날 시간에 끝낸다.
-        LocalDateTime recruitUntil = now.plusHours(2);
+        // 모집은 2시간 동안 받되, 만나기 30분 전에는 끝낸다(N-B2).
         Post post = Post.withoutId(
                 memberId,
                 command.getTargetCount(),
                 Status.OPEN,
                 now,
-                recruitUntil.isBefore(meetingAt) ? recruitUntil : meetingAt,
+                RecruitWindow.deadline(now, meetingAt),
                 command.getMeetingAt(),
                 command.getLocation(),
                 command.getMessage()
