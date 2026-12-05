@@ -1,0 +1,81 @@
+package com.example.timetoeat.domain.recommendation.service;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.ObjectMapper;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * menu-profile.json 을 메뉴 이름(menus.tsv)으로 확인한다(#512).
+ * 재료는 이름으로 짐작한 값이라 모든 메뉴를 볼 수는 없다. 이름만 봐도 분명한 것만 본다.
+ */
+class MenuProfilesTest {
+    private static final String DAIRY = "90020002";
+    private static final String JAPANESE = "90010003";
+    /** 빵가루·루·치즈·버터·크림이 드는 이름 */
+    private static final Pattern DAIRY_NAME = Pattern.compile("크림|치즈|카레|하이라이스|돈가스|가스$|오므라이스|햄버거스테이크");
+    private static final Pattern JAPANESE_NAME = Pattern.compile("초밥|롤$|우동");
+    /** 우동이지만 한식 분식(김치우동)·중식(삼선우동)으로 파는 메뉴 */
+    private static final Set<String> NOT_JAPANESE = Set.of("02011005", "02011016");
+
+    private final MenuProfiles profiles = new MenuProfiles(new ObjectMapper());
+
+    @Test
+    void mealMenusWithDairyInTheNameHaveDairy() throws IOException {
+        List<String> missing = new ArrayList<>();
+        int checked = 0;
+        for (var e : names().entrySet()) {
+            MenuProfiles.Profile p = profiles.get(e.getKey());
+            if (p == null || !p.meal() || !DAIRY_NAME.matcher(e.getValue()).find()) continue;
+            checked++;
+            if (!p.a().contains(DAIRY)) missing.add(e.getKey() + " " + e.getValue());
+        }
+        assertTrue(checked >= 10, "확인한 메뉴가 너무 적어요: " + checked);
+        assertEquals(List.of(), missing, "유제품 재료가 빠진 식사 메뉴");
+    }
+
+    @Test
+    void sushiRollAndUdonAreJapaneseFirst() throws IOException {
+        List<String> wrong = new ArrayList<>();
+        int checked = 0;
+        for (var e : names().entrySet()) {
+            MenuProfiles.Profile p = profiles.get(e.getKey());
+            if (p == null || !p.meal() || NOT_JAPANESE.contains(e.getKey())) continue;
+            if (!JAPANESE_NAME.matcher(e.getValue()).find()) continue;
+            checked++;
+            if (p.c().isEmpty() || !JAPANESE.equals(p.c().get(0))) wrong.add(e.getKey() + " " + e.getValue() + " " + p.c());
+        }
+        assertTrue(checked >= 10, "확인한 메뉴가 너무 적어요: " + checked);
+        assertEquals(List.of(), wrong, "대표 종류가 일식이 아닌 초밥·롤·우동");
+        assertEquals(JAPANESE, profiles.kindOf("01016011"), "연어초밥");
+    }
+
+    /** menus.tsv 의 코드 → 이름. 이름이 코드와 같은 줄(이름 없는 코드)은 뺀다. */
+    private static Map<String, String> names() throws IOException {
+        Map<String, String> out = new LinkedHashMap<>();
+        try (var r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/menus.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                String[] f = line.split("\t", -1);
+                if (f.length < 2 || f[0].equals(f[1].trim())) continue;
+                out.put(f[0], f[1].trim());
+            }
+        }
+        return out;
+    }
+}
