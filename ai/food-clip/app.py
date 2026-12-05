@@ -1,13 +1,15 @@
 """메뉴 사진 인식 서버. gosua/food-ai:1.3.4 와 같은 주소·요청·응답 형식을 쓴다.
 POST /v1/infer (multipart: user_id, image) → {request_id, user_id, decided, candidates, all_detections, inference_time_ms}
 모델: SigLIP 다국어(Apache-2.0) 제로샷. 메뉴 문장 임베딩은 data/text_emb.npy 에 미리 만들어 둔다."""
-import io, json, os, time, uuid, warnings
+import asyncio, io, json, os, time, uuid, warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from PIL import Image, ImageOps, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
 from fooddecide import decide, softmax_scores
 
@@ -20,6 +22,12 @@ MAX_BYTES = int(os.environ.get("FOOD_CLIP_MAX_BYTES", str(15 * 1024 * 1024)))
 Image.MAX_IMAGE_PIXELS = int(os.environ.get("FOOD_CLIP_MAX_PIXELS", "30000000"))
 # Spring 은 JPEG·PNG 만 보낸다(다른 형식은 JPEG 로 바꿔 보냄). 그 밖의 형식은 디코더를 거치지 않고 400 으로 돌려보낸다.
 FORMATS = ("JPEG", "PNG")
+# 사진 풀기·추론은 CPU 를 오래 쓴다. 이벤트 루프에서 돌리면 그동안 /healthz 와 다른 요청이 멈춘다.
+# 그래서 스레드에서 돌리되, 한 번에 CONCURRENCY 개만 돌린다(스레드 40개가 한꺼번에 추론하면 메모리가 모자란다).
+# 자리를 QUEUE_WAIT_S 초 안에 못 얻으면 503 으로 돌려보낸다. Spring 이 5초·30초 뒤 다시 보낸다.
+CONCURRENCY = int(os.getenv("FOOD_CLIP_CONCURRENCY", "1"))
+QUEUE_WAIT_S = float(os.getenv("FOOD_CLIP_QUEUE_WAIT_S", "8"))
+_SLOTS = asyncio.Semaphore(CONCURRENCY)
 
 META = json.loads((DATA / "meta.json").read_text(encoding="utf-8"))
 _rows = [l.split("\t") for l in (DATA / "labels.tsv").read_text(encoding="utf-8").splitlines()[1:] if l.strip()]
@@ -66,11 +74,8 @@ def healthz():
     return {"status": "ok", "model": META["model"], "labels": len(CODES)}
 
 
-@app.post("/v1/infer")
-async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
-    raw = await image.read()
-    if not raw or len(raw) > MAX_BYTES:
-        raise HTTPException(400, "image is empty or too large")
+def _prepare(raw: bytes):
+    """사진을 풀어 RGB 로 바꾸고 1024 안으로 줄인다. 돌려주는 크기는 회전을 반영한 원본 크기."""
     try:
         with warnings.catch_warnings():
             # MAX_IMAGE_PIXELS 를 넘으면 경고가 아니라 오류로 받아 400 으로 돌려준다
@@ -85,8 +90,29 @@ async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
         img.thumbnail((1024, 1024))
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise HTTPException(400, "unsupported image")
+    return img, w, h
+
+
+def _run(raw: bytes):
+    img, w, h = _prepare(raw)
     t = time.time()
     emb = app.state.encoder(img)
+    return emb, w, h, int((time.time() - t) * 1000)
+
+
+@app.post("/v1/infer")
+async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
+    raw = await image.read()
+    if not raw or len(raw) > MAX_BYTES:
+        raise HTTPException(400, "image is empty or too large")
+    try:
+        await asyncio.wait_for(_SLOTS.acquire(), timeout=QUEUE_WAIT_S)
+    except asyncio.TimeoutError:
+        return JSONResponse({"detail": "busy, try again later"}, status_code=503, headers={"Retry-After": "5"})
+    try:
+        emb, w, h, took_ms = await run_in_threadpool(_run, raw)
+    finally:
+        _SLOTS.release()
     probs, not_food = softmax_scores(emb, TEXT, META["logit_scale"], NEG)
     decided, cands = decide(probs, CODES, LABELS, TOP_K, THRESHOLD, not_food)
     box = [0, 0, w, h]
@@ -98,5 +124,5 @@ async def infer(user_id: str = Form(...), image: UploadFile = File(...)):
         "decided": decided,
         "candidates": cands,
         "all_detections": cands,
-        "inference_time_ms": int((time.time() - t) * 1000),
+        "inference_time_ms": took_ms,
     }
