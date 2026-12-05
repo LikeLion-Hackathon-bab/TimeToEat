@@ -71,4 +71,35 @@ class ProfileDetailOnboardedOnlyTest {
         }
         verify(prefs, atLeastOnce()).findByMember_IdAndTypeOrderByFoodCode_LabelAsc(any(), any());
     }
+
+    @Test
+    void 기본_프로필도_가입을_마치지_않은_회원은_남에게_404() {
+        target(2L);
+        when(members.findOnboardedIds(List.of(2L))).thenReturn(List.of());
+
+        var e = assertThrows(CustomException.class, () -> service.getProfile(1L, 2L));
+
+        assertThat(e.getBaseError()).isEqualTo(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    @Test
+    void 기본_프로필은_가입을_마친_회원과_친구에게_보인다() {
+        target(2L);
+        when(members.findOnboardedIds(List.of(2L))).thenReturn(List.of(2L));
+        assertThat(service.getProfile(1L, 2L).getMemberId()).isEqualTo(2L);
+
+        target(3L);
+        when(members.findOnboardedIds(List.of(3L))).thenReturn(List.of());
+        when(friends.areFriends(1L, 3L)).thenReturn(true);
+        assertThat(service.getProfile(1L, 3L).getMemberId()).isEqualTo(3L);
+    }
+
+    @Test
+    void 본인_기본_프로필은_가입_중에도_보인다() {
+        target(2L);
+
+        assertThat(service.getMyProfile(2L).getMemberId()).isEqualTo(2L);
+        assertThat(service.getProfile(2L, 2L).getMemberId()).isEqualTo(2L);
+        verify(members, never()).findOnboardedIds(any());
+    }
 }

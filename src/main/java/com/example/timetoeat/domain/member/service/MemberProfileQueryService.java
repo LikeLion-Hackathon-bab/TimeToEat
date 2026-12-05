@@ -32,14 +32,15 @@ public class MemberProfileQueryService {
     private final MemberPreferenceProfileRepository preferenceProfileRepository;
     private final com.example.timetoeat.domain.friend.service.FriendDirectory friendDirectory;
 
+    /** 본인 프로필. 가입(온보딩) 중에도 카카오에서 받은 이름·사진으로 자기 화면을 그린다. */
     public ProfileResponse getMyProfile(Long meId) {
-        return getProfile(meId);
+        return ProfileResponse.from(findMember(meId));
     }
 
-    public ProfileResponse getProfile(Long memberId) {
-        MemberEntity target = memberJpaRepository.findById(memberId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-
+    /** 다른 회원 기본 프로필. 상세({@link #getProfileDetail})와 같이 가입을 마치지 않은 회원은 남에게 404. */
+    public ProfileResponse getProfile(Long viewerId, Long memberId) {
+        MemberEntity target = findMember(memberId);
+        requireVisible(viewerId, memberId);
         return ProfileResponse.from(target);
     }
 
@@ -47,14 +48,8 @@ public class MemberProfileQueryService {
 
     /** 다른 회원 상세. 알레르기는 {@link AllergyVisibility} 범위 밖이면 빈 목록(allergiesHidden=true). */
     public ProfileDetailResponse getProfileDetail(Long viewerId, Long memberId) {
-        MemberEntity target = memberJpaRepository.findById(memberId)
-                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
-        // 가입(약관·온보딩)을 마치지 않은 회원은 검색·친구 요청처럼 다른 사람에게 없는 회원이다(#500). 주소로 직접 열어도 같은 404.
-        // 이미 친구인 사이(가입 단계가 생기기 전 데이터)는 그대로 보인다
-        if (!memberId.equals(viewerId) && memberJpaRepository.findOnboardedIds(java.util.List.of(memberId)).isEmpty()
-                && !friendDirectory.areFriends(viewerId, memberId)) {
-            throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
-        }
+        MemberEntity target = findMember(memberId);
+        requireVisible(viewerId, memberId);
 
         var likes = foodPreferenceRepository.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(memberId, PreferenceType.LIKE).stream()
                 .map(p -> new ProfileDetailResponse.PreferenceItem(p.getFoodCode().getCode(), p.getFoodCode().getLabel()))
@@ -86,6 +81,22 @@ public class MemberProfileQueryService {
         }
         return ProfileDetailResponse.of(target, likes, dislikes, allergies, customAllergies,
                 customLikes, customDislikes, false);
+    }
+
+    private MemberEntity findMember(Long memberId) {
+        return memberJpaRepository.findById(memberId)
+                .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
+    }
+
+    /**
+     * 가입(약관·온보딩)을 마치지 않은 회원은 검색·친구 요청처럼 다른 사람에게 없는 회원이다(#500). 주소로 직접 열어도 같은 404.
+     * 본인과 이미 친구인 사이(가입 단계가 생기기 전 데이터)는 그대로 보인다.
+     */
+    private void requireVisible(Long viewerId, Long memberId) {
+        if (!memberId.equals(viewerId) && memberJpaRepository.findOnboardedIds(java.util.List.of(memberId)).isEmpty()
+                && !friendDirectory.areFriends(viewerId, memberId)) {
+            throw new CustomException(MemberErrorCode.MEMBER_NOT_FOUND);
+        }
     }
 
     private java.util.List<String> customFoodLabels(Long memberId, PreferenceType type) {
