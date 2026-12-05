@@ -69,6 +69,31 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
            "AND NOT EXISTS (SELECT m.postId FROM ConfirmedMeeting m WHERE m.postId = p.id) ORDER BY p.createdAt DESC, p.id DESC")
     List<PostEntity> findReopenableFullWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
+    /**
+     * 이 회원이 [from, to) 사이에 만날 다른 공고 밥약 id(N-B1). 참여한 공고, 또는 내가 올린 공고 중 모집 중이거나 참여자가 있는 것.
+     * 취소된 공고·취소된 확정 약속·지난 약속은 빼고, exclude 공고는 세지 않는다.
+     * 잠금 읽기(FOR SHARE)라 트랜잭션 스냅샷과 상관없이 먼저 커밋된 참여까지 본다. MySQL은 하위 질의를 잠금 읽기로 하지 않아
+     * 하위 질의 없이 조인으로만 쓴다. 호출 전 회원 행을 잠가 같은 회원의 동시 요청을 한 줄로 세운다.
+     */
+    @Query(value = "(select p.id from participation x join post p on p.id = x.post_id " +
+            "left join confirmed_meeting c on c.post_id = p.id " +
+            "where x.member_id = :memberId and p.id <> :exclude and p.status <> 'CANCELED' " +
+            "and p.meeting_at >= :from and p.meeting_at < :to and p.meeting_at > :now " +
+            "and (c.post_id is null or c.status <> 'CANCELLED') for share) " +
+            "union " +
+            "(select h.id from post h left join participation y on y.post_id = h.id " +
+            "left join confirmed_meeting c on c.post_id = h.id " +
+            "where h.member_id = :memberId and h.id <> :exclude and h.status <> 'CANCELED' " +
+            "and h.meeting_at >= :from and h.meeting_at < :to and h.meeting_at > :now " +
+            "and ((h.status = 'OPEN' and h.expired_at > :now) or y.id is not null) " +
+            "and (c.post_id is null or c.status <> 'CANCELLED') for share)",
+            nativeQuery = true)
+    List<Long> findOverlappingMealsLocked(@org.springframework.data.repository.query.Param("memberId") long memberId,
+                                          @org.springframework.data.repository.query.Param("exclude") long exclude,
+                                          @org.springframework.data.repository.query.Param("from") java.time.LocalDateTime from,
+                                          @org.springframework.data.repository.query.Param("to") java.time.LocalDateTime to,
+                                          @org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
+
     /** 만료 시각이 지났는데 아직 OPEN인 공고 id(오래된 순). 만료 스케줄러(PostExpirySweeper)가 쓴다. */
     @Query("SELECT p.id FROM PostEntity p WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
            "AND p.expiredAt <= :now ORDER BY p.expiredAt ASC, p.id ASC")

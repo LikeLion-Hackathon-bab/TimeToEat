@@ -31,7 +31,12 @@ class OneOpenPostIT extends QaIntegrationSupport {
     @Autowired RoomLeaveService roomLeave;
 
     private CreatePostCommand command(String message) {
-        return new CreatePostCommand(2, LocalDateTime.now().plusDays(1), "강남역", message);
+        return command(message, 0);
+    }
+
+    /** 같은 사람이 여러 공고를 올릴 때는 시간대를 띄운다(같은 시간대 밥약은 하나, N-B1). */
+    private CreatePostCommand command(String message, int slot) {
+        return new CreatePostCommand(2, LocalDateTime.now().plusDays(1).minusHours(3L * slot), "강남역", message);
     }
 
     private long openCount(long memberId) {
@@ -63,12 +68,12 @@ class OneOpenPostIT extends QaIntegrationSupport {
         long toClose = latestPostId(owner.getId());
         participation.apply(new MemberId(member("참여").getId()), new PostId(toClose)); // 참여자가 있어야 마감된다(#478)
         postUseCase.close(me, new PostId(toClose));
-        postUseCase.create(me, command("취소할 공고"));
+        postUseCase.create(me, command("취소할 공고", 1));
         editPostUseCase.cancel(me, new PostId(latestPostId(owner.getId())));
         // 만료 시각이 지났지만 아직 스케줄러가 돌지 않아 OPEN으로 남은 공고
         savePost(owner, 2, Status.OPEN, LocalDateTime.now().minusMinutes(1), LocalDateTime.now().plusDays(1));
 
-        assertDoesNotThrow(() -> postUseCase.create(me, command("새 공고")));
+        assertDoesNotThrow(() -> postUseCase.create(me, command("새 공고", 2)));
     }
 
     @Test
@@ -117,8 +122,8 @@ class OneOpenPostIT extends QaIntegrationSupport {
         var joiner = member("나간사람");
         var full = openPost(owner, 1);
         participation.apply(new MemberId(joiner.getId()), new PostId(full.getId()));
-        // 다 차서 마감된 사이 새 공고를 올렸다
-        postUseCase.create(new MemberId(owner.getId()), command("새 공고"));
+        // 다 차서 마감된 사이 다른 시간대에 새 공고를 올렸다
+        postUseCase.create(new MemberId(owner.getId()), command("새 공고", 1));
 
         assertEquals(RoomLeaveService.Outcome.LEFT_AND_DISSOLVED, roomLeave.leaveAnnouncement(joiner.getId(), full.getId()));
         assertEquals(1, openCount(owner.getId()));
