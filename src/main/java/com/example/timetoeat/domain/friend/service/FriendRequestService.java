@@ -154,6 +154,8 @@ public class FriendRequestService {
         }
         requireVisibleMember(me, other);
         if (directory.areFriends(me, other)) return new FriendRelationResponse(other, FriendRelation.FRIEND, null);
+        // 가입을 마치지 않은 회원은 검색·요청과 같이 없는 회원으로 본다(#500). 프로필 주소를 직접 열어도 요청 버튼이 나오지 않게
+        if (members.findOnboardedIds(List.of(other)).isEmpty()) throw new CustomException(FriendErrorCode.MEMBER_NOT_FOUND);
         return requests.findByPendingKey(FriendRequest.pairKey(me, other))
                 .map(r -> new FriendRelationResponse(other,
                         r.getRequesterId().equals(me) ? FriendRelation.SENT : FriendRelation.RECEIVED, r.getId()))
