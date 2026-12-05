@@ -55,6 +55,7 @@ public class PostEditService implements EditPostUseCase {
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
+    private final MealTimeOverlapGuard overlap;
 
     @Override
     @Transactional
@@ -76,6 +77,9 @@ public class PostEditService implements EditPostUseCase {
         if (c.meetingAt() != null && !meetingAt.isAfter(now))
             throw error(HttpStatus.BAD_REQUEST, "만날 시간이 이미 지났어요. 시간을 다시 골라 주세요.");
 
+        // 시간을 옮겨 내가 참여한 다른 밥약과 겹치면 막는다(N-B1)
+        if (!meetingAt.equals(post.getMeetingAt()))
+            overlap.requireFree(memberId.getId(), meetingAt, postId.getId(), MealTimeOverlapGuard.OVERLAP);
         boolean scheduleChanged = !meetingAt.equals(post.getMeetingAt()) || !location.equals(post.getLocation());
         List<Long> joined = participations.findAllByPostId(postId.getId()).stream()
                 .map(p -> p.getMember().getId()).toList();

@@ -46,6 +46,7 @@ public class JoinRequestService {
     private final ParticipationRepository participations;
     private final JoinRequestRepository requests;
     private final SubscriptionRepository subscriptions;
+    private final com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard overlap;
     private final GetPostUseCase getPost;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -77,6 +78,8 @@ public class JoinRequestService {
         if (!request.getMember().isActive())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "탈퇴했거나 이용이 정지된 회원의 신청입니다.");
         Long member = request.getMember().getId();
+        // 신청한 뒤 같은 시간대 다른 밥약에 들어갔으면 승인하지 않는다(N-B1)
+        overlap.requireFree(member, post.getMeetingAt(), postId, com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.APPLICANT_OVERLAP);
         participations.save(new ParticipationEntity(post, request.getMember()));
         request.decide(JoinRequestStatus.APPROVED, now);
         subscriptions.deleteByPostAndMember(postId, member);

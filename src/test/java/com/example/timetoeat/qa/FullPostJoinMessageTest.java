@@ -46,7 +46,8 @@ class FullPostJoinMessageTest {
                 mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class),
                 mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
                 mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class),
-                mock(com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser.class));
+                mock(com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser.class),
+                mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class));
 
         assertThatThrownBy(() -> manager.apply(new MemberId(1L), new PostId(2L)))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
