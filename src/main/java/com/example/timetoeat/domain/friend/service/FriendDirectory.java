@@ -97,6 +97,97 @@ public class FriendDirectory {
         return isDemoMember(a) && isDemoMember(b);
     }
 
+    /**
+     * 나와 {@link #areFriends}가 참인 회원 전체(30명에서 자르지 않음). 목록의 행마다 areFriends 를 부르던 곳(요청함·뱃지·검색)이
+     * 대신 쓴다. 회원 수와 상관없이 쿼리 약 6개.
+     */
+    public Set<Long> exactFriendIds(Long me) {
+        if (me == null || me <= 0 || !isActiveMember(me)) return Set.of();
+        Set<Long> ids = new HashSet<>(linkedIds(me));
+        if (isDemoMember(me)) {
+            for (MemberEntity m : memberRepo.findByEmailIn(DEMO_EMAILS)) ids.add(m.getId());
+        }
+        ids.remove(me);
+        ids.removeIf(id -> id == null || id <= 0);
+        if (ids.isEmpty()) return Set.of();
+        ids.removeAll(unlinkRepo.findUnlinkedIds(me));
+        ids.removeAll(blockQuery.blockedEitherWay(me));
+        if (ids.isEmpty()) return Set.of();
+        Set<Long> out = new HashSet<>();
+        for (MemberEntity m : memberRepo.findAllById(ids)) if (m.isActive()) out.add(m.getId());
+        return out;
+    }
+
+    /**
+     * 여러 회원 각각의 {@link #friendIdsOf}(같은 규칙·같은 순서·30명 제한). 함께 아는 친구 수를 셀 때 상대마다 friendIdsOf 를
+     * 부르던 N+1 을 없앤다. 회원 수와 상관없이 쿼리 약 6개. 결과 키는 넘긴 회원 id 전부(친구가 없으면 빈 목록).
+     */
+    public Map<Long, List<Long>> friendIdsOfMany(Collection<Long> memberIds) {
+        Set<Long> owners = new LinkedHashSet<>();
+        if (memberIds != null) for (Long id : memberIds) if (id != null) owners.add(id);
+        if (owners.isEmpty()) return Map.of();
+
+        Map<Long, Set<Long>> linked = new HashMap<>();
+        for (Object[] row : referralRepo.findFriendPairsOf(owners)) link(linked, owners, (Long) row[0], (Long) row[1]);
+        for (Object[] row : friendshipRepo.findPairsOf(owners)) link(linked, owners, (Long) row[0], (Long) row[1]);
+        Map<Long, Set<Long>> unlinked = new HashMap<>();
+        for (Object[] row : unlinkRepo.findPairsOf(owners)) link(unlinked, owners, (Long) row[0], (Long) row[1]);
+        Map<Long, Set<Long>> blocked = blockQuery.blockedEitherWayMany(owners);
+
+        // 시연 회원 목록은 한 번만 읽는다. isDemoMember 와 같게 상태와 상관없이 이메일로 판단한다
+        List<MemberEntity> demos = memberRepo.findByEmailIn(DEMO_EMAILS);
+        Set<Long> demoIds = new HashSet<>();
+        for (MemberEntity m : demos) if (m.getId() != null) demoIds.add(m.getId());
+
+        Map<Long, List<Long>> candidatesByOwner = new LinkedHashMap<>();
+        Map<Long, MemberEntity> demoById = new HashMap<>();
+        Set<Long> toLoad = new HashSet<>();
+        for (Long me : owners) {
+            // friendsOf 와 같은 순서로 같은 규칙을 적용한다
+            List<Long> candidates = new ArrayList<>(linked.getOrDefault(me, Set.of()).stream()
+                    .filter(id -> id != null && id > 0 && !id.equals(me))
+                    .sorted(Comparator.reverseOrder())
+                    .toList());
+            Set<Long> fromDemo = new HashSet<>();
+            if (demoIds.contains(me)) {
+                for (MemberEntity m : demos) {
+                    Long id = m.getId();
+                    if (id != null && id > 0 && !id.equals(me) && m.isActive() && !candidates.contains(id)) {
+                        demoById.put(id, m);
+                        fromDemo.add(id);
+                        candidates.add(id);
+                    }
+                }
+            }
+            Set<Long> cut = unlinked.getOrDefault(me, Set.of());
+            Set<Long> blk = blocked.getOrDefault(me, Set.of());
+            candidates = candidates.stream().filter(id -> !cut.contains(id) && !blk.contains(id)).toList();
+            for (Long id : candidates) if (!fromDemo.contains(id)) toLoad.add(id);
+            candidatesByOwner.put(me, candidates);
+        }
+
+        Map<Long, MemberEntity> byId = new HashMap<>();
+        if (!toLoad.isEmpty()) memberRepo.findAllById(toLoad).forEach(m -> byId.put(m.getId(), m));
+        Map<Long, List<Long>> out = new LinkedHashMap<>();
+        for (var e : candidatesByOwner.entrySet()) {
+            List<Long> result = new ArrayList<>(LIMIT);
+            for (Long id : e.getValue()) {
+                if (result.size() >= LIMIT) break;
+                MemberEntity m = byId.containsKey(id) ? byId.get(id) : demoById.get(id);
+                if (m != null && m.isActive()) result.add(id);
+            }
+            out.put(e.getKey(), List.copyOf(result));
+        }
+        return out;
+    }
+
+    /** 쌍 (a, b) 를 owners 에 든 쪽의 상대로 넣는다(양방향). */
+    private static void link(Map<Long, Set<Long>> into, Set<Long> owners, Long a, Long b) {
+        if (a == null || b == null || a.equals(b)) return;
+        if (owners.contains(a)) into.computeIfAbsent(a, k -> new HashSet<>()).add(b);
+        if (owners.contains(b)) into.computeIfAbsent(b, k -> new HashSet<>()).add(a);
+    }
+
     /** 추천·요청 수락 관계 없이 시연 회원끼리라서만 친구인 쌍인지. */
     public boolean isDemoPairOnly(Long a, Long b) {
         return !referralRepo.findFriendIds(a).contains(b) && !friendshipRepo.existsPair(a, b)
