@@ -135,8 +135,24 @@ public class MatchingPostService {
                 .retrieve()
                 .toBodilessEntity()
                 .timeout(java.time.Duration.ofSeconds(4))
+                // Socket 이 다시 뜨는 몇 초 동안 보낸 알림이 사라지지 않게, 연결 실패·5xx·시간 초과만 약 20초 동안 다시 보낸다.
+                // Socket 의 leave 는 같은 요청을 여러 번 받아도 결과가 같다.
+                .retryWhen(reactor.util.retry.Retry.backoff(5, java.time.Duration.ofSeconds(1))
+                        .maxBackoff(java.time.Duration.ofSeconds(8))
+                        .filter(MatchingPostService::retryableLeaveError)
+                        // 다 써도 실패하면 "Retries exhausted" 대신 마지막 원인을 로그에 남긴다
+                        .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
                 .subscribe(
                         r -> log.info("대기실 나가기 알림 성공 {} id={} user={} dissolve={}", path, id, userId, dissolve),
                         e -> log.warn("대기실 나가기 알림 실패 {} id={} user={} msg={}", path, id, userId, e.getMessage()));
+    }
+
+    static boolean retryableLeaveError(Throwable e) {
+        if (e instanceof org.springframework.web.reactive.function.client.WebClientResponseException r) {
+            return r.getStatusCode().is5xxServerError();
+        }
+        return e instanceof org.springframework.web.reactive.function.client.WebClientRequestException
+                || e instanceof java.io.IOException
+                || e instanceof java.util.concurrent.TimeoutException;
     }
 }
