@@ -21,9 +21,9 @@ import java.time.LocalDateTime;
 
 /**
  * 추천 보상(#354). 코드 등록(PENDING)만으로는 주지 않고, 가입한 사람이 등록 뒤 정한 기간 안에 첫 식사 인증 글을 올리면
- * 두 사람에게 쿠폰을 한 장씩 준다(REWARDED). 재고가 없으면 QUALIFIED 로 두고 재고가 생기면 다시 시도한다.
+ * 두 사람에게 쿠폰을 한 장씩 준다(REWARDED). 식사로 확인된 글만 친다(숨김 아님 + 음식 인식 또는 메뉴 고름). 재고가 없으면 QUALIFIED 로 두고 재고가 생기면 다시 시도한다.
  *
- * 부르는 곳: 글 작성 커밋 뒤({@link ReferralRewardListener}), 놓친 건 다시 보기({@link ReferralRewardSweeper}).
+ * 부르는 곳: 글 작성·식사 확인 커밋 뒤({@link ReferralRewardListener}), 놓친 건 다시 보기({@link ReferralRewardSweeper}).
  * 둘이 같은 추천을 동시에 처리해도 추천 행을 먼저 잠그고 상태를 다시 읽으므로 한 번만 지급한다.
  * 쿠폰의 지급 키(REFERRAL:{id}:INVITEE/INVITER)와 유일 제약이 마지막으로 막는다.
  * 잠금 순서는 코드 등록과 같다: 추천 행 → 회원 행.
@@ -73,7 +73,8 @@ public class ReferralRewardService {
         }
         if (ref.getRewardStatus() == ReferralRewardStatus.PENDING) {
             LocalDateTime deadline = deadlineOf(ref);
-            boolean posted = articles.existsByAuthor_IdAndCreatedAtBetween(
+            // 아무 사진이 아니라 식사로 확인된 글만 친다. 사진 인식이 끝나거나 메뉴를 고른 뒤 다시 불린다(MealVerifiedEvent).
+            boolean posted = articles.existsMealVerifiedBetween(
                     ref.getUsedBy().getId(), ref.getUsedAt(), deadline);
             if (!posted) {
                 if (now.isAfter(deadline)) ref.markExpired();

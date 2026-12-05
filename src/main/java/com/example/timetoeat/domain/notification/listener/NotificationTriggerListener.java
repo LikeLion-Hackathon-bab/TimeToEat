@@ -113,6 +113,12 @@ public class NotificationTriggerListener {
         });
     }
 
+    // 챌린지는 식사로 확인된 글만 센다. 사진 인식이 끝나거나 메뉴를 고른 뒤 달성 여부를 다시 본다(E-04).
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(com.example.timetoeat.domain.article.event.MealVerifiedEvent e) {
+        later("meal-verified", () -> recorder.onChallengeProgress(e.authorId()));
+    }
+
     // 글 고치기에서 새로 태그한 사람에게 태그 요청 알림(#423). 글 작성 때와 같은 알림이라 같은 사람에게 두 번 가지 않는다.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(com.example.timetoeat.domain.article.event.ArticleEditedEvent e) {
