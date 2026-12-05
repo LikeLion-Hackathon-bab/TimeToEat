@@ -177,7 +177,7 @@ class FoodInferenceRunnerTest {
     }
 
     @Test
-    void analysisStatusGoesPendingProcessingThenServiceSaves() throws Exception {
+    void analysisStatusGoesProcessingThenServiceSaves() throws Exception {
         var r = runner(List.of());
         CountDownLatch saved = new CountDownLatch(1);
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
@@ -187,7 +187,8 @@ class FoodInferenceRunnerTest {
         assertTrue(saved.await(5, TimeUnit.SECONDS));
 
         var order = inOrder(suggestions);
-        order.verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
+        // PENDING 행은 글 작성 트랜잭션이 만든다. 커밋 뒤 요청 스레드에서 다시 쓰지 않는다(두 번째 DB 연결)
+        verify(suggestions, never()).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
         order.verify(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PROCESSING));
         order.verify(suggestions).saveInference(eq(1L), any(), any()); // SUCCEEDED 는 저장과 같은 트랜잭션
         verify(suggestions, never()).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.FAILED));
@@ -240,13 +241,14 @@ class FoodInferenceRunnerTest {
     void firstStatusRowRaceIsRetriedOnce() throws Exception {
         var r = runner(List.of());
         doThrow(new org.springframework.dao.DataIntegrityViolationException("uk_meal_suggestion_article"))
-                .doNothing().when(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
+                .doNothing().when(suggestions).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PROCESSING));
         when(ai.inferFoodSync(anyLong(), anyLong(), anyString(), any())).thenReturn(food("01011001"));
         CountDownLatch saved = new CountDownLatch(1);
         doAnswer(i -> { saved.countDown(); return true; }).when(suggestions).saveInference(eq(1L), any(), any());
 
         r.submit(1L, 7L, URL, MEAL);
         assertTrue(saved.await(5, TimeUnit.SECONDS));
-        verify(suggestions, times(2)).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PENDING));
+        // 후보 행이 없던 옛 글: 작업 스레드의 첫 상태 기록이 행을 만들다 겹치면 한 번 더 한다
+        verify(suggestions, times(2)).markAnalysis(eq(1L), any(), eq(MealAnalysisStatus.PROCESSING));
     }
 }

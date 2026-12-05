@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class QueryCountIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
 
-    record World(long me, List<Long> friends, long article, long post, long friendPost) {}
+    record World(int n, long me, List<Long> friends, long article, long post, long friendPost) {}
 
     private RequestPostProcessor as(long memberId) {
         var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(memberId, "qa", "qa@qa.test", Role.ROLE_MEMBER));
@@ -90,7 +90,14 @@ class QueryCountIT extends QaIntegrationSupport {
                 jdbc.update("insert into notification(receiver_id,category,type,title,body,is_read,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "ALARM", "POST_LIKED", "좋아요", "좋아요를 눌렀어요", false, now(), now());
             jdbc.update("insert into member_coupon(member_id,type,shop_name,title,condition_text,expires_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "DISCOUNT", "가게", "천원", "만원 이상", LocalDate.now().plusDays(7), now(), now());
         }
-        return new World(me, friends, myArticle, myPost, friendPost);
+        // 받은 친구 요청: 모르는 회원 n명이 나에게 요청. 각자 내 친구 한 명과 친구라 함께 아는 친구가 1명(요청함·검색·추천 N+1 확인)
+        for (int i = 0; i < n; i++) {
+            var s = onboarded(member("요청자" + n + "_" + i));
+            befriend(members.findById(friends.get(i)).orElseThrow(), s);
+            jdbc.update("insert into friend_request (requester_id, receiver_id, status, pending_key, created_at) values (?, ?, 'PENDING', ?, now())",
+                    s.getId(), me, Math.min(s.getId(), me) + ":" + Math.max(s.getId(), me));
+        }
+        return new World(n, me, friends, myArticle, myPost, friendPost);
     }
 
     record Ep(String name, Function<World, String> url) {}
@@ -122,7 +129,12 @@ class QueryCountIT extends QaIntegrationSupport {
                 new Ep("챌린지", w -> "/api/v1/challenges/me"),
                 new Ep("최근 메뉴", w -> "/api/v1/articles/meals/recent"),
                 new Ep("취향", w -> "/api/v1/preferences/me"),
-                new Ep("식사 상태", w -> "/api/v1/members/me/meal-status"));
+                new Ep("식사 상태", w -> "/api/v1/members/me/meal-status"),
+                new Ep("받은 친구 요청", w -> "/api/v1/friends/requests"),
+                new Ep("보낸 친구 요청", w -> "/api/v1/friends/requests?box=sent"),
+                new Ep("친구 요청 수", w -> "/api/v1/friends/requests/count"),
+                new Ep("회원 검색", w -> "/api/v1/members/search?q=요청자" + w.n() + "_"),
+                new Ep("친구 추천", w -> "/api/v1/friends/suggestions"));
         World small = seed(7), big = seed(14);
         StringBuilder out = new StringBuilder("endpoint\tstatus\tsql(7)\tsql(14)\n");
         List<String> grows = new ArrayList<>(), failed = new ArrayList<>();

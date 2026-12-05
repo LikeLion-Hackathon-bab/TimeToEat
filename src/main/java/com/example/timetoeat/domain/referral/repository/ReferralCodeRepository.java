@@ -44,6 +44,10 @@ public interface ReferralCodeRepository extends JpaRepository<ReferralCode, Long
         return ids;
     }
 
+    /** 여러 회원의 추천 관계를 한 번에 읽는다. [초대한 사람 id, 수령한 사람 id] 쌍(수령한 코드만). {@link #findFriendIds}의 묶음판. */
+    @Query("select r.inviter.id, r.usedBy.id from ReferralCode r where r.usedBy is not null and (r.inviter.id in :ids or r.usedBy.id in :ids)")
+    List<Object[]> findFriendPairsOf(@Param("ids") java.util.Collection<Long> memberIds);
+
     /** 이 회원이 등록한 추천 관계(회원당 1개) */
     Optional<ReferralCode> findByUsedBy_Id(Long memberId);
 
