@@ -1,7 +1,6 @@
 package com.example.timetoeat.global.auth.handler;
 
-import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
-import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
+import com.example.timetoeat.domain.member.service.OnboardingStatus;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.global.auth.jwt.JwtService;
 import com.example.timetoeat.global.auth.model.CustomOauth2User;
@@ -23,8 +22,7 @@ import java.io.IOException;
 public class LoginSuccessHandler implements AuthenticationSuccessHandler {
 
     private final JwtService jwtService;
-    private final MemberPreferenceProfileRepository preferenceProfiles;
-    private final MemberFoodPreferenceRepository foodPreferences;
+    private final OnboardingStatus onboardingStatus;
     @org.springframework.beans.factory.annotation.Value("${CLIENT_LOGIN_REDIRECT:https://bab-muk-dang-client.vercel.app/}")
     private String loginRedirect;
 
@@ -59,12 +57,12 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
     /**
      * 가입 입력(이름·선호·알레르기)을 한 번도 저장하지 않은 회원인지.
      * 계정이 이번에 만들어졌는지만 보면, 입력 도중 나갔다가 다시 로그인한 회원이 홈으로 들어간다(#304).
-     * 가입 저장은 취향 프로필 행을 만든다. 그 행 없이 취향만 넣어 둔 회원(시연 계정 등)은 마친 것으로 본다.
+     * 마쳤는지는 OnboardingStatus 한 곳에서 본다.
      */
     private boolean needsOnboarding(CustomOauth2User principal) {
         if (principal.isSignupRequired()) return true;
         Long memberId = principal.getMemberId();
         if (memberId == null) return false;
-        return !preferenceProfiles.existsById(memberId) && !foodPreferences.existsByMember_Id(memberId);
+        return !onboardingStatus.isDone(memberId);
     }
 }

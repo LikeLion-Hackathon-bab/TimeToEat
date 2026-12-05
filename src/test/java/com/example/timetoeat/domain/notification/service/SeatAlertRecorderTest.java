@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinClosed;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened;
 import com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository;
 import org.junit.jupiter.api.Test;
@@ -51,5 +52,21 @@ class SeatAlertRecorderTest {
         var keys = ArgumentCaptor.forClass(String.class);
         verify(notifications, times(2)).notify(eq(3L), eq(NotificationType.SEAT_OPENED), anyString(), anyString(), anyString(), keys.capture());
         assertThat(keys.getAllValues()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void closedRequestSaysWhetherTheOwnerClosedOrTimeRanOut() {
+        var notifications = mock(NotificationCommandService.class);
+        var recorder = new SeatAlertRecorder(notifications, mock(SubscriptionRepository.class), mock(MemberJpaRepository.class),
+                mock(JdbcTemplate.class), Clock.systemDefaultZone());
+
+        recorder.onJoinClosed(new JoinClosed(7L, 70L, 3L, "강남역"));
+        verify(notifications).notify(3L, NotificationType.JOIN_REJECTED, "참가 신청이 마감됐어요",
+                "강남역 공고 모집이 마감돼 이번 신청은 받지 못했어요.", "/matching?tab=announcement", "JOIN_REJECTED:70");
+
+        // #501: 모집 시간이 끝나 닫힌 신청
+        recorder.onJoinClosed(new JoinClosed(7L, 71L, 4L, "강남역", true));
+        verify(notifications).notify(4L, NotificationType.JOIN_REJECTED, "참가 신청이 마감됐어요",
+                "강남역 공고 모집 시간이 끝나 신청이 마감됐어요.", "/matching?tab=announcement", "JOIN_REJECTED:71");
     }
 }
