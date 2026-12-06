@@ -1,0 +1,117 @@
+name: Server ops
+
+# 운영 서버에서 정해진 작업만 손으로 돌린다. AWS 콘솔 없이 배포와 같은 권한(OIDC + SSM)을 쓴다.
+# main 에서만 돈다. 배포(CD)와 같은 concurrency 그룹이라 배포와 겹치지 않고, 서버에서도 배포 잠금(flock)을 잡는다.
+#   food-ai-rebuild   : 서버에 받아 둔 src/timetoeat 코드로 food-ai(ai/food-clip) 이미지를 다시 빌드해 올린다. CD 는 application 만 올린다
+#   stop-grace        : 종료 대기 시간을 socket 30s, application 60s, deploy.sh docker stop -t 60 으로 맞춘다(백업 뒤, 이미 맞으면 그대로)
+#   status            : 컨테이너 상태, 서버 코드 커밋, notification.type 열 타입을 읽기만 한다
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 할 일
+        required: true
+        type: choice
+        options: [status, food-ai-rebuild, stop-grace]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  ops:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: deploy-prod-application
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      TASK: ${{ inputs.task }}
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run on server
+        run: |
+          set -euo pipefail
+          case "$TASK" in
+            status)
+              body='
+          docker compose ps --format "{{.Service}} {{.Status}}"
+          echo "server code: $(git -C src/timetoeat log -1 --format=%h 2>/dev/null || echo unknown)"
+          echo "notification.type: $(docker compose exec -T mysql sh -c '"'"'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N "$MYSQL_DATABASE" -e "select column_type from information_schema.columns where table_schema=database() and table_name=\"notification\" and column_name=\"type\""'"'"' 2>/dev/null)"
+          ' ;;
+            food-ai-rebuild)
+              body='
+          echo "server code: $(git -C src/timetoeat log -1 --format=%h 2>/dev/null || echo unknown)"
+          docker compose build food-ai > /tmp/food-ai-build.log 2>&1 || { tail -n 30 /tmp/food-ai-build.log; exit 1; }
+          tail -n 3 /tmp/food-ai-build.log
+          docker compose up -d food-ai
+          for i in $(seq 1 60); do st=$(docker inspect -f "{{.State.Health.Status}}" $(docker compose ps -q food-ai)); [ "$st" = healthy ] && break; sleep 10; done
+          echo "food-ai: $st"; [ "$st" = healthy ]
+          ' ;;
+            stop-grace)
+              body='
+          D=deploy.sh; TS=$(date -u +%Y%m%dT%H%M%SZ)
+          cp -p docker-compose.yml docker-compose.yml.bak-$TS; cp -p $D $D.bak-$TS
+          python3 - "$D" <<"P"
+          import re, sys
+          lines, out, sec, seen = open("docker-compose.yml").read().split("\n"), [], None, set()
+          want = {"application": "60s", "socket": "30s"}
+          def sections():
+              cur = None
+              for l in lines:
+                  m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", l)
+                  if m: cur = m.group(1)
+                  elif re.match(r"^\S", l): cur = None
+                  yield cur, l
+          sock_has = any(c == "socket" and l.strip().startswith("stop_grace_period:") for c, l in sections())
+          for l in lines:
+              m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", l)
+              if m: sec = m.group(1)
+              elif re.match(r"^\S", l): sec = None
+              if sec in want and l.strip().startswith("stop_grace_period:"):
+                  l = "    stop_grace_period: " + want[sec]; seen.add(sec)
+              out.append(l)
+              if sec == "socket" and not sock_has and "socket" not in seen and l.startswith("    environment:"):
+                  out.append("    # 종료 때 결과 저장 중인 방을 최대 11초씩 기다린다(공고·초대 두 서비스)")
+                  out.append("    stop_grace_period: 30s"); seen.add("socket")
+          assert seen == set(want), seen
+          open("docker-compose.yml", "w").write("\n".join(out))
+          d = open(sys.argv[1]).read()
+          open(sys.argv[1], "w").write(d.replace("docker stop -t 30", "docker stop -t 60"))
+          P
+          docker compose config -q
+          bash -n $D
+          docker compose config --format json | python3 -c "import json,sys; s=json.load(sys.stdin)[\"services\"]; a,b=s[\"application\"].get(\"stop_grace_period\"),s[\"socket\"].get(\"stop_grace_period\"); print(\"stop_grace_period application\",a,\"socket\",b); sys.exit(0 if (a,b)==(\"1m0s\",\"30s\") or (a,b)==(\"60s\",\"30s\") else 1)"
+          grep -n "docker stop -t" $D
+          echo "backup suffix: $TS (컨테이너는 다시 올리지 않는다. 다음 배포부터 적용)"
+          ' ;;
+            *) echo "unknown task"; exit 1 ;;
+          esac
+          script="set -e
+          exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 || { echo 배포 잠금을 못 잡음; exit 9; }
+          cd /opt/babmuckdang
+          ${body}"
+          b64=$(printf '%s\n' "$script" | base64 -w0)
+          cid=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+            --comment "server-ops ${TASK}" --timeout-seconds 600 \
+            --parameters "$(jq -nc --arg c "echo $b64 | base64 -d | bash" '{commands:[$c],executionTimeout:["2100"]}')" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $cid"
+          n=0
+          while :; do
+            s=$(aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$s" in Success|Failed|Cancelled|TimedOut) break;; esac
+            n=$((n + 1)); [ "$n" -ge 220 ] && { echo "SSM 결과를 기다리다 멈춤"; exit 1; }
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text | tail -n 80
+          echo "SSM status: $s"
+          [ "$s" = Success ]
