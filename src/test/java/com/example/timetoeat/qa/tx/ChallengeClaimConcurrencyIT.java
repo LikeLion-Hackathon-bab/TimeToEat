@@ -42,6 +42,7 @@ class ChallengeClaimConcurrencyIT extends QaIntegrationSupport {
             Article a = articles.save(Article.builder().author(m).imageUrl("https://img.example/c.jpg")
                     .mealDate(d).mealTime(LocalTime.NOON).method(UploadMethod.CAMERA).build());
             jdbc.update("update article set created_at=? where id=?", d.atTime(12, 0), a.getId());
+            mealLogged(a.getId(), m.getId());
         }
     }
 

@@ -37,7 +37,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class JoinRequestService {
 
-    public record PendingRequest(Long requestId, Long memberId, String name, String profileImageUrl, LocalDateTime requestedAt) {}
+    /**
+     * 승인제 신청 한 건. 작성자가 고를 수 있게 이미 공개된 프로필 정보만 더한다(N-B7):
+     * bio(내 정보의 소개), meetingCount(지난 확정 밥약 수, 마이페이지와 같은 기준), friend(작성자와 친구인지).
+     * 알레르기·취향·연락처처럼 프로필 상세에서도 가리는 정보는 넣지 않는다.
+     */
+    public record PendingRequest(Long requestId, Long memberId, String name, String profileImageUrl, LocalDateTime requestedAt,
+                                 String bio, long meetingCount, boolean friend) {}
 
     private final PostRepository posts;
     private final LoadPost loadPost;
@@ -50,15 +56,24 @@ public class JoinRequestService {
     private final GetPostUseCase getPost;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final com.example.timetoeat.domain.plans.meeting.CompletedMeetingCounter meetingCounter;
+    private final com.example.timetoeat.domain.friend.service.FriendDirectory friendDirectory;
 
     @Transactional(readOnly = true)
     public List<PendingRequest> pending(Long viewer, long postId) {
         PostEntity post = posts.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
         requireOwner(post, viewer, "신청을 처리할 권한이 없습니다.");
-        return requests.findByPostAndStatus(postId, JoinRequestStatus.PENDING).stream()
+        var pending = requests.findByPostAndStatus(postId, JoinRequestStatus.PENDING);
+        if (pending.isEmpty()) return List.of();
+        // 신청자 수와 상관없이 질의 수가 같게 묶어 읽는다
+        var ids = pending.stream().map(r -> r.getMember().getId()).toList();
+        var counts = meetingCounter.countByMembers(ids, LocalDateTime.now(clock));
+        var friends = new java.util.HashSet<>(friendDirectory.friendIdsOf(viewer));
+        return pending.stream()
                 .map(r -> new PendingRequest(r.getId(), r.getMember().getId(), r.getMember().getUsername(),
-                        r.getMember().getProfileImageUrl(), r.getCreatedAt()))
+                        r.getMember().getProfileImageUrl(), r.getCreatedAt(), r.getMember().getBio(),
+                        counts.getOrDefault(r.getMember().getId(), 0L), friends.contains(r.getMember().getId())))
                 .toList();
     }
 

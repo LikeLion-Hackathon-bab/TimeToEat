@@ -104,8 +104,16 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     // 삭제 권한 확인 (글 작성자인지)
     boolean existsByIdAndAuthor_Id(Long articleId, Long authorId);
 
-    /** 이 기간(양 끝 포함)에 올린 글이 있는지. 추천 보상의 첫 식사 인증 확인(#354) */
-    boolean existsByAuthor_IdAndCreatedAtBetween(Long authorId, java.time.LocalDateTime from, java.time.LocalDateTime to);
+    /**
+     * 이 기간(양 끝 포함)에 식사로 확인된 글이 있는지. 추천 보상의 첫 식사 인증 확인(#354).
+     * 식사로 확인된 글: 숨김이 아니고, 글쓴이 식사 기록이 있다(사진에서 음식을 찾았거나 글쓴이가 메뉴를 고름).
+     */
+    @Query("select case when count(a) > 0 then true else false end from Article a where a.author.id = :authorId "
+            + "and a.createdAt >= :from and a.createdAt <= :to and a.hiddenAt is null "
+            + "and exists (select 1 from MealLog m where m.article = a and m.member.id = :authorId)")
+    boolean existsMealVerifiedBetween(@Param("authorId") Long authorId,
+                                      @Param("from") LocalDateTime fromInclusive,
+                                      @Param("to") LocalDateTime toInclusive);
 
     // 글 ID와 작성자 ID가 모두 일치할 때만 삭제 (삭제 성공 시 1, 없으면 0 반환)
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -120,11 +128,14 @@ public interface ArticleRepository extends JpaRepository<Article, Long> {
     );
 
     /**
-     * [from, to) 사이에 이 회원이 글을 올린 날짜(서울 날짜). 챌린지 7일·월·연속 일수를 한 번에 계산한다.
-     * 날짜마다 count 를 부르면 연속 일수만큼 쿼리가 늘었다(최대 400번 넘게). (author_id, created_at) 색인만 읽는다.
+     * [from, to) 사이에 이 회원이 식사로 확인된 글을 올린 날짜(서울 날짜). 챌린지 7일·월·연속 일수를 한 번에 계산한다.
+     * 날짜마다 count 를 부르면 연속 일수만큼 쿼리가 늘었다(최대 400번 넘게). (author_id, created_at) 색인으로 글을 좁히고
+     * 식사 기록은 유일 키(article_id, member_id)로 본다.
+     * 숨긴 글, 음식이 안 보이고 메뉴도 고르지 않은 글은 세지 않는다(아무 사진으로 보상 받기 막기).
      */
     @Query("select distinct cast(a.createdAt as LocalDate) from Article a "
-            + "where a.author.id = :authorId and a.createdAt >= :from and a.createdAt < :to")
+            + "where a.author.id = :authorId and a.createdAt >= :from and a.createdAt < :to and a.hiddenAt is null "
+            + "and exists (select 1 from MealLog m where m.article = a and m.member.id = :authorId)")
     List<LocalDate> findPostedDates(@Param("authorId") Long authorId,
                                     @Param("from") LocalDateTime fromInclusive,
                                     @Param("to") LocalDateTime toExclusive);

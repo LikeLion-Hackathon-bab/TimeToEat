@@ -21,6 +21,19 @@ public class BlockQueryService {
         return new HashSet<>(blocks.findCounterpartIds(memberId));
     }
 
+    /** 여러 회원 각각의 {@link #blockedEitherWay}. 쿼리 1번. 빠진 회원은 빈 집합. */
+    public java.util.Map<Long, Set<Long>> blockedEitherWayMany(java.util.Collection<Long> memberIds) {
+        java.util.Map<Long, Set<Long>> out = new java.util.HashMap<>();
+        if (memberIds == null || memberIds.isEmpty()) return out;
+        Set<Long> wanted = new HashSet<>(memberIds);
+        for (Object[] row : blocks.findPairsOf(wanted)) {
+            Long blocker = (Long) row[0], blocked = (Long) row[1];
+            if (wanted.contains(blocker)) out.computeIfAbsent(blocker, k -> new HashSet<>()).add(blocked);
+            if (wanted.contains(blocked)) out.computeIfAbsent(blocked, k -> new HashSet<>()).add(blocker);
+        }
+        return out;
+    }
+
     public boolean isBlockedEitherWay(Long a, Long b) {
         if (a == null || b == null || a.equals(b)) return false;
         return blocks.existsBetween(a, b);

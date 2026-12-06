@@ -93,6 +93,7 @@ public class SeatAlertRecorder {
     }
 
     public void onJoinDecided(JoinDecided e) {
+        settleJoinRequested(e.postId(), e.requesterId());
         if (e.approved()) {
             notifications.notify(e.requesterId(), NotificationType.JOIN_APPROVED,
                     "참가 신청이 승인됐어요",
@@ -113,6 +114,7 @@ public class SeatAlertRecorder {
      * 작성자가 고른 결과가 아니라는 걸 문구로 알린다.
      */
     public void onJoinClosed(JoinClosed e) {
+        settleJoinRequested(e.postId(), e.requesterId());
         notifications.notify(e.requesterId(), NotificationType.JOIN_REJECTED,
                 "참가 신청이 마감됐어요",
                 place(e.location()) + (e.timeUp()
@@ -120,6 +122,18 @@ public class SeatAlertRecorder {
                         : "공고 모집이 마감돼 이번 신청은 받지 못했어요."),
                 "/matching?tab=announcement",
                 "JOIN_REJECTED:" + e.requestId());
+    }
+
+    /**
+     * 처리가 끝난 신청의 '참가 신청이 왔어요' 알림을 읽음으로 바꾼다(V-05). 승인·거절했거나 마감·만료로 닫힌 신청인데
+     * 안 읽은 채 남으면 작성자가 눌러도 할 일이 없다. 같은 신청자가 다시 신청해 생긴 알림까지 같은 공고·신청자 기준으로 정리한다.
+     * 다음 신청 알림은 새 신청 id 로 새로 생기므로 막지 않는다.
+     */
+    private void settleJoinRequested(Long postId, Long requesterId) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        jdbc.update("update notification set is_read = true, read_at = ? where type = 'JOIN_REQUESTED' and is_read = false "
+                        + "and dedup_key like ?",
+                now, "JOIN_REQUESTED:" + postId + ":" + requesterId + ":%");
     }
 
     private static String place(String location) {
