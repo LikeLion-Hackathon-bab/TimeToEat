@@ -47,9 +47,15 @@ public class MeetingCancelService {
 
     public enum Outcome { CANCELLED, LEFT, LEFT_AND_CANCELLED }
 
+    private static String textOf(CancelNote note) { return note == null ? null : note.text(); }
+
     /** 공고 밥약 취소. 공고를 올린 사람만. */
     @Transactional
-    public Outcome cancelAnnouncement(Long viewer, long postId) {
+    public Outcome cancelAnnouncement(Long viewer, long postId) { return cancelAnnouncement(viewer, postId, null); }
+
+    /** note: 취소 알림에 붙일 이유(D-12, 없으면 null) */
+    @Transactional
+    public Outcome cancelAnnouncement(Long viewer, long postId, CancelNote note) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var post = posts.findForUpdate(postId).orElseThrow(MeetingCancelService::notFound);
         var ownerId = post.getMember().getId();
@@ -61,7 +67,7 @@ public class MeetingCancelService {
         if (meeting.isCancelled()) return Outcome.CANCELLED;
         requireUpcoming(post.getMeetingAt());
         meeting.cancel(viewer, MeetingStatus.CancelReason.BY_MEMBER, LocalDateTime.now(clock));
-        events.publishEvent(new MeetingCancelled(RoomKind.ANNOUNCEMENT, postId, viewer, false, List.copyOf(members)));
+        events.publishEvent(new MeetingCancelled(RoomKind.ANNOUNCEMENT, postId, viewer, false, List.copyOf(members), textOf(note)));
         return Outcome.CANCELLED;
     }
 
@@ -91,7 +97,10 @@ public class MeetingCancelService {
 
     /** 초대 밥약 취소. 보낸 사람·받은 사람 누구든. */
     @Transactional
-    public Outcome cancelInvitation(Long viewer, long invitationId) {
+    public Outcome cancelInvitation(Long viewer, long invitationId) { return cancelInvitation(viewer, invitationId, null); }
+
+    @Transactional
+    public Outcome cancelInvitation(Long viewer, long invitationId, CancelNote note) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var inv = invitations.findForUpdate(invitationId)
                 .filter(i -> i.getInviter().getId().equals(viewer) || i.getInvitee().getId().equals(viewer))
@@ -101,13 +110,16 @@ public class MeetingCancelService {
         requireUpcoming(meeting.getMeetingAt());
         meeting.cancel(viewer, MeetingStatus.CancelReason.BY_MEMBER, LocalDateTime.now(clock));
         events.publishEvent(new MeetingCancelled(RoomKind.INVITATION, invitationId, viewer, false,
-                List.of(inv.getInviter().getId(), inv.getInvitee().getId())));
+                List.of(inv.getInviter().getId(), inv.getInvitee().getId()), textOf(note)));
         return Outcome.CANCELLED;
     }
 
     /** 그룹 초대 밥약 취소(#441). 초대를 보낸 사람만. */
     @Transactional
-    public Outcome cancelInvitationGroup(Long viewer, long groupId) {
+    public Outcome cancelInvitationGroup(Long viewer, long groupId) { return cancelInvitationGroup(viewer, groupId, null); }
+
+    @Transactional
+    public Outcome cancelInvitationGroup(Long viewer, long groupId, CancelNote note) {
         if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         var group = groups.lock(groupId).orElseThrow(MeetingCancelService::notFound);
         var roster = groups.roster(group);
@@ -118,7 +130,7 @@ public class MeetingCancelService {
         if (meeting.cancelled()) return Outcome.CANCELLED;
         requireUpcoming(meeting.meetingAt());
         groups.cancelMeeting(groupId, viewer, MeetingStatus.CancelReason.BY_MEMBER.name(), LocalDateTime.now(clock));
-        events.publishEvent(new MeetingCancelled(RoomKind.INVITATION_GROUP, groupId, viewer, false, List.copyOf(roster)));
+        events.publishEvent(new MeetingCancelled(RoomKind.INVITATION_GROUP, groupId, viewer, false, List.copyOf(roster), textOf(note)));
         return Outcome.CANCELLED;
     }
 

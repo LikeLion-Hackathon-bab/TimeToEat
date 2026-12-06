@@ -25,6 +25,7 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
     @Query("update MealLog m set m.tsUtc = :tsUtc where m.article.id = :articleId")
     int updateTsByArticleId(@Param("articleId") Long articleId, @Param("tsUtc") Instant tsUtc);
 
+    // 최근 3일 먹은 메뉴 제외용. 확인 안 된 추정 기록도 쓴다(틀려도 메뉴 하나가 잠깐 빠질 뿐이다)
     @Query("select distinct m.code from MealLog m where m.member.id = :memberId and m.tsUtc >= :since")
     List<String> findCodesSince(@Param("memberId") Long memberId, @Param("since") Instant since);
 
@@ -32,11 +33,22 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
             Long memberId, Instant from, Instant to
     );
 
+    /** 여러 회원의 기간 안 식사 기록(최근 순). 조율방 참여자 정보를 한 번에 만들 때 쓴다. 색인 (member_id, ts_utc). */
+    List<MealLog> findAllByMember_IdInAndTsUtcBetweenOrderByTsUtcDesc(
+            java.util.Collection<Long> memberIds, Instant from, Instant to
+    );
+
     /**
-     * 최근에 메뉴별로 먹은 회원 수(나 빼고). 개인 추천에서 기록이 없는 새 계정에게 많이 먹는 메뉴를 앞에 둔다.
+     * 최근에 메뉴별로 먹은 회원 수(나 빼고). 개인 추천 이유 "최근 2주 N명이 먹은 메뉴"에 쓴다.
+     * 사실만 이유로 쓰므로 글쓴이가 확인한 기록(신뢰도 1.0)만 센다. 사진 인식 추정만 있는 기록은 뺀다(#522).
      * 결과 행: [code(String), 회원 수(Long)]
      */
+    default List<Object[]> countEatersSince(Long memberId, Instant since) {
+        return countEatersSince(memberId, since, MealLog.CONFIRMED_CONFIDENCE);
+    }
+
     @Query("select m.code, count(distinct m.member.id) from MealLog m "
-            + "where m.tsUtc >= :since and m.member.id <> :memberId group by m.code")
-    List<Object[]> countEatersSince(@Param("memberId") Long memberId, @Param("since") Instant since);
+            + "where m.tsUtc >= :since and m.member.id <> :memberId and m.confidence >= :minConfidence group by m.code")
+    List<Object[]> countEatersSince(@Param("memberId") Long memberId, @Param("since") Instant since,
+                                    @Param("minConfidence") double minConfidence);
 }

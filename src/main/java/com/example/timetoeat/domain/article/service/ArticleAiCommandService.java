@@ -39,7 +39,7 @@ public class ArticleAiCommandService {
 
     private static final ZoneId KST = ZoneId.of("Asia/Seoul");
     /** 글쓴이가 직접 고른 메뉴의 신뢰도. */
-    static final double CONFIRMED_CONFIDENCE = 1.0;
+    static final double CONFIRMED_CONFIDENCE = MealLog.CONFIRMED_CONFIDENCE;
 
     /** 생성자를 바꾸지 않으려고 따로 받는다(시험이 생성자를 직접 쓴다). */
     private ApplicationEventPublisher events;
@@ -136,15 +136,17 @@ public class ArticleAiCommandService {
     }
 
     private void upsertOne(Article article, Long memberId, AiInferenceUpsertRequest req, Instant tsUtc) {
+        // 외부에서 온 추정값도 확인된 기록(1.0)과 섞이지 않게 자른다
+        double conf = MealLog.inferredConfidence(req.getConfidence());
         mealLogRepository.findByArticle_IdAndMember_Id(article.getId(), memberId)
                 .ifPresentOrElse(log -> {
                     if (log.getTsUtc().isAfter(tsUtc)) return; // 더 최신이면 무시
                     boolean same = req.getCode().equals(log.getCode())
                             && req.getLabel().equals(log.getLabel())
-                            && Double.compare(req.getConfidence(), log.getConfidence()) == 0
+                            && Double.compare(conf, log.getConfidence()) == 0
                             && tsUtc.equals(log.getTsUtc());
                     if (same) return;
-                    log.update(req.getCode(), req.getLabel(), req.getConfidence(), tsUtc);
+                    log.update(req.getCode(), req.getLabel(), conf, tsUtc);
                 }, () -> {
                     var memberRef = em.getReference(MemberEntity.class, memberId);
                     MealLog newLog = MealLog.builder()
@@ -152,7 +154,7 @@ public class ArticleAiCommandService {
                             .member(memberRef) // 태그된 사용자 각각으로 저장
                             .code(req.getCode())
                             .label(req.getLabel())
-                            .confidence(req.getConfidence())
+                            .confidence(conf)
                             .tsUtc(tsUtc)
                             .build();
                     mealLogRepository.save(newLog);

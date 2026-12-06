@@ -60,6 +60,17 @@ class AdminModerationIT extends QaIntegrationSupport {
         return jdbc.queryForObject("select max(id) from report where reporter_id=?", Long.class, reporter.getId());
     }
 
+    /** 알림은 커밋 뒤 알림 스레드에서 만들어진다. 잠깐 기다린다. */
+    private java.util.Map<String, Object> awaitNotification(MemberEntity receiver, String type) throws InterruptedException {
+        for (int i = 0; i < 50; i++) {
+            var rows = jdbc.queryForList("select title, body, url from notification where receiver_id=? and type=?",
+                    receiver.getId(), type);
+            if (!rows.isEmpty()) return rows.get(0);
+            Thread.sleep(100);
+        }
+        throw new AssertionError(type + " 알림이 오지 않았다");
+    }
+
     private String resolveBody(String action, String note, Long version) {
         return "{\"action\":\"" + action + "\"" + (note == null ? "" : ",\"note\":\"" + note + "\"")
                 + (version == null ? "" : ",\"version\":" + version) + "}";
@@ -141,6 +152,14 @@ class AdminModerationIT extends QaIntegrationSupport {
         mvc.perform(post("/api/v1/articles/" + art + "/comments").with(as(a)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"content\":\"hi\"}")).andExpect(status().isNotFound());
 
+        // 쓴 사람에게만 숨김 알림(신고 종류 + 이의 제기 경로). 신고한 사람과 관리자 메모는 알림에 없다(E-05)
+        var hiddenNoti = awaitNotification(b, "CONTENT_HIDDEN");
+        assertEquals("/settings/inquiries/new?appeal=article-" + art, hiddenNoti.get("url"));
+        assertTrue(((String) hiddenNoti.get("body")).startsWith("사유: 음란·선정적인 내용."));
+        assertFalse(((String) hiddenNoti.get("body")).contains("선정적인 사진"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from notification where type='CONTENT_HIDDEN' and receiver_id in (?,?)",
+                Integer.class, a.getId(), c.getId()));
+
         // 이미 처리됨: 409
         mvc.perform(post("/api/v1/admin/reports/" + r1 + "/resolve").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
                 .content(resolveBody("DISMISS", "다시", null))).andExpect(status().isConflict())
@@ -151,6 +170,7 @@ class AdminModerationIT extends QaIntegrationSupport {
                 .content("{\"hidden\":false,\"reason\":\"재검토 결과 문제 없음\"}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.hidden").value(false));
         mvc.perform(get("/api/v1/articles/" + art).with(as(a))).andExpect(status().isOk());
+        assertEquals("/post/" + art, awaitNotification(b, "CONTENT_RESTORED").get("url"));
 
         mvc.perform(get("/api/v1/admin/audit-logs").with(as(adm))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].action").value("CONTENT_RESTORE"))

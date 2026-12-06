@@ -181,7 +181,8 @@ public class NotificationTriggerRecorder {
             String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
             String body = e.tooFewMembers()
                     ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
-                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요.";
+                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요."
+                            + (e.note() == null ? "" : " 이유: " + e.note());
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.cancelledBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_CANCELLED,
@@ -203,6 +204,34 @@ public class NotificationTriggerRecorder {
                         "MEETING_LEFT:" + m.code() + ":" + e.roomId() + ":" + e.leftBy() + ":" + r);
             }
         });
+    }
+
+    // 10-3. 마감 뒤 대기실에서 참여자가 나감(N-B5). 확정 전이라 남은 사람이 모를 수 있어 알린다.
+    // 남은 사람끼리 계속하면 대기실로, 작성자만 남아 다시 모집하거나 대기실이 닫히면 공고 탭으로 보낸다
+    public void onRoomLeft(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft e) {
+        String who = nameOf(e.leftBy());
+        String where = place(e.location());
+        String body;
+        String url;
+        switch (e.outcome()) {
+            case "LEFT_AND_REOPENED" -> {
+                body = who + "님이 나가 " + where + "공고를 다시 모집해요. 자리가 차면 다시 알려 드려요.";
+                url = "/matching?tab=announcement";
+            }
+            case "LEFT_AND_DISSOLVED" -> {
+                body = who + "님이 나가 " + where + "밥약 대기실이 닫혔어요. 만날 시간이 가까워 다시 모집하지 않아요.";
+                url = "/matching?tab=announcement";
+            }
+            default -> {
+                body = who + "님이 " + where + "밥약 대기실에서 나갔어요. 남은 " + e.remaining() + "명이서 계속 정해요.";
+                url = "/announcement/waiting/" + e.postId();
+            }
+        }
+        for (Long r : new LinkedHashSet<>(e.receivers())) {
+            if (Objects.equals(r, e.leftBy())) continue;
+            notifications.notify(r, NotificationType.MEETING_LEFT, "참가자가 대기실에서 나갔어요", body, url,
+                    "ROOM_LEFT:A:" + e.postId() + ":" + e.round() + ":" + e.leftBy() + ":" + r);
+        }
     }
 
     // 11. 식사 약속 시간 도래: 만남 1시간 전 안쪽(아직 안 지남)의 확정 약속. 스케줄러가 1분마다 부른다.
@@ -299,6 +328,37 @@ public class NotificationTriggerRecorder {
                 nameOf(e.receiverId()) + "님이 친구 요청을 수락했어요.",
                 "/friend-profile?memberId=" + e.receiverId(),
                 "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
+    }
+
+    // 운영자가 내 글·댓글을 숨김·복구(E-05). 사유는 신고 종류만 알린다(관리자 메모·신고한 사람은 빼서 보복을 막는다).
+    // 숨김 알림은 이의 제기(문의하기, 내용 미리 채움)로 이끈다. 복구 알림은 글로 이끈다.
+    public void onContentModerated(ContentModerated e) {
+        String what = e.comment() ? "댓글" : "글";
+        if (e.hidden()) {
+            notifications.notify(e.authorId(), NotificationType.CONTENT_HIDDEN,
+                    "내 " + what + "이 운영정책에 따라 숨겨졌어요",
+                    "사유: " + moderationReason(e.reason()) + ". 다른 사람에게 보이지 않아요. 잘못된 조치라면 눌러서 이의를 알려 주세요.",
+                    "/settings/inquiries/new?appeal=" + (e.comment() ? "comment" : "article") + "-" + e.targetId(),
+                    "CONTENT_HIDDEN:" + e.actionId());
+        } else {
+            notifications.notify(e.authorId(), NotificationType.CONTENT_RESTORED,
+                    "내 " + what + "이 다시 보여요",
+                    "운영자가 다시 확인하고 숨김을 풀었어요.",
+                    "/post/" + e.articleId() + (e.comment() ? "?comment=" + e.targetId() : ""),
+                    "CONTENT_RESTORED:" + e.actionId());
+        }
+    }
+
+    static String moderationReason(com.example.timetoeat.domain.report.entity.ReportReason reason) {
+        if (reason == null) return "운영정책 위반";
+        return switch (reason) {
+            case SPAM -> "스팸·광고";
+            case ABUSE -> "욕설·비하·괴롭힘";
+            case SEXUAL -> "음란·선정적인 내용";
+            case FRAUD -> "사기·거래 유도";
+            case PRIVACY -> "개인정보 노출";
+            default -> "운영정책 위반";
+        };
     }
 
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
