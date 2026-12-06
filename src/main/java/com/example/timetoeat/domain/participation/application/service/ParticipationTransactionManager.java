@@ -32,6 +32,7 @@ public class ParticipationTransactionManager {
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
     private final com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser pendingRequests;
+    private final com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard overlap;
 
     /** 만료된 공고면 null(호출한 쪽이 410). */
     @Transactional
@@ -56,6 +57,9 @@ public class ParticipationTransactionManager {
         if (participation.contains(memberId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
         }
+        // 같은 시간대(앞뒤 2시간)에 다른 밥약이 있으면 참여·신청을 막는다(N-B1). 공고 → 회원 순으로 잠근다
+        overlap.requireFree(memberId.getId(), post.getMeetingAt(), post.getPostId().getId(),
+                com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.OVERLAP);
 
         var postRow = postRows.findById(post.getPostId().getId()).orElseThrow();
         if (postRow.isApprovalRequired()) return request(post, postRow, memberId);
