@@ -5,6 +5,7 @@ name: Server ops
 #   food-ai-rebuild   : 서버에 받아 둔 src/timetoeat 코드로 food-ai(ai/food-clip) 이미지를 다시 빌드해 올린다. CD 는 application 만 올린다
 #   stop-grace        : 종료 대기 시간을 socket 30s, application 60s, deploy.sh docker stop -t 60 으로 맞춘다(백업 뒤, 이미 맞으면 그대로)
 #   status            : 컨테이너 상태, 서버 코드 커밋, notification.type 열 타입을 읽기만 한다
+#   backup-stop       : MySQL 백업을 S3 에 올린 뒤 EC2 를 중지한다(종료 아님). 백업이 실패하면 끄지 않는다
 on:
   workflow_dispatch:
     inputs:
@@ -12,7 +13,7 @@ on:
         description: 할 일
         required: true
         type: choice
-        options: [status, food-ai-rebuild, stop-grace]
+        options: [status, food-ai-rebuild, stop-grace, backup-stop]
 
 permissions:
   id-token: write
@@ -92,6 +93,11 @@ jobs:
           grep -n "docker stop -t" $D
           echo "backup suffix: $TS (컨테이너는 다시 올리지 않는다. 다음 배포부터 적용)"
           ' ;;
+            backup-stop)
+              body='
+          bash ops/backup-mysql.sh | tee /tmp/backup-stop.log
+          grep -q "^uploaded s3://" /tmp/backup-stop.log || { echo "S3 업로드 확인 안 됨, 끄지 않음"; exit 1; }
+          ' ;;
             *) echo "unknown task"; exit 1 ;;
           esac
           script="set -e
@@ -115,3 +121,21 @@ jobs:
             --query '[StandardOutputContent,StandardErrorContent]' --output text | tail -n 80
           echo "SSM status: $s"
           [ "$s" = Success ]
+
+      - name: Stop EC2 (backup-stop)
+        if: inputs.task == 'backup-stop'
+        run: |
+          set -euo pipefail
+          # 먼저 API 로 중지한다. 권한이 없으면 종료 동작이 stop 인지 확인된 때만 OS 에서 끈다(terminate 이면 디스크가 지워지므로).
+          if aws ec2 stop-instances --instance-ids "$INSTANCE_ID" --query 'StoppingInstances[0].CurrentState.Name' --output text; then
+            aws ec2 wait instance-stopped --instance-ids "$INSTANCE_ID" && echo "EC2 stopped" || echo "중지 요청은 갔고 상태 확인은 못 함"
+            exit 0
+          fi
+          echo "stop-instances 권한 없음, OS 종료로 진행할지 확인"
+          b=$(aws ec2 describe-instance-attribute --instance-id "$INSTANCE_ID" --attribute instanceInitiatedShutdownBehavior \
+            --query InstanceInitiatedShutdownBehavior.Value --output text) || { echo "종료 동작을 확인할 수 없어 끄지 않음"; exit 1; }
+          echo "instanceInitiatedShutdownBehavior: $b"
+          [ "$b" = stop ] || { echo "stop 이 아니라 끄지 않음"; exit 1; }
+          aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --comment "server-ops shutdown" \
+            --parameters '{"commands":["exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 && shutdown -h +1"]}' --query Command.CommandId --output text
+          echo "1분 뒤 OS 종료(중지)"
