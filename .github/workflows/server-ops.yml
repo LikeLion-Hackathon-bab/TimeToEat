@@ -6,6 +6,8 @@ name: Server ops
 #   stop-grace        : 종료 대기 시간을 socket 30s, application 60s, deploy.sh docker stop -t 60 으로 맞춘다(백업 뒤, 이미 맞으면 그대로)
 #   status            : 컨테이너 상태, 서버 코드 커밋, notification.type 열 타입을 읽기만 한다
 #   backup-stop       : MySQL 백업을 S3 에 올린 뒤 EC2 를 중지한다(종료 아님). 백업이 실패하면 끄지 않는다
+#   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
+#                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +15,7 @@ on:
         description: 할 일
         required: true
         type: choice
-        options: [status, food-ai-rebuild, stop-grace, backup-stop]
+        options: [status, food-ai-rebuild, stop-grace, backup-stop, start]
 
 permissions:
   id-token: write
@@ -38,6 +40,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: Run on server
+        if: inputs.task != 'start'
         run: |
           set -euo pipefail
           case "$TASK" in
@@ -139,3 +142,53 @@ jobs:
           aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --comment "server-ops shutdown" \
             --parameters '{"commands":["exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 && shutdown -h +1"]}' --query Command.CommandId --output text
           echo "1분 뒤 OS 종료(중지)"
+
+      - name: Start EC2 and apply new IP (start)
+        if: inputs.task == 'start'
+        run: |
+          set -euo pipefail
+          aws ec2 start-instances --instance-ids "$INSTANCE_ID" --query 'StartingInstances[0].CurrentState.Name' --output text
+          aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+          IP=$(aws ec2 describe-instances --instance-ids "$INSTANCE_ID" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          NEW=${IP//./-}
+          echo "새 IP: $IP"
+          script="set -e
+          exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 || { echo 배포 잠금을 못 잡음; exit 9; }
+          cd /opt/babmuckdang
+          OLD=\$(grep -oE '[0-9]+-[0-9]+-[0-9]+-[0-9]+\\.sslip\\.io' .env | head -n1 | sed 's/\\.sslip\\.io//')
+          [ -n \"\$OLD\" ] || { echo '.env 에 sslip 주소가 없음'; exit 1; }
+          if [ \"\$OLD\" != $NEW ]; then cp -p .env .env.bak-\$OLD; sed -i \"s/\$OLD\\.sslip\\.io/$NEW.sslip.io/g\" .env; echo \".env: \$OLD -> $NEW\"; else echo '.env 이미 새 IP'; fi
+          docker compose up -d --force-recreate caddy socket application
+          docker compose ps --format '{{.Service}} {{.Status}}'"
+          b64=$(printf '%s\n' "$script" | base64 -w0)
+          # 켜진 직후에는 SSM 에이전트가 아직 등록 전이라 send-command 가 거절될 수 있다
+          for i in $(seq 1 30); do
+            cid=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --comment "server-ops start" \
+              --parameters "$(jq -nc --arg c "echo $b64 | base64 -d | bash" '{commands:[$c],executionTimeout:["900"]}')" \
+              --query Command.CommandId --output text 2>/dev/null) && break
+            sleep 10
+          done
+          [ -n "${cid:-}" ] || { echo "SSM 에 연결 못 함"; exit 1; }
+          while :; do
+            s=$(aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+            case "$s" in Success|Failed|Cancelled|TimedOut) break;; esac
+            sleep 10
+          done
+          aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" \
+            --query '[StandardOutputContent,StandardErrorContent]' --output text | tail -n 40
+          [ "$s" = Success ] || { echo "SSM status: $s"; exit 1; }
+          api=000; ws=000
+          for i in $(seq 1 30); do
+            api=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://api.$NEW.sslip.io/api/v1/members/me/profile" || true)
+            ws=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://ws.$NEW.sslip.io/socket.io/?EIO=4&transport=polling" || true)
+            [ "$api" = 401 ] && [ "$ws" = 200 ] && break
+            sleep 10
+          done
+          echo "api $api (401 이면 정상), ws $ws (200 이면 정상)"
+          {
+            echo "### 새 주소"
+            echo "- API: https://api.$NEW.sslip.io"
+            echo "- WS: wss://ws.$NEW.sslip.io"
+            echo "- 따로 바꿀 것: Client vercel.json rewrite, Vercel VITE_WEBSOCKET_URL, 변수 SMOKE_URL_APPLICATION(TimeToEat)·SMOKE_URL_SOCKET(Socket)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$api" = 401 ] && [ "$ws" = 200 ]
