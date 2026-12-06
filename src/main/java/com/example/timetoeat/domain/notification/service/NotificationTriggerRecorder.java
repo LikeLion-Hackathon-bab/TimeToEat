@@ -330,6 +330,37 @@ public class NotificationTriggerRecorder {
                 "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
     }
 
+    // 운영자가 내 글·댓글을 숨김·복구(E-05). 사유는 신고 종류만 알린다(관리자 메모·신고한 사람은 빼서 보복을 막는다).
+    // 숨김 알림은 이의 제기(문의하기, 내용 미리 채움)로 이끈다. 복구 알림은 글로 이끈다.
+    public void onContentModerated(ContentModerated e) {
+        String what = e.comment() ? "댓글" : "글";
+        if (e.hidden()) {
+            notifications.notify(e.authorId(), NotificationType.CONTENT_HIDDEN,
+                    "내 " + what + "이 운영정책에 따라 숨겨졌어요",
+                    "사유: " + moderationReason(e.reason()) + ". 다른 사람에게 보이지 않아요. 잘못된 조치라면 눌러서 이의를 알려 주세요.",
+                    "/settings/inquiries/new?appeal=" + (e.comment() ? "comment" : "article") + "-" + e.targetId(),
+                    "CONTENT_HIDDEN:" + e.actionId());
+        } else {
+            notifications.notify(e.authorId(), NotificationType.CONTENT_RESTORED,
+                    "내 " + what + "이 다시 보여요",
+                    "운영자가 다시 확인하고 숨김을 풀었어요.",
+                    "/post/" + e.articleId() + (e.comment() ? "?comment=" + e.targetId() : ""),
+                    "CONTENT_RESTORED:" + e.actionId());
+        }
+    }
+
+    static String moderationReason(com.example.timetoeat.domain.report.entity.ReportReason reason) {
+        if (reason == null) return "운영정책 위반";
+        return switch (reason) {
+            case SPAM -> "스팸·광고";
+            case ABUSE -> "욕설·비하·괴롭힘";
+            case SEXUAL -> "음란·선정적인 내용";
+            case FRAUD -> "사기·거래 유도";
+            case PRIVACY -> "개인정보 노출";
+            default -> "운영정책 위반";
+        };
+    }
+
     // 13. 챌린지 달성: 게시글을 올린 뒤 연속 일수가 7의 배수가 된 날, 말일에 그 달을 다 채운 날
     public void onChallengeProgress(Long memberId) {
         LocalDate today = LocalDate.now(clock);

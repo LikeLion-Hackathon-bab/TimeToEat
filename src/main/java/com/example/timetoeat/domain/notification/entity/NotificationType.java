@@ -42,6 +42,10 @@ public enum NotificationType {
     // 친구 요청(#352). 기획 §14.2 밖이지만 받은 요청함으로 이끄는 알림이 필요하다. ENUM 인 DB 는 db/notification_friend_types.sql 로 더한다
     FRIEND_REQUEST_RECEIVED,
     FRIEND_REQUEST_ACCEPTED,
+    /** 운영자가 내 글·댓글을 숨김(E-05). 사유와 이의 제기(문의하기)로 이끈다. 신고한 사람은 알리지 않는다. */
+    CONTENT_HIDDEN,
+    /** 운영자가 숨겼던 내 글·댓글을 다시 보이게 함(E-05). */
+    CONTENT_RESTORED,
 
     // LOCAL_NEWS (§14.3)
     SCHOOL_NEWS,
@@ -61,7 +65,8 @@ public enum NotificationType {
     public NotificationGroup group() {
         return switch (this) {
             case POST_TAGGED, POST_LIKED, COMMENT_CREATED, REPLY_CREATED,
-                 FRIEND_REQUEST_RECEIVED, FRIEND_REQUEST_ACCEPTED -> NotificationGroup.ACTIVITY;
+                 FRIEND_REQUEST_RECEIVED, FRIEND_REQUEST_ACCEPTED,
+                 CONTENT_HIDDEN, CONTENT_RESTORED -> NotificationGroup.ACTIVITY;
             case ANNOUNCEMENT_JOINED, ANNOUNCEMENT_UPDATED, ANNOUNCEMENT_CANCELED, ANNOUNCEMENT_EXPIRED, MATCHING_COMPLETED,
                  SEAT_OPENED, JOIN_REQUESTED, JOIN_APPROVED, JOIN_REJECTED,
                  INVITATION_SENT, INVITATION_ACCEPTED, INVITATION_REJECTED,

@@ -88,6 +88,14 @@ public final class NotificationEvents {
         }
     }
 
+    /**
+     * 운영자가 글·댓글을 숨기거나 다시 보이게 함(E-05). 상태가 실제로 바뀐 때만 발행한다.
+     * comment 면 댓글, articleId 는 댓글이 달린 글. reason 은 신고로 처리했을 때 신고 사유(직접 조치면 null).
+     * actionId 는 감사 기록 id(같은 조치 알림 중복 방지, 다시 숨기면 새 알림).
+     */
+    public record ContentModerated(boolean comment, Long targetId, Long articleId, Long authorId, boolean hidden,
+                                   com.example.timetoeat.domain.report.entity.ReportReason reason, Long actionId) {}
+
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
 

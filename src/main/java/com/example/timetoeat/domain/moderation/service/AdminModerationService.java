@@ -13,13 +13,16 @@ import com.example.timetoeat.domain.moderation.entity.ModerationAction;
 import com.example.timetoeat.domain.moderation.entity.ModerationActionType;
 import com.example.timetoeat.domain.moderation.exception.ModerationErrorCode;
 import com.example.timetoeat.domain.moderation.repository.ModerationActionRepository;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.ContentModerated;
 import com.example.timetoeat.domain.report.entity.Report;
+import com.example.timetoeat.domain.report.entity.ReportReason;
 import com.example.timetoeat.domain.report.entity.ReportStatus;
 import com.example.timetoeat.domain.report.entity.ReportTargetType;
 import com.example.timetoeat.domain.report.repository.ReportRepository;
 import com.example.timetoeat.global.auth.model.Role;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -60,6 +63,7 @@ public class AdminModerationService {
     private final MemberStatusGuard statusGuard;
     private final ModerationTargets targets;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public void requireAdmin(Long adminId) {
@@ -141,7 +145,7 @@ public class AdminModerationService {
             switch (req.action()) {
                 case DISMISS -> log(adminId, ModerationActionType.REPORT_DISMISS, type, targetId,
                         report.getId(), ReportStatus.RECEIVED.name(), ReportStatus.DISMISSED.name(), note, now);
-                case HIDE_CONTENT -> hide(adminId, type, targetId, true, report.getId(), note, now);
+                case HIDE_CONTENT -> hide(adminId, type, targetId, true, report.getId(), report.getReason(), note, now);
                 case SUSPEND_MEMBER -> changeStatus(adminId, report.getTargetMemberId(), MemberStatus.SUSPENDED, report.getId(), note, now);
             }
             reports.flush(); // 미리보기는 JDBC로 읽으므로 바뀐 엔티티를 먼저 DB에 쓴다
@@ -167,7 +171,7 @@ public class AdminModerationService {
         adminGuard.requireAdmin(adminId);
         String reason = clean(req.reason());
         if (reason == null) throw new CustomException(ModerationErrorCode.REASON_REQUIRED);
-        hide(adminId, type, id, req.hidden(), null, reason, LocalDateTime.now(clock));
+        hide(adminId, type, id, req.hidden(), null, null, reason, LocalDateTime.now(clock));
         return targets.preview(type, id);
     }
 
@@ -178,24 +182,37 @@ public class AdminModerationService {
                 .map(AuditLogItem::from);
     }
 
-    private void hide(Long adminId, ReportTargetType type, Long id, boolean hidden, Long reportId, String reason, LocalDateTime now) {
+    private void hide(Long adminId, ReportTargetType type, Long id, boolean hidden, Long reportId, ReportReason reportReason,
+                      String reason, LocalDateTime now) {
         String before;
+        Long authorId;
+        Long articleId;
         switch (type) {
             case ARTICLE -> {
                 Article a = articles.findByIdForUpdate(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
                 before = a.isHidden() ? "HIDDEN" : "VISIBLE";
+                authorId = a.getAuthor().getId();
+                articleId = id;
                 // 숨김 칸만 바꾼다. 엔티티 전체를 저장하면 그 사이 늘어난 좋아요·댓글 수를 옛 값으로 덮는다.
                 articles.updateHiddenAt(id, hidden ? now : null);
             }
             case COMMENT -> {
                 ArticleComment c = comments.findByIdForUpdate(id).orElseThrow(() -> new CustomException(ModerationErrorCode.TARGET_GONE));
                 before = c.isHidden() ? "HIDDEN" : "VISIBLE";
+                authorId = c.getAuthor().getId();
+                articleId = c.getArticle().getId();
                 comments.updateHiddenAt(id, hidden ? now : null);
             }
             default -> throw new CustomException(ModerationErrorCode.ACTION_NOT_ALLOWED);
         }
-        log(adminId, hidden ? ModerationActionType.CONTENT_HIDE : ModerationActionType.CONTENT_RESTORE, type, id, reportId,
-                before, hidden ? "HIDDEN" : "VISIBLE", reason, now);
+        String after = hidden ? "HIDDEN" : "VISIBLE";
+        ModerationAction action = log(adminId, hidden ? ModerationActionType.CONTENT_HIDE : ModerationActionType.CONTENT_RESTORE,
+                type, id, reportId, before, after, reason, now);
+        // 상태가 실제로 바뀐 때만 쓴 사람에게 알린다(E-05). 알림은 커밋 뒤에 만든다(NotificationTriggerListener).
+        if (!before.equals(after)) {
+            events.publishEvent(new ContentModerated(type == ReportTargetType.COMMENT, id, articleId, authorId, hidden,
+                    reportReason, action.getId()));
+        }
     }
 
     private void changeStatus(Long adminId, Long memberId, MemberStatus next, Long reportId, String reason, LocalDateTime now) {
@@ -217,9 +234,9 @@ public class AdminModerationService {
         }
     }
 
-    private void log(Long adminId, ModerationActionType type, ReportTargetType targetType, Long targetId, Long reportId,
-                     String before, String after, String reason, LocalDateTime now) {
-        actions.save(new ModerationAction(adminId, type, targetType, targetId, reportId, before, after, reason, now));
+    private ModerationAction log(Long adminId, ModerationActionType type, ReportTargetType targetType, Long targetId, Long reportId,
+                                 String before, String after, String reason, LocalDateTime now) {
+        return actions.save(new ModerationAction(adminId, type, targetType, targetId, reportId, before, after, reason, now));
     }
 
     private static String clean(String s) {
