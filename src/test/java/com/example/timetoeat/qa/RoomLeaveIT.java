@@ -118,14 +118,23 @@ class RoomLeaveIT extends QaIntegrationSupport {
     }
 
     @Test
-    void reopenWindowNeverPassesTheMeetingTime() throws Exception {
+    void reopenWindowEndsThirtyMinutesBeforeMeeting() throws Exception {
         var owner = member("모집자"); var a = member("가");
-        var meetingAt = seoulNow().plusMinutes(30).truncatedTo(ChronoUnit.MICROS);
+        var meetingAt = seoulNow().plusMinutes(60).truncatedTo(ChronoUnit.MICROS);
         var p = closed(owner, meetingAt);
         join(p, a);
         mvc.perform(delete("/api/v1/participate/" + p.getId()).with(as(a.getId()))).andExpect(status().isNoContent());
         assertEquals(Status.OPEN, reload(p).getStatus());
-        assertEquals(meetingAt, reload(p).getExpiredAt());
+        assertEquals(meetingAt.minusMinutes(30), reload(p).getExpiredAt());
+    }
+
+    @Test
+    void noReopenWhenTooLittleTimeToRecruit() throws Exception {
+        var owner = member("모집자"); var a = member("가");
+        var p = closed(owner, seoulNow().plusMinutes(35));
+        join(p, a);
+        mvc.perform(delete("/api/v1/participate/" + p.getId()).with(as(a.getId()))).andExpect(status().isNoContent());
+        assertEquals(Status.CLOSED, reload(p).getStatus());
     }
 
     @Test

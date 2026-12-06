@@ -123,7 +123,7 @@ class PostEditCancelIT extends QaIntegrationSupport {
         var a = member("작성"); var b = member("참여1"); var c = member("참여2");
         var p = recruit(a, 3);
         join(p, b, c);
-        var earlier = seoulNow().plusMinutes(40); // 모집 마감(2시간 뒤)보다 이르다
+        var earlier = seoulNow().plusMinutes(50); // 모집 마감(2시간 뒤)보다 이르다
         edit(a, p.getId(), "{\"meetingAt\":\"" + earlier.format(MIN) + "\",\"location\":\"역삼역\",\"version\":0}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.location").value("역삼역"))
@@ -131,9 +131,9 @@ class PostEditCancelIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.participants.length()").value(0))
                 .andExpect(jsonPath("$.data.version").value(1));
         assertEquals(0, participationRows(p.getId()));
-        // 모집 마감이 만날 시간보다 늦지 않게 당겨진다
+        // 모집 마감이 만나기 30분 전보다 늦지 않게 당겨진다(N-B2)
         var expiredAt = jdbc.queryForObject("select expired_at from post where id=?", LocalDateTime.class, p.getId());
-        assertFalse(expiredAt.isAfter(earlier), "expiredAt=" + expiredAt);
+        assertFalse(expiredAt.isAfter(earlier.withSecond(0).withNano(0).minusMinutes(30)), "expiredAt=" + expiredAt);
         assertEquals(1, waitNotifications(b.getId(), "ANNOUNCEMENT_UPDATED", 1));
         assertEquals(1, waitNotifications(c.getId(), "ANNOUNCEMENT_UPDATED", 1));
         assertEquals(0, notifications(a.getId(), "ANNOUNCEMENT_UPDATED"));

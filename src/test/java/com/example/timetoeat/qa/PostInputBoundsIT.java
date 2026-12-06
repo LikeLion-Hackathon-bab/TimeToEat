@@ -93,11 +93,15 @@ class PostInputBoundsIT extends QaIntegrationSupport {
     }
 
     @Test
-    void recruitmentEndsAtMeetingTimeWhenItIsWithinTwoHours() throws Exception {
+    void recruitmentEndsThirtyMinutesBeforeMeetingWhenItIsNear() throws Exception {
         long soon = member("곧만남").getId();
-        create(soon, body(at(seoulNow().plusMinutes(30)))).andExpect(status().isCreated());
+        create(soon, body(at(seoulNow().plusMinutes(60)))).andExpect(status().isCreated());
         assertEquals(1, jdbc.queryForObject(
-                "select count(*) from post where member_id=? and expired_at = meeting_at", Integer.class, soon));
+                "select count(*) from post where member_id=? and timestampdiff(minute, expired_at, meeting_at) = 30",
+                Integer.class, soon));
+
+        long tooSoon = member("너무곧").getId();
+        create(tooSoon, body(at(seoulNow().plusMinutes(30)))).andExpect(status().isBadRequest());
 
         long later = member("내일만남").getId();
         create(later, body(meetingAt())).andExpect(status().isCreated());
