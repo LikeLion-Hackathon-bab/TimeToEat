@@ -68,8 +68,10 @@ public class MemberSearchService {
         // 친구를 끊은 상대는 추천하지 않는다(검색으로는 찾을 수 있다)
         Set<Long> unlinked = new HashSet<>(unlinkRepo.findUnlinkedIds(me));
         Map<Long, Integer> mutualCount = new HashMap<>();
+        // 친구마다 friendIdsOf 를 부르던 N+1(친구 30명이면 SQL 약 200개)을 묶음 조회 한 번으로 바꾼다
+        Map<Long, List<Long>> friendsOfFriends = directory.friendIdsOfMany(myFriends);
         for (Long f : myFriends) {
-            for (Long c : directory.friendIdsOf(f)) {
+            for (Long c : friendsOfFriends.getOrDefault(f, List.of())) {
                 if (c.equals(me) || mine.contains(c) || blocked.contains(c) || unlinked.contains(c)) continue;
                 mutualCount.merge(c, 1, Integer::sum);
             }
@@ -96,11 +98,15 @@ public class MemberSearchService {
         if (list.isEmpty()) return List.of();
         Set<Long> mine = new HashSet<>(directory.friendIdsOf(me));
         Map<Long, FriendRequest> pending = pendingByOther(me);
+        // 행마다 areFriends·friendIdsOf 를 부르던 N+1 을 묶음 조회로 바꾼다. 30명에서 잘린 친구도 친구로 보인다(exact)
+        Set<Long> exact = directory.exactFriendIds(me);
+        Map<Long, List<Long>> theirs = mine.isEmpty() ? Map.of()
+                : directory.friendIdsOfMany(list.stream().map(MemberEntity::getId).toList());
         List<MemberCardResponse> out = new ArrayList<>(list.size());
         for (MemberEntity m : list) {
-            // 30명에서 잘린 친구도 친구로 보이게 정확한 확인을 한 번 더 한다
-            boolean friend = mine.contains(m.getId()) || directory.areFriends(me, m.getId());
-            out.add(card(me, m, friend, pending.get(m.getId()), requestService.mutual(mine, m.getId())));
+            boolean friend = mine.contains(m.getId()) || exact.contains(m.getId());
+            out.add(card(me, m, friend, pending.get(m.getId()),
+                    FriendRequestService.mutual(mine, theirs.getOrDefault(m.getId(), List.of()))));
         }
         return out;
     }

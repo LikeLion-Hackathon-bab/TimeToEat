@@ -30,7 +30,9 @@ class ParticipationSaveIT extends QaIntegrationSupport {
         var a = member("a");
         var b = member("b");
         var p = openPost(owner, 3);
-        var other = openPost(owner, 3);
+        // 같은 시간대 밥약은 하나(N-B1): a가 두 공고에 들어가도록 시간대를 띄운다
+        var other = savePost(owner, 3, com.example.timetoeat.domain.post.domain.Status.OPEN,
+                java.time.LocalDateTime.now().plusHours(2), java.time.LocalDateTime.now().plusDays(1).minusHours(3));
         participation.apply(new MemberId(a.getId()), new PostId(p.getId()));
         participation.apply(new MemberId(a.getId()), new PostId(other.getId()));
         var firstRow = rowIds(p.getId()).get(0);

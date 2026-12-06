@@ -1,5 +1,6 @@
 package com.example.timetoeat.infra.ai;
 
+import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import tools.jackson.databind.JsonNode;
@@ -149,7 +150,7 @@ public class HttpAiGateway implements AiGateway {
         String label = n.path("label").asText("").trim();
         if (label.isEmpty()) label = code;
         if (label.length() > MAX_LABEL) label = label.substring(0, MAX_LABEL);
-        double conf = Math.max(0.0, Math.min(1.0, n.path("confidence").asDouble(0.0)));
+        double conf = MealLog.inferredConfidence(n.path("confidence").asDouble(0.0));
         return new FoodCandidate(code, label, conf);
     }
 

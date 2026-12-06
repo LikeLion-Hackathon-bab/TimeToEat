@@ -41,7 +41,7 @@ class LateExpiryClosesRequestsTest {
                 mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class),
                 mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
                 mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class),
-                closer);
+                closer, mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class));
 
         assertThat(manager.apply(new MemberId(2L), PostId.of(9L))).isNull(); // 호출한 쪽이 410
 

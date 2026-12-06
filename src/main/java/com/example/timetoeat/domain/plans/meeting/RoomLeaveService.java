@@ -65,7 +65,9 @@ public class RoomLeaveService {
             return Outcome.LEFT; // 아직 방이 없다
         }
 
-        boolean alone = participations.findAllByPostId(postId).isEmpty();
+        var stay = participations.findAllByPostId(postId).stream().map(p -> p.getMember().getId()).toList();
+        boolean alone = stay.isEmpty();
+        var round = post.getExpiredAt();
         var outcome = Outcome.LEFT;
         if (alone) {
             var now = LocalDateTime.now(clock);
@@ -84,6 +86,12 @@ public class RoomLeaveService {
                 outcome = Outcome.LEFT_AND_DISSOLVED; // 모집할 시간이 없으면 되살리지 않는다(대기실 목록에서도 빠진다)
             }
         }
+        // 남은 사람(작성자 포함)에게 누가 나갔는지 알린다(N-B5). 자리는 다시 모집하지 않는다:
+        // 대기실에서 메뉴·식당을 정하는 중에 새 사람이 들어오면 정하던 것을 다시 해야 한다. 작성자만 남으면 위에서 다시 모집한다
+        var receivers = new java.util.ArrayList<Long>(stay);
+        receivers.add(post.getMember().getId());
+        events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft(
+                postId, viewer, receivers, receivers.size(), outcome.name(), post.getLocation(), round));
         boolean dissolve = alone;
         afterCommit(() -> socket.leaveAnnouncement(postId, viewer, dissolve));
         return outcome;

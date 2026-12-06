@@ -26,6 +26,10 @@ class SecurityAllowlistIT extends QaIntegrationSupport {
         mvc.perform(get("/api/v1/posts")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/meetings/1")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/meetings/invitations/1")).andExpect(status().isUnauthorized());
+        // 초대 링크 미리보기만 열고(A-08), 내 추천 코드 목록은 그대로 닫혀 있다
+        mvc.perform(get("/api/v1/referrals/preview").param("code", "NOPE2345")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/referrals/me")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/v1/referrals/redeem").param("code", "NOPE2345")).andExpect(status().isUnauthorized());
     }
 
     @Test

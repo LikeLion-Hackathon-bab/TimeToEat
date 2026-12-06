@@ -114,6 +114,8 @@ public class SecurityConfig {
                                 "/api/v1/terms",                          // 약관·개인정보 처리방침 본문(가입 전에도 보여야 함)
                                 "/api/v1/ai/support/**"                   // X-AI-KEY (AI 서버)
                         ).permitAll()
+                        // 초대 링크 도착 화면(A-08): 로그인 전에 초대한 사람 닉네임과 코드 상태만 본다. GET만 연다.
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/referrals/preview").permitAll()
                         // Socket → Spring 결과 저장(X-Room-Key). POST만 연다. 같은 경로의 GET 상세는 인증 필요.
                         .requestMatchers(org.springframework.http.HttpMethod.POST,
                                 "/api/v1/meetings/*/result",

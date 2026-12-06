@@ -34,6 +34,13 @@ public class PostCommandService implements PostUseCase {
     private final com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository participations;
     private final com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser pendingRequests;
     private final Clock clock;
+    private MealTimeOverlapGuard overlap;
+
+    /** 같은 시간대 밥약 검사(N-B1). 생성자를 바꾸지 않으려고 따로 받는다(단위 시험이 생성자를 직접 쓴다). */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setOverlapGuard(MealTimeOverlapGuard overlap) {
+        this.overlap = overlap;
+    }
 
     @Override
     public void create(MemberId memberId, CreatePostCommand command) {
@@ -71,6 +78,8 @@ public class PostCommandService implements PostUseCase {
                 command.getLocation(),
                 command.getMessage()
         );
+        // 같은 시간대에 참여한 밥약이 있으면 올리지 않는다(N-B1)
+        if (overlap != null) overlap.requireFree(memberId.getId(), meetingAt, 0L, MealTimeOverlapGuard.OVERLAP);
         Post saved = savePost.save(post);
         if (command.isApprovalRequired()) {
             postRepository.findById(saved.getPostId().getId()).ifPresent(e -> e.requireApproval());

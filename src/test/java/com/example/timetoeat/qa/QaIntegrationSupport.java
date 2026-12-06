@@ -52,6 +52,12 @@ public abstract class QaIntegrationSupport {
     @Autowired protected JdbcTemplate jdbc;
     @MockitoBean protected MatchingPostService socket;
 
+    /** 글을 식사로 확인된 글로 만든다(사진에서 음식을 찾았거나 메뉴를 고른 것처럼 글쓴이 식사 기록을 넣는다). 챌린지·추천 보상은 이런 글만 센다. */
+    protected void mealLogged(long articleId, long memberId) {
+        jdbc.update("insert into meal_log (article_id, member_id, code, label, confidence, ts_utc, created_at, updated_at) "
+                + "values (?, ?, '01014004', '김치찌개', 1.0, now(), now(), now())", articleId, memberId);
+    }
+
     /** 약관(필수·선택 모두)에 지금 버전으로 동의한 회원. 가입 저장·알레르기 저장이 동의를 확인하므로 기본은 동의한 회원이다. */
     protected MemberEntity member(String name) {
         MemberEntity m = memberWithoutAgreements(name);

@@ -30,7 +30,8 @@ class PostListIT extends QaIntegrationSupport {
                 .mapToLong(p -> p.getId()).max().orElseThrow();
         participation.apply(new MemberId(member("참여").getId()), new PostId(first)); // 참여자가 있어야 마감된다(#478)
         postUseCase.close(me, new PostId(first));
-        postUseCase.create(me, new CreatePostCommand(2, LocalDateTime.now().plusDays(1), "역삼역", "두 번째 공고"));
+        // 같은 시간대 밥약은 하나(N-B1): 다른 시간대에 올린다
+        postUseCase.create(me, new CreatePostCommand(2, LocalDateTime.now().plusDays(1).minusHours(3), "역삼역", "두 번째 공고"));
         // 만료 시각이 지났지만 아직 OPEN으로 남은 공고(지연 만료)
         var stale = savePost(owner, 2, Status.OPEN, LocalDateTime.now().minusMinutes(1), LocalDateTime.now().plusDays(1));
 
