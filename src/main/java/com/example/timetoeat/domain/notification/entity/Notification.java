@@ -23,7 +23,9 @@ import java.time.LocalDateTime;
         indexes = {
                 @Index(name = "idx_notification_receiver_category", columnList = "receiver_id, category, id"),
                 // 탈퇴 때 종류별로 지우는 문장이 표 전체를 훑고 잠그지 않게(db/notification_type_index.sql)
-                @Index(name = "idx_notification_type", columnList = "type")
+                @Index(name = "idx_notification_type", columnList = "type"),
+                // 보관 기간이 지난 알림을 오래된 쪽부터 지운다(db/notification_created_index.sql, #582)
+                @Index(name = "idx_notification_created_at", columnList = "created_at")
         },
         uniqueConstraints = @UniqueConstraint(name = "uk_notification_dedup_key", columnNames = "dedup_key")
 )
