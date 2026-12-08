@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.friend.service;
 
 import com.example.timetoeat.domain.friend.dto.response.FriendMealItemResponse;
+import com.example.timetoeat.domain.meal.entity.MealState;
 import com.example.timetoeat.domain.meal.entity.MemberMealStatus;
 import com.example.timetoeat.domain.meal.repository.MemberMealStatusRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
@@ -71,7 +72,7 @@ public class FriendMealQueryService {
         ).toList();
     }
 
-    // 실제 사용자 → 응답 아이템 변환 (4시간 윈도우 계산)
+    // 실제 사용자 → 응답 아이템 변환. 판정은 내 상태 조회와 같은 MealState(4시간 창, 토글 공복 #376)
     private FriendMealItemResponse toItem(MemberEntity m, MemberMealStatus s) {
         // 사진이 없으면 null. 친구 요청 목록 등 다른 API 와 같게 화면 기본 아바타를 쓴다.
         // (예전에는 회원 id 가 들어간 외부 임의 사진 주소를 넣었다. #567)
@@ -79,32 +80,14 @@ public class FriendMealQueryService {
                 ? null
                 : m.getProfileImageUrl();
 
-        LocalDateTime now = LocalDateTime.now(clock);
-        Duration window = Duration.ofHours(4);
-
-        LocalDateTime last = (s == null) ? null : s.getLastMealAt();
-        LocalDateTime manual = (s == null) ? null : s.getManualFastingSince();
-
-        // 토글로 배고파를 켜 두었으면 그 시각부터 공복. 내 상태 조회와 같은 판정(#376)
-        if (s != null && s.isManuallyFasting(now)) {
-            long hours = Duration.between(manual, now).toHours();
-            // 방금(1시간 미만 전) 배고파요로 바꾼 친구가 "0시간 공복이에요"로 보였다. 공복(hungry=true) 카드라
-            // "방금 먹었어요"(식사 중 문구)는 맞지 않고, 기록 없는 공복과 같은 "공복이에요"로 보인다.
-            String label = hours < 1 ? "공복이에요" : hours + "시간 공복이에요";
-            return FriendMealItemResponse.of(m.getId(), m.getUsername(), img, true, label);
-        }
-
-        if (last == null) {
-            return FriendMealItemResponse.of(m.getId(), m.getUsername(), img, true, "공복이에요");
-        }
-
-        LocalDateTime offAt = last.plus(window);
-        if (now.isBefore(offAt)) {
+        MealState state = MealState.of(s, LocalDateTime.now(clock));
+        if (!state.hungry()) {
             return FriendMealItemResponse.of(m.getId(), m.getUsername(), img, false, "방금 먹었어요");
-        } else {
-            long hours = Duration.between(last, now).toHours();
-            return FriendMealItemResponse.of(m.getId(), m.getUsername(), img, true, hours + "시간 공복이에요");
         }
+        // 기록이 없거나 방금(1시간 미만 전) 배고파요로 바꾼 친구는 "0시간 공복이에요"가 아니라 "공복이에요".
+        long hours = state.fastingHours();
+        String label = hours < 1 ? "공복이에요" : hours + "시간 공복이에요";
+        return FriendMealItemResponse.of(m.getId(), m.getUsername(), img, true, label);
     }
 
     // 데모 아이템 생성(부족분 채우기)
