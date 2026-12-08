@@ -74,8 +74,10 @@ public class FriendMealQueryService {
 
     // 실제 사용자 → 응답 아이템 변환. 판정은 내 상태 조회와 같은 MealState(4시간 창, 토글 공복 #376)
     private FriendMealItemResponse toItem(MemberEntity m, MemberMealStatus s) {
+        // 사진이 없으면 null. 친구 요청 목록 등 다른 API 와 같게 화면 기본 아바타를 쓴다.
+        // (예전에는 회원 id 가 들어간 외부 임의 사진 주소를 넣었다. #567)
         String img = (m.getProfileImageUrl() == null || m.getProfileImageUrl().isBlank())
-                ? "https://picsum.photos/seed/avatar" + m.getId() + "/80/80"
+                ? null
                 : m.getProfileImageUrl();
 
         MealState state = MealState.of(s, LocalDateTime.now(clock));
