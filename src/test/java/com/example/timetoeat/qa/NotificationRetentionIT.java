@@ -87,15 +87,25 @@ class NotificationRetentionIT extends QaIntegrationSupport {
 
     @Test
     void sqlFileCreatesTheSameIndexAsTheEntity() {
-        assertEquals(1, createdAtIndexCount(), "엔티티가 만든 인덱스");
-        jdbc.execute("drop index idx_notification_created_at on notification");
-        new ResourceDatabasePopulator(new FileSystemResource("db/notification_created_index.sql")).execute(dataSource);
-        assertEquals(1, createdAtIndexCount(), "SQL 파일이 만든 인덱스");
+        assertEquals(INDEX_COLUMNS, retentionIndexColumns(), "엔티티가 만든 인덱스");
+        jdbc.execute("drop index idx_notification_retention on notification");
+        new ResourceDatabasePopulator(new FileSystemResource("db/notification_retention_index.sql")).execute(dataSource);
+        assertEquals(INDEX_COLUMNS, retentionIndexColumns(), "SQL 파일이 만든 인덱스");
     }
 
-    private int createdAtIndexCount() {
-        return jdbc.queryForObject("select count(distinct index_name) from information_schema.statistics "
-                + "where table_schema = database() and table_name = 'notification' and index_name = 'idx_notification_created_at' "
-                + "and column_name = 'created_at'", Integer.class);
+    /** 읽은 알림만 지울 때도 남길 안 읽은 알림을 훑지 않는다: 색인 앞 두 열이 상수라 범위가 지울 행뿐이다. */
+    @Test
+    void readPurgeUsesTheRetentionIndex() {
+        var plan = jdbc.queryForMap("explain delete from notification where category = 'ALARM' and is_read = 1 "
+                + "and created_at < ? order by created_at limit 500", LocalDateTime.now(clock));
+        assertEquals("idx_notification_retention", plan.get("key"));
+    }
+
+    private static final List<String> INDEX_COLUMNS = List.of("category", "is_read", "created_at");
+
+    private List<String> retentionIndexColumns() {
+        return jdbc.queryForList("select column_name from information_schema.statistics "
+                + "where table_schema = database() and table_name = 'notification' and index_name = 'idx_notification_retention' "
+                + "order by seq_in_index", String.class);
     }
 }

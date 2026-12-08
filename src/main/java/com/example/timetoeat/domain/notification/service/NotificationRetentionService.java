@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit;
  * - 전체 공개 소식(LOCAL_NEWS)은 운영자가 관리하므로 건드리지 않는다.
  *
  * 한 문장에 {@link #CHUNK}행씩, 문장마다 바로 커밋한다(긴 잠금·큰 undo 로그를 피한다). 한 번에 {@link #maxBatches}묶음까지만 하고
- * 남으면 다음 날 이어서 한다. created_at 색인(db/notification_created_index.sql)으로 오래된 쪽부터 짧게 훑는다.
+ * 남으면 다음 날 이어서 한다. (category, is_read, created_at) 색인(db/notification_retention_index.sql)으로
+ * 읽음 여부마다 오래된 쪽부터 지울 행만 훑는다(남길 안 읽은 알림을 다시 훑거나 잠그지 않는다).
  * 서버가 겹쳐 돌아도(배포 중) Redisson 잠금을 기다리지 않고 잡은 쪽만 돈다(PostExpirySweeper 와 같은 방식).
  *
  * 지운 알림의 dedup_key 도 사라진다. 키에 사건 id·회차·날짜가 들어 있어 90일 뒤 같은 사건이 다시 오지 않는다.
@@ -63,35 +64,38 @@ public class NotificationRetentionService {
         try {
             LocalDateTime now = LocalDateTime.now(clock);
             int[] budget = {maxBatches};
-            int unread = purge("created_at < ?", now.minus(UNREAD_RETENTION), budget);
-            int read = purge("created_at < ? and is_read = 1", now.minus(READ_RETENTION), budget);
+            int unread = purge(false, now.minus(UNREAD_RETENTION), budget);
+            int read = purge(true, now.minus(READ_RETENTION), budget);
             if (unread + read > 0)
-                log.info("notification purged read={} unread-or-older={} batchesLeft={}", read, unread, budget[0]);
+                log.info("notification purged read={} unread={} batchesLeft={}", read, unread, budget[0]);
             return unread + read;
         } finally {
             if (lock.isHeldByCurrentThread()) lock.unlock();
         }
     }
 
-    private int purge(String condition, LocalDateTime cutoff, int[] budget) {
+    /** 읽음 여부가 read 이고 cutoff 보다 오래된 알림. 색인 앞 두 열이 같은 값이라 created_at 순서로 지울 행만 훑는다. */
+    private int purge(boolean read, LocalDateTime cutoff, int[] budget) {
         int total = 0;
         while (budget[0] > 0) {
             budget[0]--;
-            int n = jdbc.update("delete from notification where category = 'ALARM' and " + condition
-                    + " order by created_at limit " + CHUNK, cutoff);
+            int n = jdbc.update("delete from notification where category = 'ALARM' and is_read = ? and created_at < ?"
+                    + " order by created_at limit " + CHUNK, read, cutoff);
             total += n;
-            if (n < CHUNK) break;
-            pause();
+            if (n < CHUNK || !pause()) break;
         }
         return total;
     }
 
-    private void pause() {
-        if (pauseMs <= 0) return;
+    /** @return 종료 중(인터럽트)이면 false. 남은 행은 다음 날 지운다. */
+    private boolean pause() {
+        if (pauseMs <= 0) return !Thread.currentThread().isInterrupted();
         try {
             Thread.sleep(pauseMs); // 복제·다른 쓰기에 숨 돌릴 틈을 준다
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            return false;
         }
     }
 }
