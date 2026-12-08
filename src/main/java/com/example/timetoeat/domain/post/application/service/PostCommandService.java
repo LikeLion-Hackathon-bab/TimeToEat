@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.post.application.port.out.SavePost;
 import com.example.timetoeat.domain.post.application.port.out.PublishPostEvent;
 import com.example.timetoeat.domain.post.application.port.in.command.CreatePostCommand;
 import com.example.timetoeat.domain.post.application.port.in.usecase.PostUseCase;
+import com.example.timetoeat.domain.post.domain.CloseReason;
 import com.example.timetoeat.domain.post.domain.Post;
 import com.example.timetoeat.domain.post.domain.RecruitWindow;
 import com.example.timetoeat.domain.post.domain.Status;
@@ -103,10 +104,11 @@ public class PostCommandService implements PostUseCase {
                 .filter(p -> !p.getMember().getId().equals(memberId.getId())).count();
         if (joined == 0) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "참여한 친구가 없어 마감할 수 없어요. 공고를 취소해 주세요.");
-        Post closedPost = post.close();
+        LocalDateTime now = LocalDateTime.now(clock);
+        Post closedPost = post.close(CloseReason.MANUAL, now);
         Post savedPost = savePost.save(closedPost);
         // 기다리던 승인제 신청은 더 받을 수 없으니 닫고, 신청자에게 마감됐다고 알린다(커밋 뒤 발송)
-        pendingRequests.closeAll(postId.getId(), post.getLocation(), false, LocalDateTime.now(clock));
+        pendingRequests.closeAll(postId.getId(), post.getLocation(), false, now);
         publishPostEvent.publish(new PostClosedEvent(savedPost));
         return String.valueOf(savedPost.getPostId().getId());
     }
@@ -117,10 +119,11 @@ public class PostCommandService implements PostUseCase {
         // 다른 스윕이 먼저 마감했으면 이벤트를 다시 내지 않는다(대기실 생성 중복 방지).
         Post post = loadPost.findForUpdate(postId);
         if (post.getStatus() != Status.OPEN) return false;
-        if (post.getExpiredAt().isAfter(LocalDateTime.now())) return false;
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (post.getExpiredAt().isAfter(now)) return false;
         Post savedPost = savePost.save(post.expire());
         // 직접 마감과 같이 기다리던 신청을 닫고 신청자에게 알린다(#501). 참여자가 없어도 닫는다
-        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, LocalDateTime.now(clock));
+        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, now);
         publishPostEvent.publish(new PostExpiredEvent(savedPost, closed));
         return true;
     }

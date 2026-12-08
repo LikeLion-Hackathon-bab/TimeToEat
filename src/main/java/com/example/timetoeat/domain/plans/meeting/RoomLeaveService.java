@@ -11,12 +11,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import com.example.timetoeat.global.event.AfterCommit;
+import com.example.timetoeat.global.event.AfterCommit.NoTransaction;
 
 /**
  * 대기실 "매칭 취소하기"(F46/D13).
@@ -110,7 +110,7 @@ public class RoomLeaveService {
         events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft(
                 postId, viewer, receivers, receivers.size(), outcome.name(), post.getLocation(), round));
         boolean dissolve = alone;
-        afterCommit(() -> socket.leaveAnnouncement(postId, viewer, dissolve));
+        AfterCommit.run(NoTransaction.FAIL, () -> socket.leaveAnnouncement(postId, viewer, dissolve));
         return outcome;
     }
 
@@ -127,12 +127,6 @@ public class RoomLeaveService {
         if (invitationResults.existsById(invitationId))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 확정된 초대입니다.");
         invitations.cancelApproved(invitationId);
-        afterCommit(() -> socket.leaveInvitation(invitationId, viewer));
-    }
-
-    private static void afterCommit(Runnable task) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { task.run(); }
-        });
+        AfterCommit.run(NoTransaction.FAIL, () -> socket.leaveInvitation(invitationId, viewer));
     }
 }
