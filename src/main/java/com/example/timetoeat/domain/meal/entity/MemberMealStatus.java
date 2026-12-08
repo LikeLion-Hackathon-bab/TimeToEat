@@ -5,6 +5,7 @@ import com.example.timetoeat.global.util.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import static jakarta.persistence.FetchType.LAZY;
@@ -66,5 +67,23 @@ public class MemberMealStatus extends BaseTimeEntity {
         if (manualFastingSince == null) return false;
         if (lastMealAt == null || lastMealAt.isAfter(now)) return true;
         return !manualFastingSince.isBefore(lastMealAt);
+    }
+
+    /**
+     * now 시각의 공복 판정. 순서: 토글로 켠 공복 → 식사 기록 없음 → 식사 뒤 {@link MealState#FED_WINDOW} 안 → 공복.
+     * 내 상태 조회와 친구 목록이 이 결과만 쓴다.
+     */
+    public MealState stateAt(LocalDateTime now) {
+        if (isManuallyFasting(now)) {
+            return MealState.fasting(Duration.between(manualFastingSince, now).toMinutes());
+        }
+        if (lastMealAt == null) {
+            return MealState.fasting(0);
+        }
+        LocalDateTime offAt = lastMealAt.plus(MealState.FED_WINDOW);
+        if (now.isBefore(offAt)) {
+            return MealState.fed(Duration.between(now, offAt).toSeconds());
+        }
+        return MealState.fasting(Duration.between(lastMealAt, now).toMinutes());
     }
 }
