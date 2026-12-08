@@ -31,6 +31,9 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class NotificationTriggerListener {
 
     static final long[] RETRY_DELAYS_MS = {500, 2_000};
+    static final int THREADS = 4;
+    /** 종료 때 남은 알림을 기다리는 시간. 종료 시간 합(ShutdownBudgetTest)에 들어간다. */
+    public static final int AWAIT_TERMINATION_SECONDS = 10;
 
     private final NotificationTriggerRecorder recorder;
     private SeatAlertRecorder seats;
@@ -47,11 +50,14 @@ public class NotificationTriggerListener {
         this.retryDelaysMs = retryDelaysMs.clone();
         var ex = new ThreadPoolTaskExecutor();
         ex.setThreadNamePrefix("noti-");
-        ex.setCorePoolSize(2);
-        ex.setMaxPoolSize(4);
+        // ThreadPoolExecutor 는 큐가 가득 차야 core 를 넘어 스레드를 늘린다. core 2 / max 4 는 사실상 2개였다(#566).
+        // 고정 4개로 두고 쉬면 사라지게 한다. 웹 푸시는 AsyncPushSender 가 따로 보내므로 여기서는 DB 저장만 기다린다.
+        ex.setCorePoolSize(THREADS);
+        ex.setMaxPoolSize(THREADS);
+        ex.setAllowCoreThreadTimeOut(true);
         ex.setQueueCapacity(1000);
         ex.setWaitForTasksToCompleteOnShutdown(true);
-        ex.setAwaitTerminationSeconds(10);
+        ex.setAwaitTerminationSeconds(AWAIT_TERMINATION_SECONDS);
         ex.setRejectedExecutionHandler((r, pool) -> log.warn("notification dropped: queue full"));
         ex.initialize();
         this.executor = ex;
