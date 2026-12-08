@@ -45,7 +45,7 @@ class PostExpireClosesRequestsTest {
 
     @Test
     void expiringClosesPendingRequestsBeforePublishing() {
-        when(loadPost.findForUpdate(PostId.of(9L))).thenReturn(post(Status.OPEN, LocalDateTime.now().minusMinutes(1)));
+        when(loadPost.findForUpdate(PostId.of(9L))).thenReturn(post(Status.OPEN, NOW.minusMinutes(1)));
         when(savePost.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(closer.closeAll(9L, "강남역", true, NOW)).thenReturn(2);
 
@@ -59,7 +59,7 @@ class PostExpireClosesRequestsTest {
 
     @Test
     void alreadyClosedPostTouchesNothing() {
-        when(loadPost.findForUpdate(PostId.of(9L))).thenReturn(post(Status.CLOSED, LocalDateTime.now().minusMinutes(1)));
+        when(loadPost.findForUpdate(PostId.of(9L))).thenReturn(post(Status.CLOSED, NOW.minusMinutes(1)));
         assertThat(service.expire(PostId.of(9L))).isFalse();
         verifyNoInteractions(closer, publish);
     }
