@@ -59,7 +59,7 @@ public class PostCommandService implements PostUseCase {
         // 모집 중인 공고는 한 사람당 1개(#461). 나의 공고 시트·마감·취소가 1개 기준이고, 모집이 2시간뿐이라
         // 동시에 두 공고를 모으면 둘 다 지키기 어렵다. 같은 회원의 동시 요청은 회원 행 잠금으로 한 줄로 세운다.
         // 잠금이 이 트랜잭션의 첫 읽기여야 아래 일반 읽기가 먼저 커밋된 공고를 본다(MySQL 반복 읽기 스냅샷은 첫 일반 읽기에서 잡힌다).
-        // 여기서 공고 행을 잠그지 않아야 마감 공고 재오픈(RoomLeaveService: 공고 → 회원 순)과 교착하지 않는다.
+        // 잠금 순서는 회원 → 공고다(MealTimeOverlapGuard). 대기실 나가기·탈퇴도 작성자 회원 행을 먼저 잡는다.
         memberRepository.findByIdForUpdate(memberId.getId())
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.UNAUTHORIZED));
