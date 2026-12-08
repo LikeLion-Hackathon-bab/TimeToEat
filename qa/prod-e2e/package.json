@@ -1,0 +1,9 @@
+{
+  "name": "babmuckdang-prod-e2e",
+  "private": true,
+  "type": "module",
+  "description": "운영 주소에서 시연 회원 3명으로 여러 명 흐름을 화면으로 확인한다(.github/workflows/prod-e2e.yml)",
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}
