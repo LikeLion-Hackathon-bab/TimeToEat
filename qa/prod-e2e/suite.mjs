@@ -102,12 +102,12 @@ async function newPage(label) {
   const where = u => { const k = kind(u); return k === 'api' || k === 'ws' ? k + u.pathname : k; };
   p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; } if (!kind(u) || kind(u).startsWith('other') || kind(u) === 'cdn') return;
     const m = res.request().method(); if (m === 'GET' && res.status() < 400) return;
-    const t = res.request().timing(); console.log('NET', label, m, where(u), res.status(), t.responseEnd > 0 ? Math.round(t.responseEnd) + 'ms' : ''); });
+    console.log('NET', label, m, where(u), res.status()); });
   p.on('request', rq => { if (rq.method() === 'GET') return; let u; try { u = new URL(rq.url()); } catch { return; }
     if (u.pathname.endsWith('/auth/demo-login')) return; console.log('REQ', label, rq.method(), kind(u) ? where(u) : u.pathname); });
   p.on('requestfailed', rq => { let u; try { u = new URL(rq.url()); } catch { return; }
     console.log('NET FAIL', label, rq.method(), kind(u) ? where(u) : u.pathname, (rq.failure() || {}).errorText || ''); });
-  p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/\?[^\s'"]*/g, '?…').slice(0, 200)); });
+  p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/[?#][^\s'"]*/g, '?…').slice(0, 200)); });
   p.on('websocket', ws => ws.on('framereceived', ev => { const raw = String(ev.payload); if (raw.startsWith('44')) console.log('WS refused', label, raw.slice(0, 160)); }));
   p.setDefaultTimeout(20000);
   const goto0 = p.goto.bind(p);
