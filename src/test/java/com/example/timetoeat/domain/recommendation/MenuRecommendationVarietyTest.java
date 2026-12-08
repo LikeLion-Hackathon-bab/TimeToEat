@@ -130,6 +130,8 @@ class MenuRecommendationVarietyTest {
         assertTrue(pizza.profile().a().containsAll(List.of("90020002", "90020007")), "피자는 유제품·밀가루");
         MenuProfiles.Extra gamba = profiles.extras().stream().filter(e -> e.code().equals("93010007")).findFirst().orElseThrow();
         assertTrue(gamba.profile().a().containsAll(List.of("90020005", "90020010")), "감바스는 갑각류와 싫어할 수 있는 비린 해산물 둘 다");
+        MenuProfiles.Extra pork = profiles.extras().stream().filter(e -> e.code().equals("94010001")).findFirst().orElseThrow();
+        assertTrue(pork.profile().a().containsAll(List.of("90020001", "90020007")), "삼겹살은 계란찜·쌈장 때문에 계란·밀가루");
     }
 
     @Test

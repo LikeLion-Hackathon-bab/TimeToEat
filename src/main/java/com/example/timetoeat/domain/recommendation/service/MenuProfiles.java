@@ -95,6 +95,8 @@ public class MenuProfiles {
         }
     }
 
+    private static final java.util.regex.Pattern ALLERGY_CODE = java.util.regex.Pattern.compile("900200(0[1-7])");
+
     private static List<Extra> loadExtras() {
         List<Extra> out = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -104,9 +106,14 @@ public class MenuProfiles {
                 if (line.isBlank() || line.startsWith("#")) continue;
                 String[] f = line.split("\t", -1);
                 if (f.length < 4) throw new IllegalStateException("extra-meals.tsv 칸이 모자라요: " + line);
-                boolean known = f.length >= 5;
+                // 다섯째 칸이 비면 재료를 모르는 메뉴. 재료가 정말 없으면 '-' 로 적는다.
+                boolean known = f.length >= 5 && !f[4].isBlank();
                 List<String> a = new ArrayList<>(codes(f[2]));
-                if (known) for (String c : codes(f[4])) if (!a.contains(c)) a.add(c);
+                if (known && !f[4].trim().equals("-")) for (String c : codes(f[4])) {
+                    if (!ALLERGY_CODE.matcher(c).matches())
+                        throw new IllegalStateException("extra-meals.tsv 재료 코드가 이상해요: " + c + " / " + line);
+                    if (!a.contains(c)) a.add(c);
+                }
                 out.add(new Extra(f[0], f[3].trim(), new Profile(1, codes(f[1]), List.copyOf(a)), known));
             }
         } catch (IOException e) {
