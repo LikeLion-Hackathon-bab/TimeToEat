@@ -15,8 +15,6 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -100,16 +98,7 @@ public class AfterCommitPublisher implements DisposableBean {
                 new String(message.getBody(), StandardCharsets.UTF_8), LocalDateTime.now()));
         Long id = row.getId();
         String routingKey = event.getRoutingKey();
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    dispatch(id, routingKey, message);
-                }
-            });
-        } else {
-            dispatch(id, routingKey, message);
-        }
+        AfterCommit.run(AfterCommit.NoTransaction.RUN_NOW, () -> dispatch(id, routingKey, message));
     }
 
     private void dispatch(Long id, String routingKey, Message message) {

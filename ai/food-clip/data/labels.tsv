@@ -1,522 +1,522 @@
-code	label	en
-01011001	쌀밥	steamed white rice
-01012001	잡곡밥	multigrain rice
-01012002	콩밥	rice cooked with beans
-01012003	보리밥	barley rice
-01012004	돌솥밥	dolsot bap, rice in a hot stone pot
-01013001	감자밥	rice cooked with potatoes
-01013002	곤드레밥	gondeure bap, rice with thistle greens
-01014001	김치볶음밥	kimchi fried rice
-01014002	주먹밥	jumeokbap, Korean rice balls
-01014003	볶음밥	fried rice
-01014004	일반비빔밥	bibimbap, mixed rice with vegetables
-01014005	전주비빔밥	Jeonju bibimbap
-01014006	삼선볶음밥	samseon fried rice with seafood
-01014007	새우볶음밥	shrimp fried rice
-01014008	알밥	albap, rice with fish roe in a stone bowl
-01014009	산채비빔밥	sanchae bibimbap, rice with wild mountain vegetables
-01014010	오므라이스	omurice, omelette over fried rice
-01014011	육회비빔밥	yukhoe bibimbap, bibimbap with raw beef
-01014012	해물볶음밥	seafood fried rice
-01014013	열무비빔밥	yeolmu bibimbap, rice with young radish kimchi
-01015002	불고기덮밥	bulgogi rice bowl
-01015003	소고기국밥	sogogi gukbap, beef soup with rice
-01015004	송이덮밥	pine mushroom rice bowl
-01015005	오징어덮밥	spicy stir-fried squid over rice
-01015006	자장밥	jajangbap, rice with black bean sauce
-01015007	잡채밥	japchae over rice
-01015008	잡탕밥	japtangbap, seafood and vegetable stir-fry over rice
-01015009	장어덮밥	grilled eel rice bowl
-01015010	제육덮밥	jeyuk deopbap, spicy pork over rice
-01015011	짬뽕밥	jjamppong bap, spicy seafood soup with rice
-01015012	순대국밥	sundae gukbap, Korean sausage soup with rice
-01015013	카레라이스	curry rice
-01015014	전주콩나물국밥	Jeonju kongnamul gukbap, bean sprout soup with rice
-01015015	해물덮밥	seafood rice bowl
-01015016	회덮밥	hoedeopbap, raw fish rice bowl with vegetables
-01015017	소머리국밥	someori gukbap, beef head soup with rice
-01015018	돼지국밥	dwaeji gukbap, pork soup with rice
-01015019	하이라이스	hayashi rice, beef stew over rice
-01016001	김치김밥	kimchi gimbap
-01016002	농어초밥	sea bass nigiri sushi
-01016003	문어초밥	octopus nigiri sushi
-01016004	새우초밥	shrimp nigiri sushi
-01016005	새우튀김롤	shrimp tempura roll
-01016006	샐러드김밥	salad gimbap
-01016007	광어초밥	flatfish nigiri sushi
-01016008	소고기김밥	beef gimbap
-01016009	갈비삼각김밥	galbi triangle gimbap
-01016010	연어롤	salmon roll
-01016011	연어초밥	salmon nigiri sushi
-01016012	유부초밥	yubu chobap, inari sushi in fried tofu pockets
-01016013	장어초밥	eel nigiri sushi
-01016014	참치김밥	tuna gimbap
-01016015	참치마요삼각김밥	tuna mayo triangle gimbap
-01016016	충무김밥	chungmu gimbap, plain rice rolls with squid and radish kimchi
-01016017	치즈김밥	cheese gimbap
-01016018	캘리포니아롤	california roll
-01016019	한치초밥	squid nigiri sushi
-01016020	일반김밥	gimbap, Korean seaweed rice roll
-02011001	간자장	ganjajang, noodles with dry black bean sauce
-02011002	굴짬뽕	oyster jjamppong
-02011003	기스면	gisu myeon, chicken noodle soup in clear broth
-02011004	김치라면	kimchi ramyeon
-02011005	김치우동	kimchi udon
-02011006	김치말이국수	kimchi mari guksu, cold noodles in kimchi broth
-02011007	닭칼국수	chicken kalguksu, knife-cut noodle soup
-02011008	들깨칼국수	perilla seed kalguksu
-02011009	떡라면	tteok ramyeon, ramen with rice cakes
-02011010	라면	ramyeon, Korean instant noodles
-02011011	막국수	makguksu, buckwheat noodles
-02011012	메밀국수	cold soba noodles
-02011013	물냉면	mul naengmyeon, cold buckwheat noodles in broth
-02011014	비빔국수	bibim guksu, spicy mixed noodles
-02011015	비빔냉면	bibim naengmyeon, spicy cold noodles
-02011016	삼선우동	samseon udon, seafood udon
-02011017	삼선자장면	samseon jajangmyeon, seafood black bean noodles
-02011018	삼선짬뽕	samseon jjamppong, spicy seafood noodle soup
-02011019	수제비	sujebi, hand-torn dough soup
-02011020	쌀국수	pho, rice noodle soup
-02011021	열무김치국수	yeolmu kimchi guksu, noodles in young radish kimchi broth
-02011023	오일소스스파게티	aglio e olio spaghetti
-02011024	일식우동	udon noodle soup
-02011025	볶음우동	stir-fried udon
-02011027	자장면	jajangmyeon, black bean sauce noodles
-02011028	잔치국수	janchi guksu, warm noodle soup
-02011029	짬뽕	jjamppong, spicy seafood noodle soup
-02011030	짬뽕라면	jjamppong ramyeon
-02011031	쫄면	jjolmyeon, chewy spicy cold noodles
-02011032	치즈라면	cheese ramyeon
-02011033	콩국수	kongguksu, noodles in cold soy milk soup
-02011034	크림소스스파게티	cream sauce spaghetti
-02011035	토마토소스스파게티	tomato sauce spaghetti
-02011036	해물칼국수	seafood kalguksu
-02011037	회냉면	hoe naengmyeon, cold noodles with raw fish
-02011038	떡국	tteokguk, rice cake soup
-02011039	떡만둣국	tteok mandu guk, rice cake and dumpling soup
-02011040	짜장라면	jjapaguri, black bean instant noodles
-02012001	고기만두	meat dumplings
-02012002	군만두	pan-fried dumplings
-02012003	김치만두	kimchi dumplings
-02012004	물만두	boiled dumplings
-02012005	만둣국	mandu guk, dumpling soup
-03011001	게살죽	crab meat rice porridge
-03011002	깨죽	sesame porridge
-03011003	닭죽	chicken rice porridge
-03011004	소고기버섯죽	beef and mushroom rice porridge
-03011005	어죽	fish porridge
-03011006	잣죽	pine nut porridge
-03011007	전복죽	abalone rice porridge
-03011008	참치죽	tuna rice porridge
-03011009	채소죽	vegetable rice porridge
-03011010	팥죽	patjuk, red bean porridge
-03011011	호박죽	hobakjuk, pumpkin porridge
-03012001	콘스프	corn soup
-03012002	토마토스프	tomato soup
-04011001	굴국	oyster soup
-04011002	김치국	kimchi soup
-04011003	달걀국	egg drop soup
-04011004	감자국	potato soup
-04011005	미역국	miyeokguk, seaweed soup
-04011006	바지락조개국	clam soup
-04011007	소고기무국	beef and radish soup
-04011008	소고기미역국	beef seaweed soup
-04011010	순대국	sundae guk, Korean sausage soup
-04011011	어묵국	fish cake soup
-04011012	오징어국	squid soup
-04011013	토란국	taro soup
-04011014	탕국	tangguk, ancestral rite soup
-04011015	홍합미역국	mussel seaweed soup
-04011016	황태해장국	hwangtae haejangguk, dried pollack soup
-04012001	근대된장국	chard soybean paste soup
-04012002	미소된장국	miso soup
-04012003	배추된장국	napa cabbage soybean paste soup
-04012004	뼈다귀해장국	ppyeohaejangguk, pork bone soup
-04012005	선지(해장)국	seonji haejangguk, ox blood soup
-04012006	콩나물국	kongnamul guk, bean sprout soup
-04012007	시금치된장국	spinach soybean paste soup
-04012008	시래기된장국	siraegi doenjangguk, dried radish greens soup
-04012009	쑥된장국	mugwort soybean paste soup
-04012010	아욱된장국	mallow soybean paste soup
-04012011	우거지된장국	ugeoji doenjangguk, cabbage greens soybean soup
-04012012	우거지해장국	ugeoji haejangguk, cabbage greens hangover soup
-04012013	우렁된장국	river snail soybean paste soup
-04013002	갈비탕	galbitang, beef short rib soup
-04013003	감자탕	gamjatang, pork bone and potato stew
-04013004	곰탕	gomtang, beef bone soup
-04013005	매운탕	maeuntang, spicy fish stew
-04013006	꼬리곰탕	kkori gomtang, oxtail soup
-04013007	꽃게탕	kkotgetang, spicy blue crab stew
-04013008	낙지탕	nakji tang, octopus soup
-04013009	내장탕	naejangtang, beef tripe soup
-04013010	닭곰탕	dak gomtang, chicken soup
-04013011	닭볶음탕	dakbokkeumtang, spicy braised chicken
-04013012	지리탕	jiri, clear fish soup
-04013013	도가니탕	doganitang, ox knee soup
-04013014	삼계탕	samgyetang, ginseng chicken soup
-04013015	설렁탕	seolleongtang, ox bone soup
-04013017	알탕	altang, spicy fish roe stew
-04013018	연포탕	yeonpotang, octopus clear soup
-04013019	오리탕	duck stew
-04013020	추어탕	chueotang, loach soup
-04013021	해물탕	haemultang, spicy seafood stew
-04013022	닭개장	dakgaejang, spicy chicken soup
-04013023	육개장	yukgaejang, spicy beef soup
-04013024	뼈해장국	ppyeohaejangguk, pork back-bone soup
-04014001	미역오이냉국	cold seaweed and cucumber soup
-04015001	고등어찌개	mackerel stew
-04015002	꽁치찌개	saury kimchi stew
-04015003	동태찌개	dongtae jjigae, frozen pollack stew
-04016001	부대찌개	budae jjigae, army stew
-04017001	된장찌개	doenjang jjigae, soybean paste stew
-04017002	청국장찌개	cheonggukjang jjigae, fermented soybean stew
-04018001	두부전골	tofu hot pot
-04018002	곱창전골	gopchang jeongol, beef tripe hot pot
-04018003	소고기전골	beef hot pot
-04018004	국수전골	noodle hot pot
-04019001	돼지고기김치찌개	pork kimchi jjigae, kimchi stew
-04019002	버섯찌개	mushroom stew
-04019004	순두부찌개	sundubu jjigae, soft tofu stew
-04019005	콩비지찌개	kongbiji jjigae, ground soybean stew
-04019006	햄김치찌개	ham kimchi stew
-04019007	호박찌개	zucchini stew
-04019008	고추장찌개	gochujang jjigae, red pepper paste stew
-05011001	대구찜	steamed cod
-05011002	도미찜	steamed sea bream
-05011004	문어숙회	sliced boiled octopus
-05011008	아귀찜	agujjim, spicy braised monkfish
-05011010	조기찜	steamed yellow croaker
-05011011	참꼬막	boiled cockles
-05011012	해물찜	haemul jjim, spicy braised seafood
-05012001	소갈비찜	galbijjim, braised beef short ribs
-05012002	돼지갈비찜	braised pork ribs
-05012003	돼지고기수육	bossam, boiled pork slices
-05012004	찜닭	jjimdak, braised chicken with glass noodles
-05012005	족발	jokbal, braised pig trotters
-05013001	달걀찜	gyeran jjim, steamed egg
-06012001	닭갈비	dakgalbi, spicy stir-fried chicken
-06012002	닭꼬치	chicken skewers
-06012003	돼지갈비	dwaeji galbi, grilled pork ribs
-06012004	떡갈비	tteokgalbi, grilled short rib patties
-06012005	불고기	bulgogi
-06012006	소곱창구이	grilled beef intestines
-06012007	소양념갈비구이	grilled marinated beef ribs
-06012008	소불고기	beef bulgogi
-06012009	양념왕갈비	marinated king beef ribs
-06012010	햄버거스테이크	hamburger steak
-06012011	훈제오리	smoked duck slices
-06012012	치킨데리야끼	chicken teriyaki
-06012013	치킨윙	chicken wings
-06013001	더덕구이	grilled deodeok root
-06013002	양배추구이	grilled cabbage
-06013003	두부구이	grilled tofu
-06014001	삼치구이	grilled Spanish mackerel
-07011001	가자미전	pan-fried flounder fillets
-07011002	굴전	oyster pancakes
-07011003	동태전	pan-fried pollack fillets
-07011004	해물파전	haemul pajeon, seafood scallion pancake
-07012001	동그랑땡	donggeurangttaeng, meat patties
-07012002	햄부침	pan-fried ham slices
-07012003	육전	yukjeon, pan-fried beef slices
-07013001	감자전	potato pancake
-07013002	고추전	stuffed chili pepper jeon
-07013003	김치전	kimchi pancake
-07013004	깻잎전	stuffed perilla leaf jeon
-07013005	녹두빈대떡	bindaetteok, mung bean pancake
-07013006	미나리전	water parsley pancake
-07013007	배추전	napa cabbage pancake
-07013008	버섯전	pan-fried mushrooms jeon
-07013009	부추전	buchujeon, chive pancake
-07013010	야채전	vegetable pancake
-07013011	파전	pajeon, scallion pancake
-07013012	호박부침개	zucchini pancake
-07013013	호박전	hobak jeon, pan-fried zucchini slices
-07014001	달걀말이	gyeran mari, rolled omelette
-07014002	두부부침	pan-fried tofu
-07014003	두부전	tofu jeon, battered tofu
-08011001	건새우볶음	stir-fried dried shrimp
-08011002	낙지볶음	nakji bokkeum, spicy stir-fried octopus
-08011003	멸치볶음	stir-fried anchovies
-08011004	어묵볶음	stir-fried fish cake
-08011005	오징어볶음	ojingeo bokkeum, spicy stir-fried squid
-08011006	오징어채볶음	stir-fried dried shredded squid
-08011007	주꾸미볶음	spicy stir-fried webfoot octopus
-08011008	해물볶음	spicy stir-fried seafood
-08012001	감자볶음	stir-fried potato strips
-08012002	김치볶음	stir-fried kimchi
-08012003	깻잎나물볶음	stir-fried perilla leaves
-08012004	느타리버섯볶음	stir-fried oyster mushrooms
-08012005	두부김치	dubu kimchi, tofu with stir-fried kimchi
-08012006	머위나물볶음	stir-fried butterbur greens
-08012007	양송이버섯볶음	stir-fried button mushrooms
-08012008	표고버섯볶음	stir-fried shiitake mushrooms
-08012009	고추잡채	gochu japchae, pepper and pork strips
-08012010	호박볶음	stir-fried zucchini
-08013001	돼지고기볶음	spicy stir-fried pork
-08013002	돼지껍데기볶음	stir-fried pork skin
-08013003	소세지볶음	stir-fried sausages with vegetables
-08013004	순대볶음	stir-fried sundae sausage
-08013005	오리불고기	duck bulgogi
-08013006	오삼불고기	osam bulgogi, squid and pork belly stir-fry
-08014001	떡볶이	tteokbokki, spicy rice cakes
-08014002	라볶이	rabokki, tteokbokki with ramen noodles
-08014003	마파두부	mapo tofu
-09011001	가자미조림	braised flounder
-09011002	갈치조림	galchi jorim, braised cutlassfish
-09011003	고등어조림	braised mackerel with radish
-09011004	꽁치조림	braised saury
-09011005	동태조림	braised pollack
-09011006	북어조림	braised dried pollack
-09011007	조기조림	braised yellow croaker
-09011008	코다리조림	braised half-dried pollack
-09012001	달걀장조림	soy-braised eggs
-09012002	메추리알장조림	soy-braised quail eggs
-09013001	돼지고기메추리알장조림	soy-braised pork with quail eggs
-09013002	소고기메추리알장조림	jangjorim, soy-braised beef with quail eggs
-09014001	고추조림	soy-braised chili peppers
-09014002	감자조림	gamja jorim, soy-braised potatoes
-09014003	우엉조림	ueong jorim, braised burdock root
-09014004	알감자조림	soy-braised baby potatoes
-09015001	(검은)콩조림	kongjaban, sweet braised black beans
-09015002	콩조림	braised soybeans
-09015003	두부고추장조림	tofu braised in red pepper paste
-09016001	땅콩조림	sweet braised peanuts
-10011001	미꾸라지튀김	deep-fried loach
-10011002	새우튀김	fried shrimp tempura
-10011003	생선가스	fish cutlet
-10011004	쥐포튀김	fried dried filefish jerky
-10011005	오징어튀김	fried squid rings
-10012001	닭강정	dakgangjeong, sweet crispy chicken
-10012002	닭튀김	Korean fried chicken
-10012003	돈가스	tonkatsu, pork cutlet
-10012004	모래집튀김	fried chicken gizzards
-10012005	양념치킨	yangnyeom chicken, sweet spicy fried chicken
-10012006	치즈돈가스	cheese pork cutlet
-10012007	치킨가스	chicken cutlet
-10012008	탕수육	tangsuyuk, sweet and sour pork
-10012009	깐풍기	kkanpunggi, spicy garlic fried chicken
-10014001	감자튀김	french fries
-10014002	고구마맛탕	goguma mattang, candied sweet potatoes
-10014003	고구마튀김	sweet potato tempura
-10014004	고추튀김	fried stuffed chili peppers
-10014005	김말이튀김	gimmari, fried seaweed glass noodle rolls
-10014006	채소튀김	vegetable tempura
-11011001	노각무침	seasoned old cucumber salad
-11011002	단무지무침	seasoned yellow pickled radish
-11011003	달래나물무침	seasoned wild chives
-11011004	더덕무침	seasoned deodeok root
-11011005	도라지생채	spicy bellflower root salad
-11011006	도토리묵	dotorimuk, acorn jelly salad
-11011007	마늘쫑무침	seasoned garlic scapes
-11011008	무생채	musaengchae, spicy radish salad
-11011009	무말랭이	seasoned dried radish strips
-11011010	오이생채	spicy cucumber salad
-11011011	파무침	pa muchim, scallion salad
-11012001	상추겉절이	fresh lettuce kimchi salad
-11012002	쑥갓나물무침	seasoned crown daisy greens
-11012003	청포묵무침	mung bean jelly salad
-11012004	해파리냉채	cold jellyfish salad
-11013001	가지나물	seasoned eggplant
-11013002	고사리나물	seasoned bracken fern
-11013003	도라지나물	seasoned bellflower root
-11013004	무나물	seasoned radish strips
-11013005	미나리나물	seasoned water parsley
-11013006	숙주나물	sukju namul, seasoned mung bean sprouts
-11013007	시금치나물	sigeumchi namul, seasoned spinach
-11013009	취나물	seasoned aster greens
-11013010	콩나물	kongnamul, seasoned soybean sprouts
-11013011	고구마줄기나물	seasoned sweet potato stems
-11013012	우거지나물무침	seasoned cabbage greens
-11014001	골뱅이무침	golbaengi muchim, spicy sea snail salad
-11014002	김무침	seasoned seaweed laver
-11014003	미역초무침	seaweed vinegar salad
-11014004	북어채무침	seasoned shredded dried pollack
-11014005	회무침	hoe muchim, spicy raw fish salad
-11014006	쥐치채	seasoned dried filefish strips
-11014007	파래무침	seasoned green laver
-11014008	홍어무침	spicy fermented skate salad
-11014009	골뱅이국수무침	sea snail salad with noodles
-11014010	오징어무침	spicy squid salad
-11015001	잡채	japchae, stir-fried glass noodles
-11015002	탕평채	tangpyeongchae, mung bean jelly salad
-12011001	갓김치	mustard leaf kimchi
-12011002	고들빼기	godeulppaegi kimchi
-12011003	깍두기	kkakdugi, cubed radish kimchi
-12011004	깻잎김치	perilla leaf kimchi
-12011005	나박김치	nabak kimchi, water kimchi
-12011006	동치미	dongchimi, radish water kimchi
-12011007	배추겉절이	fresh napa cabbage kimchi
-12011008	배추김치	baechu kimchi, napa cabbage kimchi
-12011009	백김치	white kimchi
-12011010	부추김치	chive kimchi
-12011011	열무김치	yeolmu kimchi, young radish kimchi
-12011012	열무얼갈이김치	young radish and cabbage kimchi
-12011013	오이소박이	oi sobagi, stuffed cucumber kimchi
-12011014	총각김치	chonggak kimchi, ponytail radish kimchi
-12011015	파김치	green onion kimchi
-13011001	간장게장	ganjang gejang, soy-marinated raw crab
-13011002	마늘쫑장아찌	pickled garlic scapes
-13011003	고추장아찌	pickled chili peppers
-13011004	깻잎장아찌	pickled perilla leaves
-13011005	마늘장아찌	pickled garlic
-13011006	무장아찌	pickled radish
-13011007	양념게장	yangnyeom gejang, spicy marinated raw crab
-13011008	양파장아찌	pickled onions
-13011009	오이지	oiji, pickled cucumbers
-13011010	무피클	pickled radish cubes
-13011011	오이피클	cucumber pickles
-13011012	단무지	danmuji, yellow pickled radish
-13012001	오징어젓갈	ojingeo jeotgal, salted squid
-13012002	명란젓	myeongnan jeot, salted pollack roe
-14011001	생연어	raw salmon sashimi
-14011002	생선물회	mulhoe, cold raw fish soup
-14011004	광어회	flatfish sashimi
-14011005	훈제연어	smoked salmon
-14012001	육회	yukhoe, Korean beef tartare
-14012002	육사시미	yuk sashimi, raw beef slices
-15011001	가래떡	garaetteok, cylinder rice cakes
-15011002	경단	gyeongdan, rice cake balls
-15011003	꿀떡	kkultteok, honey rice cakes
-15011004	시루떡	sirutteok, steamed red bean rice cake
-15011005	메밀전병	memil jeonbyeong, buckwheat crepe rolls
-15011006	찰떡	chaltteok, glutinous rice cake
-15011007	무지개떡	mujigae tteok, rainbow rice cake
-15011008	백설기	baekseolgi, white rice cake
-15011009	송편	songpyeon, half-moon rice cakes
-15011010	수수부꾸미	susu bukkumi, sorghum pancakes
-15011011	수수팥떡	susu pattteok, sorghum red bean balls
-15011012	쑥떡	ssuk tteok, mugwort rice cake
-15011013	약식	yaksik, sweet rice with nuts and dates
-15011014	인절미	injeolmi, rice cake with bean powder
-15011015	절편	jeolpyeon, patterned rice cakes
-15011016	증편	jeungpyeon, fermented rice cake
-15011017	찹쌀떡	chapssaltteok, mochi with red bean filling
-16011001	매작과	maejakgwa, twisted fried cookies
-16011002	다식	dasik, pressed tea cookies
-16011003	약과	yakgwa, honey cookies
-16011004	유과	yugwa, puffed rice crackers
-16011005	산자	sanja, fried rice crackers
-16011006	깨강정	kkaegangjeong, sesame brittle
-91010001	와플	Belgian waffle
-91010002	크로플	croffle, croissant dough pressed in a waffle iron
-91010003	크루아상	croissant
-91010004	식빵	sliced white bread loaf
-91010005	토스트	toast sandwich with egg and ham
-91010006	베이글	bagel with cream cheese
-91010007	소금빵	Korean salt butter roll
-91010008	단팥빵	sweet red bean paste bun
-91010009	크림빵	cream-filled bun
-91010010	소보로빵	Korean streusel bun
-91010011	도넛	glazed doughnut
-91010012	꽈배기	Korean twisted sugar doughnut
-91010013	머핀	muffin
-91010014	스콘	scone
-91010015	바게트	baguette bread
-91010016	마늘빵	garlic bread
-91010017	프렌치토스트	French toast
-91010018	팬케이크	stack of pancakes with syrup
-91010019	붕어빵	bungeoppang, fish-shaped pastry filled with red bean
-91010020	호떡	hotteok, Korean sweet syrup-filled pancake
-91010021	계란빵	gyeranppang, Korean egg bread
-91010022	에그타르트	Portuguese egg tart
-91010023	샌드위치	sandwich
-92010001	생크림케이크	strawberry cream cake
-92010002	치즈케이크	cheesecake
-92010003	초콜릿케이크	chocolate cake
-92010004	마카롱	French macarons
-92010005	쿠키	cookies
-92010006	브라우니	chocolate brownie
-92010007	과일타르트	fruit tart
-92010008	티라미수	tiramisu
-92010009	푸딩	pudding
-92010010	아이스크림	ice cream
-92010011	빙수	bingsu, Korean shaved ice dessert with fruit
-92010012	팥빙수	patbingsu, shaved ice with sweet red beans
-92010013	츄러스	churros
-92010014	탕후루	tanghulu, candied fruit on a skewer
-92010015	크레페	crepe
-92010016	요거트볼	yogurt bowl with granola and fruit
-92010017	아메리카노	iced americano coffee
-92010018	카페라테	cafe latte coffee
-92010019	버블티	bubble tea with tapioca pearls
-92010020	과일	fresh cut fruit
-93010001	피자	pizza
-93010002	햄버거	hamburger
-93010003	핫도그	hot dog
-93010004	스테이크	grilled beef steak
-93010005	리조또	risotto
-93010006	라자냐	lasagna
-93010007	감바스	gambas al ajillo, shrimp cooked in garlic olive oil
-93010008	로제파스타	rose pasta with creamy tomato sauce
-93010009	타코	tacos
-93010010	부리또	burrito
-93010011	오믈렛	omelette
-93010012	브런치플레이트	brunch plate with eggs, sausage and toast
-93010013	필라프	pilaf
-94010001	삼겹살	grilled pork belly, samgyeopsal
-94010002	목살구이	grilled pork neck
-94010003	항정살	grilled pork jowl
-94010004	차돌박이	grilled thin-sliced beef brisket
-94010005	소고기구이	grilled beef sirloin on a table grill
-94010006	양꼬치	lamb skewers
-94010007	막창구이	grilled pork large intestine
-94010008	닭발	spicy chicken feet
-94010009	보쌈	bossam, boiled pork slices with kimchi wraps
-95010001	순대	sundae, Korean blood sausage
-95010002	꼬치어묵	fish cake skewers in broth
-95010003	모둠튀김	assorted Korean fried snacks
-95010004	도시락	Korean lunch box
-95010005	컵밥	cup rice bowl
-96010001	라멘	Japanese ramen noodle soup
-96010002	규동	gyudon, Japanese beef rice bowl
-96010003	가츠동	katsudon, pork cutlet rice bowl
-96010004	텐동	tendon, tempura rice bowl
-96010005	연어덮밥	salmon rice bowl
-96010006	모둠초밥	assorted sushi platter
-96010007	오코노미야키	okonomiyaki
-96010008	타코야키	takoyaki octopus balls
-96010009	돈부리	donburi rice bowl
-96010010	샤브샤브	shabu-shabu hot pot
-97010001	마라탕	malatang, spicy Sichuan hot pot soup
-97010002	마라샹궈	mala xiang guo, spicy stir-fried pot
-97010003	꿔바로우	guobaorou, crispy sweet and sour pork
-97010004	샤오롱바오	xiaolongbao soup dumplings
-97010005	훠궈	Chinese hot pot
-97010006	팟타이	pad thai
-97010007	분짜	bun cha, Vietnamese grilled pork with noodles
-97010008	반미	banh mi sandwich
-97010009	나시고렝	nasi goreng fried rice
-97010010	똠얌꿍	tom yum goong soup
-97010011	인도커리	Indian curry with naan
-97010012	월남쌈	Vietnamese rice paper rolls
-97010013	양장피	yangjangpi, Korean-Chinese cold seafood salad with mustard sauce
-98010001	샐러드	green salad
-98010002	닭가슴살샐러드	chicken breast salad
-98010003	포케	poke bowl
-98010004	연어샐러드	salmon salad
-93010014	까르보나라	spaghetti carbonara with egg yolk, cheese and bacon
-93010015	봉골레파스타	spaghetti alle vongole with clams, garlic and olive oil
-93010016	바질페스토파스타	pasta with green basil pesto sauce
-93010017	트러플크림파스타	creamy pasta with black truffle
-93010018	명란크림파스타	creamy pasta with spicy cod roe
-93010019	뇨끼	potato gnocchi in sauce
-93010020	마르게리타피자	margherita pizza with tomato, mozzarella and basil
-93010021	페퍼로니피자	pepperoni pizza
-93010022	고르곤졸라피자	gorgonzola cheese pizza served with honey
-93010023	화덕피자	Neapolitan wood-fired pizza with charred crust
-93010024	콤비네이션피자	combination supreme pizza with sausage, peppers and olives
-93010026	그라탕	baked cheese gratin
-93010027	빠에야	Spanish seafood paella in a pan
-96010011	규카츠	gyukatsu, breaded deep-fried beef cutlet, rare inside
-96010012	히레카츠	hire katsu, breaded pork tenderloin cutlet
-96010013	냉모밀	cold soba buckwheat noodles with dipping sauce
-96010014	카레우동	curry udon noodle soup
-96010015	카츠카레	Japanese curry rice with pork cutlet
-96010016	야키소바	yakisoba, Japanese stir-fried noodles
-96010017	츠케멘	tsukemen, ramen noodles dipped in thick broth
-96010018	마제소바	mazesoba, brothless ramen with toppings and egg yolk
-96010019	부타동	butadon, grilled pork rice bowl
-96010020	가라아게	karaage, Japanese fried chicken
-96010021	카이센동	kaisendon, raw seafood rice bowl
-96010022	오야코동	oyakodon, chicken and egg rice bowl
-98010005	시저샐러드	caesar salad with romaine, croutons and parmesan
+code	label	en	ko	rom	desc
+01011001	쌀밥	steamed white rice	쌀밥	ssalbap	a bowl of plain fluffy white steamed rice
+01012001	잡곡밥	multigrain rice	잡곡밥	japgokbap	a bowl of purple-brown rice mixed with grains and beans
+01012002	콩밥	rice cooked with beans	콩밥	kongbap	a bowl of white rice dotted with black or brown beans
+01012003	보리밥	barley rice	보리밥	boribap	a bowl of rice with pale barley grains, often with vegetables to mix
+01012004	돌솥밥	dolsot bap, rice in a hot stone pot	돌솥밥	dolsotbap	rice with chestnuts, beans and vegetables in a black hot stone pot
+01013001	감자밥	rice cooked with potatoes	감자밥	gamjabap	a bowl of rice with yellow potato cubes
+01013002	곤드레밥	gondeure bap, rice with thistle greens	곤드레밥	gondeurebap	rice mixed with dark green dried thistle greens, served with soy sauce
+01014001	김치볶음밥	kimchi fried rice	김치볶음밥	kimchi bokkeumbap	red-orange fried rice with chopped kimchi topped with a fried egg
+01014002	주먹밥	jumeokbap, Korean rice balls	주먹밥	jumeokbap	round rice balls coated with seaweed flakes and sesame
+01014003	볶음밥	fried rice	볶음밥	bokkeumbap	fried rice with egg, diced carrot and green onion on a plate
+01014004	일반비빔밥	bibimbap, mixed rice with vegetables	비빔밥	bibimbap	a bowl of rice topped with colorful vegetables, egg and red gochujang
+01014005	전주비빔밥	Jeonju bibimbap	전주비빔밥	jeonju bibimbap	a brass bowl of rice with neatly arranged colorful vegetables, egg yolk and beef
+01014006	삼선볶음밥	samseon fried rice with seafood	삼선볶음밥	samseon bokkeumbap	Chinese-style fried rice with shrimp, squid and egg, with black bean sauce on the side
+01014007	새우볶음밥	shrimp fried rice	새우볶음밥	saeu bokkeumbap	fried rice with pink shrimp, egg and peas on a plate
+01014008	알밥	albap, rice with fish roe in a stone bowl	알밥	albap	a hot stone bowl of rice topped with orange and green fish roe and vegetables
+01014009	산채비빔밥	sanchae bibimbap, rice with wild mountain vegetables	산채비빔밥	sanchae bibimbap	a bowl of rice topped with brown and green seasoned wild greens
+01014010	오므라이스	omurice, omelette over fried rice	오므라이스	omeuraiseu	a yellow omelette covering fried rice with ketchup or demi-glace sauce
+01014011	육회비빔밥	yukhoe bibimbap, bibimbap with raw beef	육회비빔밥	yukhoe bibimbap	rice bowl with vegetables topped with red raw beef strips and egg yolk
+01014012	해물볶음밥	seafood fried rice	해물볶음밥	haemul bokkeumbap	fried rice with shrimp, squid and mussels
+01014013	열무비빔밥	yeolmu bibimbap, rice with young radish kimchi	열무비빔밥	yeolmu bibimbap	a bowl of rice with green young radish kimchi and red pepper paste
+01015002	불고기덮밥	bulgogi rice bowl	불고기덮밥	bulgogi deopbap	rice topped with brown sweet soy marinated beef and onions
+01015003	소고기국밥	sogogi gukbap, beef soup with rice	소고기국밥	sogogi gukbap	a bowl of red spicy beef soup with radish and rice
+01015004	송이덮밥	pine mushroom rice bowl	송이덮밥	songi deopbap	rice topped with sliced pine mushrooms in a glossy sauce
+01015005	오징어덮밥	spicy stir-fried squid over rice	오징어덮밥	ojingeo deopbap	rice topped with red spicy stir-fried squid and vegetables
+01015006	자장밥	jajangbap, rice with black bean sauce	자장밥	jajangbap	rice covered with thick glossy black bean sauce with diced pork and onion
+01015007	잡채밥	japchae over rice	잡채밥	japchaebap	rice served with glossy glass noodles stir-fried with vegetables
+01015008	잡탕밥	japtangbap, seafood and vegetable stir-fry over rice	잡탕밥	japtangbap	rice with thick brown sauce of seafood and vegetables, Chinese-style
+01015009	장어덮밥	grilled eel rice bowl	장어덮밥	jangeo deopbap	rice topped with glossy brown grilled eel fillets
+01015010	제육덮밥	jeyuk deopbap, spicy pork over rice	제육덮밥	jeyuk deopbap	rice topped with red spicy stir-fried pork slices
+01015011	짬뽕밥	jjamppong bap, spicy seafood soup with rice	짬뽕밥	jjamppongbap	a bowl of red spicy seafood broth with mussels and vegetables, served with rice
+01015012	순대국밥	sundae gukbap, Korean sausage soup with rice	순대국밥	sundae gukbap	a bowl of milky white pork broth with dark blood sausage slices and offal, with rice on the side
+01015013	카레라이스	curry rice	카레라이스	kare raiseu	rice with thick yellow curry sauce with potato and carrot cubes
+01015014	전주콩나물국밥	Jeonju kongnamul gukbap, bean sprout soup with rice	전주콩나물국밥	kongnamul gukbap	an earthen bowl of clear bean sprout soup with rice and an egg
+01015015	해물덮밥	seafood rice bowl	해물덮밥	haemul deopbap	rice topped with seafood in thick sauce
+01015016	회덮밥	hoedeopbap, raw fish rice bowl with vegetables	회덮밥	hoedeopbap	a bowl of rice with raw fish cubes, lettuce and vegetables with red sauce
+01015017	소머리국밥	someori gukbap, beef head soup with rice	소머리국밥	someori gukbap	a bowl of clear beef broth with sliced beef head meat and rice
+01015018	돼지국밥	dwaeji gukbap, pork soup with rice	돼지국밥	dwaeji gukbap	a bowl of milky white pork bone broth with sliced pork and rice
+01015019	하이라이스	hayashi rice, beef stew over rice	하이라이스	hayashi raiseu	rice with dark brown beef and onion stew sauce
+01016001	김치김밥	kimchi gimbap	김치김밥	kimchi gimbap	sliced seaweed rice rolls with red kimchi filling
+01016002	농어초밥	sea bass nigiri sushi	농어초밥	nongeo chobap	nigiri sushi with white sea bass slices on rice
+01016003	문어초밥	octopus nigiri sushi	문어초밥	muneo chobap	nigiri sushi with purple-edged sliced octopus on rice
+01016004	새우초밥	shrimp nigiri sushi	새우초밥	saeu chobap	nigiri sushi with pink and white butterflied shrimp on rice
+01016005	새우튀김롤	shrimp tempura roll	새우튀김롤	saeu twigim rol	sushi rolls with crispy shrimp tempura sticking out
+01016006	샐러드김밥	salad gimbap	샐러드김밥	salleodeu gimbap	sliced seaweed rice rolls filled with lettuce, crab stick and mayonnaise
+01016007	광어초밥	flatfish nigiri sushi	광어초밥	gwangeo chobap	nigiri sushi with translucent white flatfish slices on rice
+01016008	소고기김밥	beef gimbap	소고기김밥	sogogi gimbap	sliced seaweed rice rolls filled with beef and vegetables
+01016009	갈비삼각김밥	galbi triangle gimbap	갈비삼각김밥	galbi samgak gimbap	a triangle-shaped rice ball wrapped in seaweed with galbi filling, convenience store style
+01016010	연어롤	salmon roll	연어롤	yeoneo rol	sushi rolls topped or filled with orange salmon
+01016011	연어초밥	salmon nigiri sushi	연어초밥	yeoneo chobap	nigiri sushi with bright orange salmon slices on rice
+01016012	유부초밥	yubu chobap, inari sushi in fried tofu pockets	유부초밥	yubu chobap	sweet golden brown fried tofu pockets stuffed with rice
+01016013	장어초밥	eel nigiri sushi	장어초밥	jangeo chobap	nigiri sushi with glossy brown grilled eel on rice
+01016014	참치김밥	tuna gimbap	참치김밥	chamchi gimbap	sliced seaweed rice rolls filled with tuna mayo and perilla leaf
+01016015	참치마요삼각김밥	tuna mayo triangle gimbap	참치마요삼각김밥	chamchi mayo samgak gimbap	a triangle-shaped rice ball wrapped in seaweed with tuna mayo filling, in plastic wrap
+01016016	충무김밥	chungmu gimbap, plain rice rolls with squid and radish kimchi	충무김밥	chungmu gimbap	small plain finger-sized seaweed rice rolls with red spicy squid and radish kimchi
+01016017	치즈김밥	cheese gimbap	치즈김밥	chijeu gimbap	sliced seaweed rice rolls with yellow cheese and vegetables
+01016018	캘리포니아롤	california roll	캘리포니아롤	kaelliponia rol	inside-out sushi rolls with crab, avocado and cucumber, coated in roe or sesame
+01016019	한치초밥	squid nigiri sushi	한치초밥	hanchi chobap	nigiri sushi with white sliced squid on rice
+01016020	일반김밥	gimbap, Korean seaweed rice roll	김밥	gimbap	sliced round seaweed rice rolls with yellow pickled radish, egg, spinach and carrot
+02011001	간자장	ganjajang, noodles with dry black bean sauce	간자장	ganjajang	noodles with thick dry black bean sauce served separately
+02011002	굴짬뽕	oyster jjamppong	굴짬뽕	gul jjamppong	a bowl of noodle soup with oysters, red or white broth
+02011003	기스면	giseumyeon, chicken noodle soup in clear broth	기스면	giseumyeon	thin noodles in clear chicken broth with shredded chicken
+02011004	김치라면	kimchi ramyeon	김치라면	kimchi ramyeon	instant ramen noodles in red broth with kimchi
+02011005	김치우동	kimchi udon	김치우동	kimchi udon	thick white udon noodles in red broth with kimchi
+02011006	김치말이국수	kimchi mari guksu, cold noodles in kimchi broth	김치말이국수	kimchi mari guksu	thin noodles in cold red kimchi broth with ice
+02011007	닭칼국수	chicken kalguksu, knife-cut noodle soup	닭칼국수	dak kalguksu	flat knife-cut noodles in cloudy chicken broth with shredded chicken
+02011008	들깨칼국수	perilla seed kalguksu	들깨칼국수	deulkkae kalguksu	knife-cut noodles in thick creamy grey perilla seed broth
+02011009	떡라면	tteok ramyeon, ramen with rice cakes	떡라면	tteok ramyeon	instant ramen in red broth with sliced oval rice cakes
+02011010	라면	ramyeon, Korean instant noodles	라면	ramyeon	curly instant noodles in red spicy broth, often in a pot with egg and green onion
+02011011	막국수	makguksu, buckwheat noodles	막국수	makguksu	brown buckwheat noodles with red sauce, cucumber and seaweed flakes
+02011012	메밀국수	cold soba noodles	메밀국수	memil guksu	cold brown buckwheat soba noodles on a bamboo tray with dipping sauce
+02011013	물냉면	mul naengmyeon, cold buckwheat noodles in broth	물냉면	mul naengmyeon	thin chewy noodles in icy clear broth in a steel bowl with egg, pear and cucumber
+02011014	비빔국수	bibim guksu, spicy mixed noodles	비빔국수	bibim guksu	thin wheat noodles mixed in red spicy sauce with cucumber and egg
+02011015	비빔냉면	bibim naengmyeon, spicy cold noodles	비빔냉면	bibim naengmyeon	chewy cold noodles in red spicy sauce with half egg in a steel bowl
+02011016	삼선우동	samseon udon, seafood udon	삼선우동	samseon udon	thick udon noodles in clear broth with shrimp, squid and vegetables
+02011017	삼선자장면	samseon jajangmyeon, seafood black bean noodles	삼선자장면	samseon jajangmyeon	noodles with black bean sauce topped with shrimp and squid
+02011018	삼선짬뽕	samseon jjamppong, spicy seafood noodle soup	삼선짬뽕	samseon jjamppong	noodles in red spicy broth with mussels, shrimp and squid
+02011019	수제비	sujebi, hand-torn dough soup	수제비	sujebi	torn flat dough pieces in clear broth with potato and zucchini
+02011020	쌀국수	pho, rice noodle soup	쌀국수	ssalguksu	flat rice noodles in clear beef broth with herbs and bean sprouts
+02011021	열무김치국수	yeolmu kimchi guksu, noodles in young radish kimchi broth	열무김치국수	yeolmu kimchi guksu	thin noodles in cold broth with green young radish kimchi
+02011023	오일소스스파게티	aglio e olio spaghetti	오일소스스파게티	oil pasta	spaghetti with olive oil, garlic slices and chili flakes
+02011024	일식우동	udon noodle soup	일식우동	udon	thick white udon noodles in clear brown broth with fish cake and green onion
+02011025	볶음우동	stir-fried udon	볶음우동	yaki udon	thick udon noodles stir-fried with vegetables in brown sauce
+02011027	자장면	jajangmyeon, black bean sauce noodles	자장면	jajangmyeon	a bowl of wheat noodles covered with glossy black bean sauce, cucumber on top
+02011028	잔치국수	janchi guksu, warm noodle soup	잔치국수	janchi guksu	thin white noodles in clear anchovy broth with egg strips and zucchini
+02011029	짬뽕	jjamppong, spicy seafood noodle soup	짬뽕	jjamppong	a large bowl of noodles in red spicy broth with seafood and vegetables
+02011030	짬뽕라면	jjamppong ramyeon	짬뽕라면	jjamppong ramyeon	instant noodles in red spicy seafood flavored broth
+02011031	쫄면	jjolmyeon, chewy spicy cold noodles	쫄면	jjolmyeon	chewy thick noodles with red spicy sauce, bean sprouts, cabbage and egg
+02011032	치즈라면	cheese ramyeon	치즈라면	chijeu ramyeon	instant ramen in red broth topped with a melted cheese slice
+02011033	콩국수	kongguksu, noodles in cold soy milk soup	콩국수	kongguksu	white noodles in thick cold white soy milk broth with cucumber strips
+02011034	크림소스스파게티	cream sauce spaghetti	크림소스스파게티	cream pasta	spaghetti in white creamy sauce with bacon or mushrooms
+02011035	토마토소스스파게티	tomato sauce spaghetti	토마토소스스파게티	tomato pasta	spaghetti in red tomato sauce
+02011036	해물칼국수	seafood kalguksu	해물칼국수	haemul kalguksu	knife-cut noodles in broth with clams, mussels and shrimp
+02011037	회냉면	hoe naengmyeon, cold noodles with raw fish	회냉면	hoe naengmyeon	cold chewy noodles in red spicy sauce topped with raw skate fish
+02011038	떡국	tteokguk, rice cake soup	떡국	tteokguk	a bowl of clear broth with sliced white oval rice cakes, egg strips and seaweed
+02011039	떡만둣국	tteok mandu guk, rice cake and dumpling soup	떡만둣국	tteok manduguk	clear broth with sliced rice cakes and dumplings, egg garnish
+02011040	짜장라면	jjajang ramyeon, instant black bean sauce noodles	짜장라면	jjapaguri	instant noodles with dark brown black bean sauce
+02012001	고기만두	meat dumplings	고기만두	gogi mandu	steamed meat dumplings
+02012002	군만두	pan-fried dumplings	군만두	gun mandu	golden brown pan-fried dumplings with crispy edges
+02012003	김치만두	kimchi dumplings	김치만두	kimchi mandu	steamed dumplings with red-tinged kimchi filling
+02012004	물만두	boiled dumplings	물만두	mul mandu	small boiled dumplings with thin translucent skins
+02012005	만둣국	mandu guk, dumpling soup	만둣국	manduguk	a bowl of clear broth with large dumplings, egg strips and green onion
+03011001	게살죽	crab meat rice porridge	게살죽	gesal juk	a bowl of creamy white rice porridge with crab meat flakes
+03011002	깨죽	sesame porridge	깨죽	kkae juk	a bowl of smooth grey-white sesame porridge
+03011003	닭죽	chicken rice porridge	닭죽	dak juk	a bowl of white rice porridge with shredded chicken
+03011004	소고기버섯죽	beef and mushroom rice porridge	소고기버섯죽	sogogi beoseot juk	a bowl of brown rice porridge with minced beef and mushrooms
+03011005	어죽	fish porridge	어죽	eojuk	a bowl of thick red-brown fish porridge with noodles or rice
+03011006	잣죽	pine nut porridge	잣죽	jatjuk	a bowl of smooth ivory pine nut porridge topped with pine nuts
+03011007	전복죽	abalone rice porridge	전복죽	jeonbok juk	rice porridge tinted greenish-grey with thin sliced abalone pieces on top
+03011008	참치죽	tuna rice porridge	참치죽	chamchi juk	a bowl of rice porridge with tuna and diced vegetables
+03011009	채소죽	vegetable rice porridge	채소죽	chaeso juk	a bowl of rice porridge with diced carrot and zucchini
+03011010	팥죽	patjuk, red bean porridge	팥죽	patjuk	a bowl of dark red bean porridge with small white rice balls
+03011011	호박죽	hobakjuk, pumpkin porridge	호박죽	hobakjuk	a bowl of smooth bright yellow pumpkin porridge
+03012001	콘스프	corn soup	콘스프	corn soup	a bowl of creamy pale yellow corn soup
+03012002	토마토스프	tomato soup	토마토스프	tomato soup	a bowl of smooth red tomato soup
+04011001	굴국	oyster soup	굴국	gulguk	a bowl of clear soup with grey oysters and radish
+04011002	김치국	kimchi soup	김치국	kimchiguk	a bowl of light red soup with kimchi and tofu
+04011003	달걀국	egg drop soup	달걀국	gyeranguk	a bowl of clear soup with yellow egg ribbons and green onion
+04011004	감자국	potato soup	감자국	gamjaguk	a bowl of clear soup with potato slices and green onion
+04011005	미역국	miyeokguk, seaweed soup	미역국	miyeokguk	a bowl of soup with dark green seaweed
+04011006	바지락조개국	clam soup	바지락조개국	bajirak jogaeguk	a bowl of clear soup with many clams in shells
+04011007	소고기무국	beef and radish soup	소고기무국	sogogi muguk	a bowl of clear soup with thin radish slices and beef
+04011008	소고기미역국	beef seaweed soup	소고기미역국	sogogi miyeokguk	a bowl of seaweed soup with beef pieces
+04011010	순대국	sundae guk, Korean sausage soup	순대국	sundaeguk	a bowl of milky white broth with dark blood sausage slices and pork offal
+04011011	어묵국	fish cake soup	어묵국	eomukguk	a bowl of clear broth with fish cake pieces and radish
+04011012	오징어국	squid soup	오징어국	ojingeoguk	a bowl of red or clear soup with squid rings and radish
+04011013	토란국	taro soup	토란국	toranguk	a bowl of clear soup with white taro pieces
+04011014	탕국	tangguk, clear beef and radish soup	탕국	tangguk	a bowl of clear beef and radish soup for ancestral rites
+04011015	홍합미역국	mussel seaweed soup	홍합미역국	honghap miyeokguk	a bowl of seaweed soup with mussels
+04011016	황태해장국	hwangtae haejangguk, dried pollack soup	황태해장국	hwangtae haejangguk	a bowl of milky soup with shredded dried pollack, egg and radish
+04012001	근대된장국	chard soybean paste soup	근대된장국	geundae doenjangguk	a bowl of brown soybean paste soup with green chard leaves
+04012002	미소된장국	miso soup	미소된장국	miso shiru	a small bowl of cloudy miso soup with tofu cubes and seaweed
+04012003	배추된장국	napa cabbage soybean paste soup	배추된장국	baechu doenjangguk	a bowl of brown soybean paste soup with napa cabbage
+04012004	뼈다귀해장국	ppyeo haejangguk, spicy pork bone hangover soup	뼈다귀해장국	ppyeo haejangguk	a bowl of red spicy soup with pork bones and cabbage greens
+04012005	선지(해장)국	seonji haejangguk, ox blood soup	선지해장국	seonji haejangguk	a bowl of red soup with dark brown ox blood curd cubes and cabbage greens
+04012006	콩나물국	kongnamul guk, bean sprout soup	콩나물국	kongnamulguk	a bowl of clear soup with yellow soybean sprouts
+04012007	시금치된장국	spinach soybean paste soup	시금치된장국	sigeumchi doenjangguk	a bowl of brown soybean paste soup with spinach
+04012008	시래기된장국	siraegi doenjangguk, dried radish greens soup	시래기된장국	siraegi doenjangguk	a bowl of brown soybean paste soup with dried radish greens
+04012009	쑥된장국	mugwort soybean paste soup	쑥된장국	ssuk doenjangguk	a bowl of soybean paste soup with mugwort leaves
+04012010	아욱된장국	mallow soybean paste soup	아욱된장국	auk doenjangguk	a bowl of soybean paste soup with mallow leaves
+04012011	우거지된장국	ugeoji doenjangguk, cabbage greens soybean soup	우거지된장국	ugeoji doenjangguk	a bowl of soybean paste soup with dried cabbage greens
+04012012	우거지해장국	ugeoji haejangguk, cabbage greens hangover soup	우거지해장국	ugeoji haejangguk	a bowl of brown-red hangover soup with cabbage greens and beef
+04012013	우렁된장국	river snail soybean paste soup	우렁된장국	ureong doenjangguk	a bowl of soybean paste soup with small river snails
+04013002	갈비탕	galbitang, beef short rib soup	갈비탕	galbitang	a bowl of clear beef broth with large beef short ribs, radish and glass noodles
+04013003	감자탕	gamjatang, pork bone and potato stew	감자탕	gamjatang	a large pot of red spicy stew with big pork spine bones, potato and perilla seeds
+04013004	곰탕	gomtang, beef bone soup	곰탕	gomtang	a bowl of clear beef bone broth with sliced beef and green onion
+04013005	매운탕	maeuntang, spicy fish stew	매운탕	maeuntang	a pot of red spicy fish stew with fish chunks, tofu and vegetables
+04013006	꼬리곰탕	kkori gomtang, oxtail soup	꼬리곰탕	kkori gomtang	a bowl of milky broth with oxtail pieces and green onion
+04013007	꽃게탕	kkotgetang, spicy blue crab stew	꽃게탕	kkotgetang	a pot of red spicy stew with whole blue crabs
+04013008	낙지탕	nakji tang, octopus soup	낙지탕	nakjitang	a pot of clear soup with whole long-arm octopus
+04013009	내장탕	naejangtang, beef tripe soup	내장탕	naejangtang	a bowl of red spicy soup with beef tripe and intestines
+04013010	닭곰탕	dak gomtang, chicken soup	닭곰탕	dak gomtang	a bowl of clear chicken broth with shredded chicken
+04013011	닭볶음탕	dakbokkeumtang, spicy braised chicken	닭볶음탕	dakbokkeumtang	red spicy braised chicken pieces with potato and carrot
+04013012	지리탕	jiri, clear fish soup	지리탕	jiri	a pot of clear fish soup with fish, radish and water parsley
+04013013	도가니탕	doganitang, ox knee soup	도가니탕	doganitang	a bowl of milky broth with gelatinous ox knee cartilage
+04013014	삼계탕	samgyetang, ginseng chicken soup	삼계탕	samgyetang	a whole young chicken stuffed with rice in milky broth in an earthenware pot
+04013015	설렁탕	seolleongtang, ox bone soup	설렁탕	seolleongtang	a bowl of milky white ox bone soup with sliced beef and noodles
+04013017	알탕	altang, spicy fish roe stew	알탕	altang	a pot of red spicy stew with fish roe
+04013018	연포탕	yeonpotang, octopus clear soup	연포탕	yeonpotang	a pot of clear soup with whole octopus and vegetables
+04013019	오리탕	duck stew	오리탕	oritang	a pot of thick perilla seed stew with duck meat
+04013020	추어탕	chueotang, loach soup	추어탕	chueotang	a bowl of thick brown ground loach soup with cabbage greens
+04013021	해물탕	haemultang, spicy seafood stew	해물탕	haemultang	a pot of red spicy seafood stew with crab, shrimp, clams and squid
+04013022	닭개장	dakgaejang, spicy chicken soup	닭개장	dakgaejang	a bowl of red spicy soup with shredded chicken and vegetables
+04013023	육개장	yukgaejang, spicy beef soup	육개장	yukgaejang	a bowl of red spicy soup with shredded beef, fernbrake and green onion
+04013024	뼈해장국	ppyeohaejangguk, pork back-bone soup	뼈해장국	ppyeo haejangguk	a bowl of red soup with pork backbones and cabbage greens
+04014001	미역오이냉국	cold seaweed and cucumber soup	미역오이냉국	miyeok oi naengguk	a bowl of cold clear vinegar soup with seaweed and cucumber
+04015001	고등어찌개	mackerel stew	고등어찌개	godeungeo jjigae	a pot of red stew with mackerel and kimchi
+04015002	꽁치찌개	saury kimchi stew	꽁치찌개	kkongchi jjigae	a pot of red kimchi stew with saury fish
+04015003	동태찌개	dongtae jjigae, frozen pollack stew	동태찌개	dongtae jjigae	a pot of red spicy stew with pollack chunks, tofu and radish
+04016001	부대찌개	budae jjigae, army stew	부대찌개	budae jjigae	a shallow pot of red stew with sausages, spam, instant noodles and cheese
+04017001	된장찌개	doenjang jjigae, soybean paste stew	된장찌개	doenjang jjigae	an earthenware pot of brown soybean paste stew with tofu, zucchini and peppers
+04017002	청국장찌개	cheonggukjang jjigae, fermented soybean stew	청국장찌개	cheonggukjang jjigae	thick brown stew with visible whole fermented soybeans, tofu and vegetables
+04018001	두부전골	tofu hot pot	두부전골	dubu jeongol	a shallow hot pot of tofu and vegetables in broth
+04018002	곱창전골	gopchang jeongol, beef tripe hot pot	곱창전골	gopchang jeongol	a shallow hot pot of red broth with beef intestines and vegetables
+04018003	소고기전골	beef hot pot	소고기전골	sogogi jeongol	a shallow hot pot with thin beef slices, mushrooms and vegetables
+04018004	국수전골	noodle hot pot	국수전골	guksu jeongol	a shallow hot pot with noodles, beef and vegetables
+04019001	돼지고기김치찌개	pork kimchi jjigae, kimchi stew	돼지고기 김치찌개	kimchi jjigae	red stew with chunks of sour napa cabbage kimchi, pork and tofu slices
+04019002	버섯찌개	mushroom stew	버섯찌개	beoseot jjigae	a pot of stew with various mushrooms
+04019004	순두부찌개	sundubu jjigae, soft tofu stew	순두부찌개	sundubu jjigae	loose silken white tofu curds in bright red spicy broth with an egg and clams, bubbling in a small black earthen pot
+04019005	콩비지찌개	kongbiji jjigae, ground soybean stew	콩비지찌개	kongbiji jjigae	a pot of thick white ground soybean stew with kimchi and pork
+04019006	햄김치찌개	ham kimchi stew	햄김치찌개	haem kimchi jjigae	a pot of red kimchi stew with ham slices
+04019007	호박찌개	zucchini stew	호박찌개	hobak jjigae	a pot of red stew with zucchini chunks
+04019008	고추장찌개	gochujang jjigae, red pepper paste stew	고추장찌개	gochujang jjigae	a pot of thick red pepper paste stew with potato and zucchini
+05011001	대구찜	steamed cod	대구찜	daegu jjim	steamed cod with red spicy sauce and bean sprouts
+05011002	도미찜	steamed sea bream	도미찜	domi jjim	a whole steamed sea bream on a platter
+05011004	문어숙회	sliced boiled octopus	문어숙회	muneo sukhoe	sliced boiled octopus tentacles with purple skin on a plate
+05011008	아귀찜	agujjim, spicy braised monkfish	아귀찜	agujjim	red spicy braised monkfish with lots of bean sprouts on a platter
+05011010	조기찜	steamed yellow croaker	조기찜	jogi jjim	whole steamed yellow croaker fish
+05011011	참꼬막	boiled cockles in shells	참꼬막	chamkkomak	boiled cockles in ribbed shells with seasoning
+05011012	해물찜	haemul jjim, spicy braised seafood	해물찜	haemul jjim	red spicy braised seafood with bean sprouts on a large platter
+05012001	소갈비찜	galbijjim, braised beef short ribs	소갈비찜	galbijjim	brown soy-braised beef short ribs with carrot, radish and chestnuts
+05012002	돼지갈비찜	braised pork ribs	돼지갈비찜	dwaeji galbijjim	braised pork ribs in brown or red sauce
+05012003	돼지고기수육	suyuk, sliced boiled pork belly	돼지고기수육	suyuk	sliced boiled pork belly on a board
+05012004	찜닭	jjimdak, braised chicken with glass noodles	찜닭	jjimdak	soy-braised chicken with glass noodles, potato and carrot in dark sauce
+05012005	족발	jokbal, braised pig trotters	족발	jokbal	glossy dark brown sliced braised pig trotters on a platter
+05013001	달걀찜	gyeran jjim, steamed egg	달걀찜	gyeran jjim	fluffy yellow steamed egg puffing out of an earthenware bowl
+06012001	닭갈비	dakgalbi, spicy stir-fried chicken	닭갈비	dakgalbi	red spicy chicken stir-fried with cabbage and rice cakes on a large iron pan
+06012002	닭꼬치	chicken skewers	닭꼬치	dak kkochi	grilled chicken skewers with glossy sauce
+06012003	돼지갈비	dwaeji galbi, grilled pork ribs	돼지갈비	dwaeji galbi	grilled marinated pork ribs on a charcoal grill
+06012004	떡갈비	tteokgalbi, grilled short rib patties	떡갈비	tteokgalbi	glossy grilled minced beef rib patties
+06012005	불고기	bulgogi	불고기	bulgogi	thin slices of sweet soy marinated beef with onions
+06012006	소곱창구이	grilled beef intestines	소곱창구이	sogopchang gui	grilled beef small intestines on a grill pan
+06012007	소양념갈비구이	grilled marinated beef ribs	소 양념갈비 구이	yangnyeom galbi	grilled marinated beef short ribs on a grill
+06012008	소불고기	beef bulgogi	소불고기	so bulgogi	beef bulgogi cooked in a brothy pan with glass noodles and mushrooms
+06012009	양념왕갈비	marinated king beef ribs	양념왕갈비	wanggalbi	large marinated beef ribs on a grill
+06012010	햄버거스테이크	hamburger steak	햄버거스테이크	hambak seuteikeu	a hamburger steak patty with brown demi-glace sauce and fried egg
+06012011	훈제오리	smoked duck slices	훈제오리	hunje ori	pink smoked duck slices with chives
+06012012	치킨데리야끼	chicken teriyaki	치킨데리야끼	chicken teriyaki	grilled chicken glazed with glossy teriyaki sauce
+06012013	치킨윙	chicken wings	치킨윙	chicken wings	fried or roasted chicken wings
+06013001	더덕구이	grilled deodeok root	더덕구이	deodeok gui	grilled flattened deodeok roots with red pepper glaze
+06013002	양배추구이	grilled cabbage	양배추구이	yangbaechu gui	grilled cabbage wedges with charred edges
+06013003	두부구이	grilled tofu	두부구이	dubu gui	grilled tofu slices with golden marks
+06014001	삼치구이	grilled Spanish mackerel	삼치구이	samchi gui	a grilled Spanish mackerel fillet with crispy skin
+07011001	가자미전	pan-fried flounder fillets	가자미전	gajami jeon	egg-battered pan-fried flounder fillets, yellow
+07011002	굴전	oyster pancakes	굴전	gul jeon	small round egg-battered pan-fried oysters
+07011003	동태전	pan-fried pollack fillets	동태전	dongtae jeon	yellow egg-battered pan-fried pollack fillets on a plate
+07011004	해물파전	haemul pajeon, seafood scallion pancake	해물파전	haemul pajeon	a large flat pancake with green onions and seafood, golden brown
+07012001	동그랑땡	donggeurangttaeng, meat patties	동그랑땡	donggeurangttaeng	small round yellow egg-battered meat patties
+07012002	햄부침	pan-fried ham slices	햄부침	haem buchim	pan-fried ham slices dipped in egg
+07012003	육전	yukjeon, pan-fried beef slices	육전	yukjeon	thin egg-battered pan-fried beef slices
+07013001	감자전	potato pancake	감자전	gamjajeon	crispy round grated potato pancakes
+07013002	고추전	stuffed chili pepper jeon	고추전	gochujeon	green chili peppers stuffed with meat, egg-battered and pan-fried
+07013003	김치전	kimchi pancake	김치전	kimchijeon	a flat crispy red-orange kimchi pancake
+07013004	깻잎전	stuffed perilla leaf jeon	깻잎전	kkaennipjeon	perilla leaves folded over meat filling and egg-battered
+07013005	녹두빈대떡	bindaetteok, mung bean pancake	녹두빈대떡	bindaetteok	thick crispy mung bean pancake with bean sprouts and kimchi
+07013006	미나리전	water parsley pancake	미나리전	minarijeon	thin pancake with green water parsley
+07013007	배추전	napa cabbage pancake	배추전	baechujeon	flat pancake with whole napa cabbage leaves
+07013008	버섯전	pan-fried mushrooms jeon	버섯전	beoseotjeon	egg-battered pan-fried mushroom slices
+07013009	부추전	buchujeon, chive pancake	부추전	buchujeon	thin green pancake with garlic chives
+07013010	야채전	vegetable pancake	야채전	yachaejeon	flat pancake with julienned vegetables
+07013011	파전	pajeon, scallion pancake	파전	pajeon	a flat pancake with long green onions
+07013012	호박부침개	zucchini pancake	호박부침개	hobak buchimgae	flat pancake with shredded zucchini
+07013013	호박전	hobak jeon, pan-fried zucchini slices	호박전	hobakjeon	round zucchini slices dipped in egg and pan-fried, yellow
+07014001	달걀말이	gyeran mari, rolled omelette	달걀말이	gyeran mari	a rolled omelette sliced into pieces with vegetables inside
+07014002	두부부침	pan-fried tofu	두부부침	dubu buchim	pan-fried golden tofu slices
+07014003	두부전	tofu jeon, battered tofu	두부전	dubujeon	egg-battered pan-fried tofu slices
+08011001	건새우볶음	stir-fried dried shrimp	건새우볶음	geonsaeu bokkeum	small dried shrimp stir-fried with sweet glaze
+08011002	낙지볶음	nakji bokkeum, spicy stir-fried octopus	낙지볶음	nakji bokkeum	red spicy stir-fried long-arm octopus with vegetables
+08011003	멸치볶음	stir-fried anchovies	멸치볶음	myeolchi bokkeum	small silver dried anchovies stir-fried with sweet glaze and nuts
+08011004	어묵볶음	stir-fried fish cake	어묵볶음	eomuk bokkeum	stir-fried fish cake strips with onion and carrot
+08011005	오징어볶음	ojingeo bokkeum, spicy stir-fried squid	오징어볶음	ojingeo bokkeum	red spicy stir-fried squid with cabbage and onion
+08011006	오징어채볶음	stir-fried dried shredded squid	오징어채볶음	ojingeochae bokkeum	shredded dried squid coated in red sweet spicy sauce
+08011007	주꾸미볶음	spicy stir-fried webfoot octopus	주꾸미볶음	jjukkumi bokkeum	red spicy stir-fried small octopus
+08011008	해물볶음	spicy stir-fried seafood	해물볶음	haemul bokkeum	red spicy stir-fried mixed seafood
+08012001	감자볶음	stir-fried potato strips	감자볶음	gamja bokkeum	thin potato strips stir-fried with carrot
+08012002	김치볶음	stir-fried kimchi	김치볶음	kimchi bokkeum	stir-fried red kimchi
+08012003	깻잎나물볶음	stir-fried perilla leaves	깻잎나물볶음	kkaennip namul	stir-fried dark green perilla leaves
+08012004	느타리버섯볶음	stir-fried oyster mushrooms	느타리버섯볶음	neutari beoseot bokkeum	stir-fried oyster mushrooms
+08012005	두부김치	dubu kimchi, tofu with stir-fried kimchi	두부김치	dubu kimchi	white tofu slices around red stir-fried kimchi with pork
+08012006	머위나물볶음	stir-fried butterbur greens	머위나물볶음	meowi namul	stir-fried butterbur stems and greens
+08012007	양송이버섯볶음	stir-fried button mushrooms	양송이버섯볶음	yangsongi beoseot bokkeum	stir-fried sliced button mushrooms
+08012008	표고버섯볶음	stir-fried shiitake mushrooms	표고버섯볶음	pyogo beoseot bokkeum	stir-fried brown shiitake mushroom slices
+08012009	고추잡채	gochu japchae, pepper and pork strips	고추잡채	gochu japchae	shredded green peppers and pork strips, served with steamed buns
+08012010	호박볶음	stir-fried zucchini	호박볶음	hobak bokkeum	stir-fried half-moon zucchini slices
+08013001	돼지고기볶음	jeyuk bokkeum, spicy stir-fried pork	돼지고기볶음	jeyuk bokkeum	red spicy stir-fried pork with onion
+08013002	돼지껍데기볶음	stir-fried pork skin	돼지껍데기볶음	dwaeji kkeopdegi bokkeum	stir-fried pork skin in red spicy sauce
+08013003	소세지볶음	stir-fried sausages with vegetables	소세지볶음	sausage yachae bokkeum	stir-fried sausages with peppers and onion in ketchup sauce
+08013004	순대볶음	stir-fried sundae sausage	순대볶음	sundae bokkeum	stir-fried blood sausage with vegetables in red sauce on an iron pan
+08013005	오리불고기	duck bulgogi	오리불고기	ori bulgogi	red spicy stir-fried duck meat with vegetables
+08013006	오삼불고기	osam bulgogi, squid and pork belly stir-fry	오삼불고기	osam bulgogi	red spicy stir-fried squid and pork belly
+08014001	떡볶이	tteokbokki, spicy rice cakes	떡볶이	tteokbokki	chewy cylinder rice cakes and fish cakes in thick red sweet spicy sauce
+08014002	라볶이	rabokki, tteokbokki with ramen noodles	라볶이	rabokki	rice cakes and instant noodles in red spicy sauce
+08014003	마파두부	mapo tofu	마파두부	mapa dubu	tofu cubes in red spicy sauce with minced meat
+09011001	가자미조림	braised flounder	가자미조림	gajami jorim	braised flounder in red-brown sauce
+09011002	갈치조림	galchi jorim, braised cutlassfish	갈치조림	galchi jorim	braised silver cutlassfish with radish in red spicy sauce
+09011003	고등어조림	braised mackerel with radish	고등어조림	godeungeo jorim	braised mackerel with radish in red spicy sauce
+09011004	꽁치조림	braised saury	꽁치조림	kkongchi jorim	braised saury in red-brown sauce
+09011005	동태조림	braised pollack	동태조림	dongtae jorim	braised pollack in red spicy sauce
+09011006	북어조림	braised dried pollack	북어조림	bugeo jorim	braised dried pollack in red sauce
+09011007	조기조림	braised yellow croaker	조기조림	jogi jorim	braised yellow croaker in sauce
+09011008	코다리조림	braised half-dried pollack	코다리조림	kodari jorim	braised half-dried pollack in red spicy sauce
+09012001	달걀장조림	soy-braised eggs	달걀장조림	gyeran jangjorim	brown soy-braised boiled eggs
+09012002	메추리알장조림	soy-braised quail eggs	메추리알장조림	mechurial jangjorim	small brown soy-braised quail eggs
+09013001	돼지고기메추리알장조림	soy-braised pork with quail eggs	돼지고기메추리알장조림	dwaejigogi mechurial jangjorim	soy-braised shredded pork with quail eggs
+09013002	소고기메추리알장조림	jangjorim, soy-braised beef with quail eggs	소고기메추리알장조림	jangjorim	brown soy-braised shredded beef with quail eggs in soy broth
+09014001	고추조림	soy-braised chili peppers	고추조림	gochu jorim	soy-braised green chili peppers
+09014002	감자조림	gamja jorim, soy-braised potatoes	감자조림	gamja jorim	glossy brown soy-braised potato cubes with sesame
+09014003	우엉조림	ueong jorim, braised burdock root	우엉조림	ueong jorim	thin glossy brown braised burdock root strips
+09014004	알감자조림	soy-braised baby potatoes	알감자조림	al gamja jorim	glossy brown soy-braised whole baby potatoes
+09015001	(검은)콩조림	kongjaban, sweet soy-braised black beans	검은콩조림	kongjaban	glossy sweet braised black beans
+09015002	콩조림	braised soybeans	콩조림	kong jorim	sweet braised soybeans
+09015003	두부고추장조림	tofu braised in red pepper paste	두부고추장조림	dubu gochujang jorim	tofu slices braised in red pepper paste sauce
+09016001	땅콩조림	sweet braised peanuts	땅콩조림	ttangkong jorim	glossy brown sweet braised peanuts
+10011001	미꾸라지튀김	deep-fried loach	미꾸라지튀김	mikkuraji twigim	small whole deep-fried loach fish
+10011002	새우튀김	fried shrimp tempura	새우튀김	saeu twigim	golden crispy deep-fried battered shrimp
+10011003	생선가스	fish cutlet	생선가스	saengseon gaseu	breaded deep-fried fish cutlet with tartar sauce
+10011004	쥐포튀김	fried dried filefish jerky	쥐포튀김	jwipo twigim	fried flat dried filefish strips
+10011005	오징어튀김	fried squid rings	오징어튀김	ojingeo twigim	golden deep-fried squid rings and legs
+10012001	닭강정	dakgangjeong, sweet crispy chicken	닭강정	dakgangjeong	crispy fried chicken pieces coated in sticky sweet glaze
+10012002	닭튀김	Korean fried chicken	닭튀김	huraideu chikin	crispy golden Korean fried chicken pieces in a box or basket
+10012003	돈가스	tonkatsu, pork cutlet	돈가스	donkkaseu	a breaded golden pork cutlet with brown sauce and cabbage salad
+10012004	모래집튀김	fried chicken gizzards	모래집튀김	moraejip twigim	fried chicken gizzards
+10012005	양념치킨	yangnyeom chicken, sweet spicy fried chicken	양념치킨	yangnyeom chikin	fried chicken coated in glossy red sweet spicy sauce
+10012006	치즈돈가스	cheese pork cutlet	치즈돈가스	chijeu donkkaseu	breaded pork cutlet with melted stretchy cheese inside
+10012007	치킨가스	chicken cutlet	치킨가스	chikin gaseu	a breaded deep-fried chicken cutlet with sauce
+10012008	탕수육	tangsuyuk, sweet and sour pork	탕수육	tangsuyuk	bite-size crispy fried pork chunks with glossy sweet and sour sauce poured over with vegetables and wood ear mushroom
+10012009	깐풍기	kkanpunggi, spicy garlic fried chicken	깐풍기	kkanpunggi	crispy fried chicken in red garlic chili sauce
+10014001	감자튀김	french fries	감자튀김	gamja twigim	golden french fries
+10014002	고구마맛탕	goguma mattang, candied sweet potatoes	고구마맛탕	goguma mattang	sweet potato chunks coated in shiny caramelized syrup with black sesame
+10014003	고구마튀김	sweet potato tempura	고구마튀김	goguma twigim	battered deep-fried sweet potato slices
+10014004	고추튀김	fried stuffed chili peppers	고추튀김	gochu twigim	battered deep-fried stuffed green chili peppers
+10014005	김말이튀김	gimmari, fried seaweed glass noodle rolls	김말이튀김	gimmari	deep-fried seaweed rolls filled with glass noodles
+10014006	채소튀김	vegetable tempura	채소튀김	yachae twigim	battered deep-fried vegetable fritters
+11011001	노각무침	seasoned old cucumber salad	노각무침	nogak muchim	shredded peeled old cucumber seasoned with red pepper
+11011002	단무지무침	seasoned yellow pickled radish	단무지무침	danmuji muchim	yellow pickled radish strips seasoned with red pepper and sesame
+11011003	달래나물무침	seasoned wild chives	달래나물무침	dallae muchim	thin wild chives seasoned with soy sauce
+11011004	더덕무침	seasoned deodeok root	더덕무침	deodeok muchim	shredded deodeok root seasoned with red pepper paste
+11011005	도라지생채	spicy bellflower root salad	도라지생채	doraji saengchae	white bellflower root strips in red spicy sauce
+11011006	도토리묵	dotorimuk, acorn jelly salad	도토리묵	dotorimuk muchim	brown acorn jelly cubes with vegetables and soy dressing
+11011007	마늘쫑무침	seasoned garlic scapes	마늘쫑무침	maneuljjong muchim	green garlic scapes seasoned with red pepper paste
+11011008	무생채	musaengchae, spicy radish salad	무생채	musaengchae	thin red julienned radish salad
+11011009	무말랭이	seasoned dried radish strips	무말랭이	mumallaengi muchim	chewy dried radish strips in red spicy seasoning
+11011010	오이생채	spicy cucumber salad	오이생채	oi saengchae	sliced cucumber in red spicy seasoning
+11011011	파무침	pa muchim, scallion salad	파무침	pa muchim	shredded green onion seasoned with red pepper
+11012001	상추겉절이	fresh lettuce kimchi salad	상추겉절이	sangchu geotjeori	fresh lettuce leaves tossed with red pepper dressing
+11012002	쑥갓나물무침	seasoned crown daisy greens	쑥갓나물무침	ssukgat namul	seasoned green crown daisy leaves
+11012003	청포묵무침	mung bean jelly salad	청포묵무침	cheongpomuk muchim	translucent white mung bean jelly strips with vegetables
+11012004	해파리냉채	cold jellyfish salad	해파리냉채	haepari naengchae	cold translucent jellyfish strips with cucumber and mustard sauce
+11013001	가지나물	seasoned eggplant	가지나물	gaji namul	soft seasoned purple-brown eggplant strips
+11013002	고사리나물	seasoned bracken fern	고사리나물	gosari namul	brown seasoned bracken fern stems
+11013003	도라지나물	seasoned bellflower root	도라지나물	doraji namul	white seasoned bellflower root strips
+11013004	무나물	seasoned radish strips	무나물	mu namul	soft white seasoned radish strips
+11013005	미나리나물	seasoned water parsley	미나리나물	minari namul	seasoned green water parsley stems
+11013006	숙주나물	sukju namul, seasoned mung bean sprouts	숙주나물	sukju namul	seasoned white mung bean sprouts with sesame
+11013007	시금치나물	sigeumchi namul, seasoned spinach	시금치나물	sigeumchi namul	seasoned dark green spinach with sesame seeds
+11013009	취나물	seasoned aster greens	취나물	chwinamul	seasoned dark green aster leaves
+11013010	콩나물	kongnamul muchim, seasoned soybean sprouts	콩나물	kongnamul muchim	seasoned yellow-headed soybean sprouts
+11013011	고구마줄기나물	seasoned sweet potato stems	고구마줄기나물	goguma julgi namul	seasoned sweet potato stems
+11013012	우거지나물무침	seasoned cabbage greens	우거지나물무침	ugeoji namul	seasoned dried cabbage greens
+11014001	골뱅이무침	golbaengi muchim, spicy sea snail salad	골뱅이무침	golbaengi muchim	sea snails and vegetables in red spicy sauce with thin noodles
+11014002	김무침	seasoned seaweed laver	김무침	gim muchim	crumbled seaweed laver seasoned with soy and sesame
+11014003	미역초무침	seaweed vinegar salad	미역초무침	miyeok chomuchim	dark green seaweed and cucumber in vinegar dressing
+11014004	북어채무침	seasoned shredded dried pollack	북어채무침	bugeochae muchim	shredded dried pollack in red spicy seasoning
+11014005	회무침	hoe muchim, spicy raw fish salad	회무침	hoe muchim	raw fish slices with vegetables in red spicy sauce
+11014006	쥐치채	seasoned dried filefish strips	쥐치채	jwichichae	shredded dried filefish in red sweet sauce
+11014007	파래무침	seasoned green laver	파래무침	parae muchim	seasoned bright green laver seaweed
+11014008	홍어무침	spicy fermented skate salad	홍어무침	hongeo muchim	fermented skate slices in red spicy sauce with radish
+11014009	골뱅이국수무침	sea snail salad with noodles	골뱅이국수무침	golbaengi guksu muchim	sea snails in red spicy sauce served with thin white noodles
+11014010	오징어무침	spicy squid salad	오징어무침	ojingeo muchim	squid slices in red sweet spicy dressing with vegetables
+11015001	잡채	japchae, stir-fried glass noodles	잡채	japchae	glossy sweet potato glass noodles stir-fried with vegetables and beef
+11015002	탕평채	tangpyeongchae, mung bean jelly salad	탕평채	tangpyeongchae	mung bean jelly strips with beef, egg strips and vegetables
+12011001	갓김치	mustard leaf kimchi	갓김치	gat kimchi	red-purple mustard leaf kimchi
+12011002	고들빼기	godeulppaegi kimchi	고들빼기	godeulppaegi kimchi	bitter godeulppaegi roots and leaves kimchi in red seasoning
+12011003	깍두기	kkakdugi, cubed radish kimchi	깍두기	kkakdugi	red cubed radish kimchi
+12011004	깻잎김치	perilla leaf kimchi	깻잎김치	kkaennip kimchi	stacked perilla leaves with red seasoning
+12011005	나박김치	nabak kimchi, water kimchi	나박김치	nabak kimchi	pink watery kimchi with thin square radish and cabbage slices
+12011006	동치미	dongchimi, radish water kimchi	동치미	dongchimi	cold clear radish water kimchi with whole radish
+12011007	배추겉절이	fresh napa cabbage kimchi	배추겉절이	baechu geotjeori	freshly made napa cabbage kimchi with red seasoning
+12011008	배추김치	baechu kimchi, napa cabbage kimchi	배추김치	baechu kimchi	red fermented napa cabbage kimchi
+12011009	백김치	white kimchi	백김치	baek kimchi	white non-spicy napa cabbage kimchi with clear brine
+12011010	부추김치	chive kimchi	부추김치	buchu kimchi	garlic chive kimchi in red seasoning
+12011011	열무김치	yeolmu kimchi, young radish kimchi	열무김치	yeolmu kimchi	young radish kimchi with green stems
+12011012	열무얼갈이김치	young radish and cabbage kimchi	열무얼갈이김치	yeolmu eolgari kimchi	young radish and spring cabbage kimchi
+12011013	오이소박이	oi sobagi, stuffed cucumber kimchi	오이소박이	oi sobagi	cucumbers slit and stuffed with red chive filling
+12011014	총각김치	chonggak kimchi, ponytail radish kimchi	총각김치	chonggak kimchi	small whole ponytail radishes with green stems in red seasoning
+12011015	파김치	green onion kimchi	파김치	pa kimchi	long green onion kimchi in red seasoning
+13011001	간장게장	ganjang gejang, soy-marinated raw crab	간장게장	ganjang gejang	raw crab marinated in soy sauce with orange roe
+13011002	마늘쫑장아찌	pickled garlic scapes	마늘쫑장아찌	maneuljjong jangajji	soy pickled garlic scapes
+13011003	고추장아찌	pickled chili peppers	고추장아찌	gochu jangajji	soy pickled green chili peppers
+13011004	깻잎장아찌	pickled perilla leaves	깻잎장아찌	kkaennip jangajji	pickled perilla leaves stacked in soy sauce
+13011005	마늘장아찌	pickled garlic	마늘장아찌	maneul jangajji	pickled whole garlic cloves
+13011006	무장아찌	pickled radish	무장아찌	mu jangajji	brown soy pickled radish
+13011007	양념게장	yangnyeom gejang, spicy marinated raw crab	양념게장	yangnyeom gejang	raw crab pieces coated in red spicy sauce
+13011008	양파장아찌	pickled onions	양파장아찌	yangpa jangajji	soy pickled onion pieces
+13011009	오이지	oiji, pickled cucumbers	오이지	oiji	yellow-green salted pickled cucumbers
+13011010	무피클	pickled radish cubes	무피클	mu pickle	white pickled radish cubes
+13011011	오이피클	cucumber pickles	오이피클	oi pickle	green sliced cucumber pickles
+13011012	단무지	danmuji, yellow pickled radish	단무지	danmuji	bright yellow pickled radish slices
+13012001	오징어젓갈	ojingeo jeotgal, salted squid	오징어젓갈	ojingeo jeotgal	salted fermented squid strips in red seasoning
+13012002	명란젓	myeongnan jeot, salted pollack roe	명란젓	myeongnanjeot	salted pink-red pollack roe sacs
+14011001	생연어	raw salmon sashimi	생연어	yeoneo hoe	bright orange raw salmon slices
+14011002	생선물회	mulhoe, cold raw fish soup	생선물회	mulhoe	cold red icy broth with raw fish slices and vegetables
+14011004	광어회	flatfish sashimi	광어회	gwangeo hoe	thin translucent white flatfish sashimi slices on a platter
+14011005	훈제연어	smoked salmon	훈제연어	hunje yeoneo	thin orange smoked salmon slices
+14012001	육회	yukhoe, Korean beef tartare	육회	yukhoe	red raw beef strips with egg yolk and pear slices
+14012002	육사시미	yuk sashimi, raw beef slices	육사시미	yuk sashimi	thin red raw beef slices on a plate
+15011001	가래떡	garaetteok, cylinder rice cakes	가래떡	garaetteok	long white cylinder rice cake sticks
+15011002	경단	gyeongdan, rice cake balls	경단	gyeongdan	small round rice cake balls coated in colorful powder
+15011003	꿀떡	kkultteok, honey rice cakes	꿀떡	kkultteok	small colorful rice cake balls filled with honey syrup
+15011004	시루떡	sirutteok, steamed red bean rice cake	시루떡	sirutteok	steamed rice cake layered with red bean powder
+15011005	메밀전병	memil jeonbyeong, buckwheat crepe rolls	메밀전병	memil jeonbyeong	thin buckwheat crepe rolled with kimchi filling
+15011006	찰떡	chaltteok, glutinous rice cake	찰떡	chaltteok	chewy glutinous rice cake
+15011007	무지개떡	mujigae tteok, rainbow rice cake	무지개떡	mujigae tteok	layered rainbow colored rice cake
+15011008	백설기	baekseolgi, white rice cake	백설기	baekseolgi	white fluffy steamed rice cake
+15011009	송편	songpyeon, half-moon rice cakes	송편	songpyeon	half-moon shaped pastel rice cakes on pine needles
+15011010	수수부꾸미	susu bukkumi, sorghum pancakes	수수부꾸미	susu bukkumi	pan-fried sorghum rice cakes with red bean filling
+15011011	수수팥떡	susu pattteok, sorghum red bean balls	수수팥떡	susu patteok	small sorghum balls coated in red bean
+15011012	쑥떡	ssuk tteok, mugwort rice cake	쑥떡	ssuktteok	green mugwort rice cake
+15011013	약식	yaksik, sweet rice with nuts and dates	약식	yaksik	brown sweet sticky rice with chestnuts, jujubes and pine nuts
+15011014	인절미	injeolmi, rice cake with bean powder	인절미	injeolmi	rice cake pieces coated in yellow soybean powder
+15011015	절편	jeolpyeon, patterned rice cakes	절편	jeolpyeon	flat patterned white and green rice cakes
+15011016	증편	jeungpyeon, fermented rice cake	증편	jeungpyeon	round puffy steamed rice cakes with flower decoration
+15011017	찹쌀떡	chapssaltteok, mochi with red bean filling	찹쌀떡	chapssaltteok	round white mochi dusted with starch, red bean inside
+16011001	매작과	maejakgwa, twisted fried cookies	매작과	maejakgwa	twisted fried ribbon cookies with syrup
+16011002	다식	dasik, pressed tea cookies	다식	dasik	small patterned pressed tea cookies in pastel colors
+16011003	약과	yakgwa, honey cookies	약과	yakgwa	flower-shaped brown honey fried cookies
+16011004	유과	yugwa, puffed rice crackers	유과	yugwa	puffed rice crackers coated with rice puffs
+16011005	산자	sanja, fried rice crackers	산자	sanja	puffed fried rice crackers covered in white rice puffs
+16011006	깨강정	kkaegangjeong, sesame brittle	깨강정	kkaegangjeong	sesame brittle bars with black and white sesame
+91010001	와플	Belgian waffle	와플	waffle	a golden grid-patterned waffle with toppings
+91010002	크로플	croffle, croissant dough pressed in a waffle iron	크로플	croffle	a crispy waffle-pressed croissant with sugar or ice cream
+91010003	크루아상	croissant	크루아상	croissant	a golden flaky crescent-shaped croissant
+91010004	식빵	sliced white bread loaf	식빵	sikppang	a loaf of soft white sandwich bread slices
+91010005	토스트	toast sandwich with egg and ham	토스트	street toast	a toasted sandwich with egg, ham and cabbage
+91010006	베이글	bagel with cream cheese	베이글	bagel	a ring-shaped bagel with cream cheese
+91010007	소금빵	Korean salt butter roll	소금빵	sogeumppang	a small shiny butter roll with salt flakes and a flat bottom
+91010008	단팥빵	sweet red bean paste bun	단팥빵	danpatppang	a round brown bun with red bean paste filling
+91010009	크림빵	cream-filled bun	크림빵	keurimppang	an oval soft milk bun split open and filled with thick white whipped cream
+91010010	소보로빵	Korean streusel bun	소보로빵	soboroppang	a round bun with crumbly golden streusel topping
+91010011	도넛	glazed doughnut	도넛	doughnut	a ring doughnut with glaze
+91010012	꽈배기	Korean twisted sugar doughnut	꽈배기	kkwabaegi	twisted long doughnuts coated in sugar
+91010013	머핀	muffin	머핀	muffin	a domed muffin in a paper cup
+91010014	스콘	scone	스콘	scone	a crumbly golden scone with jam and cream
+91010015	바게트	baguette bread	바게트	baguette	a long crusty French bread
+91010016	마늘빵	garlic bread	마늘빵	garlic bread	toasted bread slices with garlic butter and parsley
+91010017	프렌치토스트	French toast	프렌치토스트	french toast	golden egg-soaked bread slices with syrup and powdered sugar
+91010018	팬케이크	stack of pancakes with syrup	팬케이크	pancake	a stack of fluffy pancakes with syrup and butter
+91010019	붕어빵	bungeoppang, fish-shaped pastry filled with red bean	붕어빵	bungeoppang	golden fish-shaped waffle pastries with red bean filling
+91010020	호떡	hotteok, Korean sweet syrup-filled pancake	호떡	hotteok	a flat golden pan-fried pancake with brown sugar syrup filling
+91010021	계란빵	gyeranppang, Korean egg bread	계란빵	gyeranppang	small oval bread with a whole egg baked on top
+91010022	에그타르트	Portuguese egg tart	에그타르트	egg tart	a small pastry tart with caramelized yellow custard
+91010023	샌드위치	sandwich	샌드위치	sandwich	a sandwich with layers of bread, ham, cheese and vegetables
+92010001	생크림케이크	strawberry cream cake	생크림케이크	saengkeurim cake	a white whipped cream cake with strawberries
+92010002	치즈케이크	cheesecake	치즈케이크	cheesecake	a slice of creamy cheesecake with crust
+92010003	초콜릿케이크	chocolate cake	초콜릿케이크	chocolate cake	a slice of dark chocolate cake with frosting
+92010004	마카롱	French macarons	마카롱	macaron	colorful round macarons with filling
+92010005	쿠키	cookies	쿠키	cookie	round baked cookies with chocolate chips
+92010006	브라우니	chocolate brownie	브라우니	brownie	square fudgy chocolate brownies
+92010007	과일타르트	fruit tart	과일타르트	fruit tart	a pastry tart topped with glazed fresh fruits
+92010008	티라미수	tiramisu	티라미수	tiramisu	layered tiramisu dusted with cocoa powder
+92010009	푸딩	pudding	푸딩	pudding	a wobbly caramel custard pudding
+92010010	아이스크림	ice cream	아이스크림	ice cream	scoops of ice cream in a cup or cone
+92010011	빙수	bingsu, Korean shaved ice dessert with fruit	빙수	bingsu	a tall bowl of fluffy shaved milk ice topped with fruit
+92010012	팥빙수	patbingsu, shaved ice with sweet red beans	팥빙수	patbingsu	a bowl of shaved ice topped with sweet red beans and rice cakes
+92010013	츄러스	churros	츄러스	churros	long ridged fried dough sticks coated in sugar
+92010014	탕후루	tanghulu, candied fruit on a skewer	탕후루	tanghulu	fruits like strawberries and grapes on a stick coated in shiny hard sugar
+92010015	크레페	crepe	크레페	crepe	a thin crepe folded with fillings and cream
+92010016	요거트볼	yogurt bowl with granola and fruit	요거트볼	yogurt bowl	a bowl of white yogurt with granola and fruit
+92010017	아메리카노	iced americano coffee	아메리카노	americano	a glass of black iced coffee with ice
+92010018	카페라테	cafe latte coffee	카페라테	cafe latte	a cup of coffee with milk and latte art
+92010019	버블티	bubble tea with tapioca pearls	버블티	bubble tea	a plastic cup of milk tea with black tapioca pearls and a wide straw
+92010020	과일	fresh cut fruit	과일	fruit	a plate of fresh cut fruit
+93010001	피자	pizza	피자	pizza	a round pizza with melted cheese and toppings
+93010002	햄버거	hamburger	햄버거	hamburger	a burger with a beef patty, lettuce and cheese in a bun
+93010003	핫도그	hot dog	핫도그	hot dog	a sausage in a long bun with mustard and ketchup
+93010004	스테이크	grilled beef steak	스테이크	steak	a thick grilled beef steak on a plate
+93010005	리조또	risotto	리조또	risotto	creamy risotto rice in a plate
+93010006	라자냐	lasagna	라자냐	lasagna	layered baked lasagna with meat sauce and cheese
+93010007	감바스	gambas al ajillo, shrimp cooked in garlic olive oil	감바스	gambas	shrimp sizzling in garlic olive oil in a small clay dish
+93010008	로제파스타	rose pasta with creamy tomato sauce	로제파스타	rose pasta	pasta in a pink creamy tomato sauce
+93010009	타코	tacos	타코	tacos	folded tortillas filled with meat, salsa and vegetables
+93010010	부리또	burrito	부리또	burrito	a large wrapped flour tortilla filled with rice, beans and meat
+93010011	오믈렛	omelette	오믈렛	omelette	a folded yellow egg omelette
+93010012	브런치플레이트	brunch plate with eggs, sausage and toast	브런치플레이트	brunch	a plate with fried eggs, sausage, bacon, toast and salad
+93010013	필라프	pilaf	필라프	pilaf	seasoned rice cooked with vegetables and meat
+94010001	삼겹살	grilled pork belly, samgyeopsal	삼겹살	samgyeopsal	thick slices of pork belly grilling on a pan with garlic and kimchi
+94010002	목살구이	grilled pork neck	목살구이	moksal gui	thick grilled pork neck slices on a grill
+94010003	항정살	grilled pork jowl	항정살	hangjeongsal	grilled pork jowl slices
+94010004	차돌박이	grilled thin-sliced beef brisket	차돌박이	chadolbagi	very thin curled beef brisket slices on a grill
+94010005	소고기구이	grilled beef sirloin on a table grill	소고기구이	sogogi gui	marbled beef pieces grilling on a table grill
+94010006	양꼬치	lamb skewers	양꼬치	yang kkochi	lamb skewers on a rotating charcoal grill with cumin
+94010007	막창구이	grilled pork large intestine	막창구이	makchang gui	grilled pork large intestine pieces on a grill
+94010008	닭발	spicy chicken feet	닭발	dakbal	red spicy chicken feet
+94010009	보쌈	bossam, boiled pork slices with kimchi wraps	보쌈	bossam	sliced boiled pork with red radish kimchi and cabbage leaves for wrapping
+95010001	순대	sundae, Korean blood sausage	순대	sundae	sliced dark Korean blood sausage with glass noodles inside
+95010002	꼬치어묵	fish cake skewers in broth	꼬치어묵	eomuk kkochi	fish cake sheets on skewers in hot broth
+95010003	모둠튀김	assorted Korean fried snacks	모둠튀김	modum twigim	assorted battered fried snacks like gimmari, squid and egg
+95010004	도시락	Korean lunch box	도시락	dosirak	a lunch box with rice and several side dishes in compartments
+95010005	컵밥	cup rice bowl	컵밥	cupbap	rice with toppings in a paper cup
+96010001	라멘	Japanese ramen noodle soup	라멘	ramen	Japanese ramen noodles in rich broth with chashu pork, egg and nori
+96010002	규동	gyudon, Japanese beef rice bowl	규동	gyudon	a bowl of rice topped with thin simmered beef and onion
+96010003	가츠동	katsudon, pork cutlet rice bowl	가츠동	katsudon	a bowl of rice topped with pork cutlet simmered in egg
+96010004	텐동	tendon, tempura rice bowl	텐동	tendon	a bowl of rice topped with tempura shrimp and vegetables
+96010005	연어덮밥	salmon rice bowl	연어덮밥	sake don	a bowl of rice topped with raw salmon slices
+96010006	모둠초밥	assorted sushi platter	모둠초밥	moriawase sushi	an assortment of nigiri sushi on a platter
+96010007	오코노미야키	okonomiyaki	오코노미야키	okonomiyaki	a savory pancake with brown sauce, mayo and bonito flakes
+96010008	타코야키	takoyaki octopus balls	타코야키	takoyaki	round octopus balls with sauce, mayo and bonito flakes
+96010009	돈부리	donburi rice bowl	돈부리	donburi	a Japanese rice bowl with toppings
+96010010	샤브샤브	shabu-shabu hot pot	샤브샤브	shabu shabu	thin beef slices and vegetables in a hot pot of broth
+97010001	마라탕	malatang, spicy Sichuan hot pot soup	마라탕	malatang	a bowl of red numbing spicy broth with assorted vegetables, noodles and tofu
+97010002	마라샹궈	mala xiang guo, spicy stir-fried pot	마라샹궈	mala xiangguo	stir-fried assorted ingredients in red numbing spicy oil, dry
+97010003	꿔바로우	guobaorou, crispy sweet and sour pork	꿔바로우	guobaorou	large thin flat slices of crispy fried pork with a pale sweet and sour glaze, no sauce pool
+97010004	샤오롱바오	xiaolongbao soup dumplings	샤오롱바오	xiaolongbao	steamed soup dumplings in a bamboo steamer
+97010005	훠궈	Chinese hot pot	훠궈	huoguo	a divided hot pot with red spicy and clear broth
+97010006	팟타이	pad thai	팟타이	pad thai	stir-fried rice noodles with shrimp, bean sprouts and peanuts
+97010007	분짜	bun cha, Vietnamese grilled pork with noodles	분짜	bun cha	grilled pork patties in sauce with rice noodles and herbs
+97010008	반미	banh mi sandwich	반미	banh mi	a Vietnamese baguette sandwich with pickled vegetables and cilantro
+97010009	나시고렝	nasi goreng fried rice	나시고렝	nasi goreng	Indonesian fried rice with a fried egg and crackers
+97010010	똠얌꿍	tom yum goong soup	똠얌꿍	tom yum	red-orange hot and sour soup with shrimp and lemongrass
+97010011	인도커리	Indian curry with naan	인도커리	curry	Indian curry in a bowl with naan bread
+97010012	월남쌈	Vietnamese rice paper rolls	월남쌈	wollamssam	fresh rice paper rolls with vegetables and shrimp
+97010013	양장피	yangjangpi, Korean-Chinese cold seafood salad with mustard sauce	양장피	yangjangpi	a platter of seafood, meat and vegetables arranged around clear starch sheets with mustard sauce
+98010001	샐러드	green salad	샐러드	salad	a bowl of fresh green salad with vegetables
+98010002	닭가슴살샐러드	chicken breast salad	닭가슴살샐러드	chicken breast salad	salad with sliced grilled chicken breast
+98010003	포케	poke bowl	포케	poke	a Hawaiian poke bowl with raw fish cubes, rice and vegetables
+98010004	연어샐러드	salmon salad	연어샐러드	salmon salad	salad with salmon slices
+93010014	까르보나라	spaghetti carbonara with egg yolk, cheese and bacon	까르보나라	carbonara	spaghetti carbonara with egg yolk, cheese and bacon
+93010015	봉골레파스타	spaghetti alle vongole with clams, garlic and olive oil	봉골레파스타	vongole	spaghetti with clams, garlic and olive oil
+93010016	바질페스토파스타	pasta with green basil pesto sauce	바질페스토파스타	basil pesto pasta	pasta coated in green basil pesto sauce
+93010017	트러플크림파스타	creamy pasta with black truffle	트러플크림파스타	truffle cream pasta	creamy pasta with black truffle shavings
+93010018	명란크림파스타	creamy pasta with spicy cod roe	명란크림파스타	myeongran cream pasta	creamy pasta with pink cod roe
+93010019	뇨끼	potato gnocchi in sauce	뇨끼	gnocchi	potato gnocchi dumplings in sauce
+93010020	마르게리타피자	margherita pizza with tomato, mozzarella and basil	마르게리타피자	margherita pizza	a pizza with tomato sauce, white mozzarella and green basil
+93010021	페퍼로니피자	pepperoni pizza	페퍼로니피자	pepperoni pizza	a pizza covered with red pepperoni slices
+93010022	고르곤졸라피자	gorgonzola cheese pizza served with honey	고르곤졸라피자	gorgonzola pizza	a thin cheese pizza served with honey
+93010023	화덕피자	Neapolitan wood-fired pizza with charred crust	화덕피자	hwadeok pizza	a Neapolitan wood-fired pizza with charred puffy crust
+93010024	콤비네이션피자	combination supreme pizza with sausage, peppers and olives	콤비네이션피자	combination pizza	a pizza with sausage, peppers, olives and mushrooms
+93010026	그라탕	baked cheese gratin	그라탕	gratin	a dish of baked gratin with golden browned cheese
+93010027	빠에야	Spanish seafood paella in a pan	빠에야	paella	Spanish saffron rice with seafood in a wide flat pan
+96010011	규카츠	gyukatsu, breaded deep-fried beef cutlet, rare inside	규카츠	gyukatsu	breaded beef cutlet slices pink and rare inside
+96010012	히레카츠	hire katsu, breaded pork tenderloin cutlet	히레카츠	hirekatsu	breaded pork tenderloin cutlet pieces
+96010013	냉모밀	cold soba buckwheat noodles with dipping sauce	냉모밀	naengmomil	cold soba buckwheat noodles with icy dipping broth
+96010014	카레우동	curry udon noodle soup	카레우동	curry udon	thick udon noodles in yellow curry broth
+96010015	카츠카레	Japanese curry rice with pork cutlet	카츠카레	katsu curry	Japanese curry rice with a sliced pork cutlet
+96010016	야키소바	yakisoba, Japanese stir-fried noodles	야키소바	yakisoba	Japanese stir-fried noodles with cabbage and brown sauce
+96010017	츠케멘	tsukemen, ramen noodles dipped in thick broth	츠케멘	tsukemen	thick ramen noodles served with a separate bowl of thick dipping broth
+96010018	마제소바	mazesoba, brothless ramen with toppings and egg yolk	마제소바	mazesoba	brothless ramen noodles with toppings and egg yolk
+96010019	부타동	butadon, grilled pork rice bowl	부타동	butadon	a bowl of rice topped with grilled glazed pork
+96010020	가라아게	karaage, Japanese fried chicken	가라아게	karaage	Japanese fried chicken pieces with lemon
+96010021	카이센동	kaisendon, raw seafood rice bowl	카이센동	kaisendon	a bowl of rice topped with assorted raw seafood
+96010022	오야코동	oyakodon, chicken and egg rice bowl	오야코동	oyakodon	a bowl of rice topped with chicken simmered in egg
+98010005	시저샐러드	caesar salad with romaine, croutons and parmesan	시저샐러드	caesar salad	caesar salad with romaine, croutons and parmesan

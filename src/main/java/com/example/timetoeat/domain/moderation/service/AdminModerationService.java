@@ -30,8 +30,6 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
@@ -42,6 +40,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import com.example.timetoeat.global.event.AfterCommit;
+import com.example.timetoeat.global.event.AfterCommit.NoTransaction;
 
 /**
  * 최소 관리자: 신고 보기·처리, 회원 정지·해제, 글·댓글 숨김·복구, 감사 기록.
@@ -225,13 +225,7 @@ public class AdminModerationService {
         log(adminId, next == MemberStatus.SUSPENDED ? ModerationActionType.MEMBER_SUSPEND : ModerationActionType.MEMBER_ACTIVATE,
                 ReportTargetType.MEMBER, memberId, reportId, before.name(), next.name(), reason, now);
         // 커밋 뒤에 상태 기억을 지운다. 커밋 전에 지우면 다른 요청이 옛 상태를 다시 읽어 5초 동안 기억할 수 있다.
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override public void afterCommit() { statusGuard.evict(memberId); }
-            });
-        } else {
-            statusGuard.evict(memberId);
-        }
+        AfterCommit.run(NoTransaction.RUN_NOW, () -> statusGuard.evict(memberId));
     }
 
     private ModerationAction log(Long adminId, ModerationActionType type, ReportTargetType targetType, Long targetId, Long reportId,
