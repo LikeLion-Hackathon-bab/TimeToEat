@@ -64,16 +64,16 @@ jobs:
           retention-days: 3
 
   # 통합 시험(@QaIT)만 돈다. 단위 시험은 위 build job 이 돌린다(예전에는 여기서 한 번 더 돌렸다).
-  # 시험 클래스를 이름순으로 번갈아 두 몫으로 나눠 job 두 개가 동시에 돈다. job 마다 자기 MySQL·Redis·RabbitMQ 를 쓴다.
+  # 시험 클래스를 이름순으로 번갈아 세 몫으로 나눠 job 세 개가 동시에 돈다. job 마다 자기 MySQL·Redis·RabbitMQ 를 쓴다.
   integration:
-    name: "Integration Test (${{ matrix.shard }}/2)"
+    name: "Integration Test (${{ matrix.shard }}/3)"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       # 한 몫이 실패해도 다른 몫은 끝까지 돌아 실패한 시험을 한 번에 다 본다
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
 
     services:
       mysql:
@@ -142,7 +142,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Integration test
-        run: ./gradlew test -PqaItOnly -PtestShard=${{ matrix.shard }}/2
+        run: ./gradlew test -PqaItOnly -PtestShard=${{ matrix.shard }}/3
 
       - name: Upload test report
         if: failure()
@@ -150,6 +150,15 @@ jobs:
         with:
           name: integration-test-report-${{ matrix.shard }}
           path: build/reports/tests/test
+          retention-days: 7
+
+      # 시험별 걸린 시간·결과(JUnit XML). 몫 나누기를 다시 맞추거나 간헐 실패를 찾을 때 본다
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-test-results-${{ matrix.shard }}
+          path: build/test-results/test/*.xml
           retention-days: 7
 
       - name: Upload coverage data
