@@ -2,6 +2,8 @@ plugins {
     id 'java'
     id 'org.springframework.boot' version '4.2.0'
     id 'io.spring.dependency-management' version '1.1.7'
+    // 시험 커버리지 측정(JaCoCo, EPL-2.0). Gradle 기본 플러그인이라 새 의존성이 없다
+    id 'jacoco'
 }
 
 group = 'com.example'
@@ -63,12 +65,56 @@ dependencies {
 }
 
 tasks.named('test') {
-    useJUnitPlatform()
+    useJUnitPlatform {
+        // -PqaItOnly: 실제 DB 가 필요한 통합 시험(@QaIT, 태그 qa-it)만 돈다.
+        // CI 통합 시험 job 이 쓴다. 단위 시험은 build job 이 이미 돌려 두 번 돌리지 않는다
+        if (providers.gradleProperty('qaItOnly').isPresent()) {
+            includeTags 'qa-it'
+        }
+    }
+    // -PtestShard=1/2: 통합 시험(*IT)을 클래스 이름순으로 번갈아 나눠 그중 한 몫만 돈다. CI 가 통합 시험을 job 두 개로 나눠 동시에 돌린다.
+    // *IT 가 아닌 시험 클래스는 첫 몫에 둔다. 안쪽 클래스($)는 바깥 클래스와 같은 몫에 둔다(@Nested 시험이 떨어지지 않게)
+    def shard = providers.gradleProperty('testShard').orNull
+    if (shard) {
+        def (index, total) = shard.tokenize('/')*.toInteger()
+        def root = file('src/test/java')
+        def its = fileTree(root).matching { include '**/*IT.java' }.files
+                .collect { root.toPath().relativize(it.toPath()).toString().replace(File.separator, '/') - ~/\.java$/ }
+                .sort()
+        def mine = (0..<its.size()).findAll { it % total == index - 1 }.collect { its[it] } as Set
+        def others = index == 1
+        exclude { el ->
+            if (el.directory || !el.name.endsWith('.class')) return false
+            def outer = el.relativePath.pathString - ~/(\$.*)?\.class$/
+            its.contains(outer) ? !mine.contains(outer) : !others
+        }
+    }
     // 운영 main()이 기본 시간대를 Asia/Seoul로 고정한다. 시험 JVM도 같게 맞춰 기기 시간대(UTC 등)에 따라 결과가 바뀌지 않게 한다.
     systemProperty 'user.timezone', (System.getenv('TEST_TZ') ?: 'Asia/Seoul') // 운영 main()과 같게. UTC 서버 시험은 TEST_TZ=UTC
     // CI 로그에 실패 문구(기대값·실제값)까지 남긴다. 기본값은 예외 종류와 줄 번호만 보여 원인을 알 수 없다.
     testLogging {
         events 'failed'
         exceptionFormat 'full'
+    }
+    // 실행한 시험 수를 로그 끝에 남긴다. 통합 시험을 여러 job 으로 나눴을 때 빠진 시험이 없는지 더해서 본다
+    afterSuite { desc, result ->
+        if (desc.parent == null) {
+            println "시험 ${result.testCount}개: 성공 ${result.successfulTestCount}, 실패 ${result.failedTestCount}, 건너뜀 ${result.skippedTestCount}"
+        }
+    }
+}
+
+// 커버리지 보고서(XML·HTML). 시험이 끝나면 바로 만든다. CI 는 job 마다 .exec 를 올리고 coverage job 이 합친다.
+// -PjacocoMerge: build/jacoco 아래 .exec 를 모두 합쳐 보고서를 만든다(시험은 다시 돌리지 않는다)
+tasks.named('test') {
+    finalizedBy tasks.named('jacocoTestReport')
+}
+tasks.named('jacocoTestReport') {
+    if (providers.gradleProperty('jacocoMerge').isPresent()) {
+        executionData.setFrom(fileTree(layout.buildDirectory.dir('jacoco')).include('**/*.exec'))
+    }
+    reports {
+        xml.required = true
+        html.required = true
     }
 }
