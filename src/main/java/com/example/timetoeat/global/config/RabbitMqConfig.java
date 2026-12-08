@@ -3,6 +3,10 @@ package com.example.timetoeat.global.config;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationAcceptedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationRejectedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.AnnouncementCanceled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.DurableNotice;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingCancelled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed;
 import com.example.timetoeat.domain.post.domain.event.PostClosedEvent;
 import com.example.timetoeat.domain.post.domain.event.PostCompletedEvent;
 import com.example.timetoeat.domain.post.domain.event.PostEvent;
@@ -49,6 +53,8 @@ public class RabbitMqConfig {
     private static final String POST_EVENT_PATTERN = "post.event.#";
     private static final String INVITATION_EVENT_PATTERN = "invitation.event.#";
     private static final String INVITATION_ACCEPTED_KEY = "invitation.event.accepted";
+    // 꼭 가야 하는 알림(약속 확정·취소, 공고 취소, #564). notification-queue 에만 묶는다
+    private static final String NOTICE_EVENT_PATTERN = DurableNotice.ROUTING_PREFIX + "#";
 
     @Bean
     public TopicExchange domainEventsExchange() {
@@ -73,6 +79,11 @@ public class RabbitMqConfig {
     @Bean
     public Binding notificationBindingForInvitations(Queue notificationQueue, TopicExchange domainEventsExchange) {
         return BindingBuilder.bind(notificationQueue).to(domainEventsExchange).with(INVITATION_EVENT_PATTERN);
+    }
+
+    @Bean
+    public Binding notificationBindingForNotices(Queue notificationQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(notificationQueue).to(domainEventsExchange).with(NOTICE_EVENT_PATTERN);
     }
 
     @Bean
@@ -112,6 +123,10 @@ public class RabbitMqConfig {
         idClassMapping.put("invitation-sent", InvitationSentEvent.class);
         idClassMapping.put("invitation-accepted", InvitationAcceptedEvent.class);
         idClassMapping.put("invitation-rejected", InvitationRejectedEvent.class);
+        // 새 형식은 소비자가 먼저 알게 배포한 뒤에 발행한다. 옛 서버가 모르는 형식을 받으면 재시도 뒤 dead-letter 로 간다(#564)
+        idClassMapping.put(MeetingConfirmed.TYPE_ID, MeetingConfirmed.class);
+        idClassMapping.put(MeetingCancelled.TYPE_ID, MeetingCancelled.class);
+        idClassMapping.put(AnnouncementCanceled.TYPE_ID, AnnouncementCanceled.class);
         typeMapper.setIdClassMapping(idClassMapping);
         converter.setJavaTypeMapper(typeMapper);
 
