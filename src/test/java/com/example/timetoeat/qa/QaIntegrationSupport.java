@@ -10,6 +10,7 @@ import com.example.timetoeat.domain.terms.entity.TermsType;
 import com.example.timetoeat.global.auth.model.Role;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -23,6 +24,9 @@ import java.util.UUID;
  * Socket 서버 호출(MatchingPostService)은 시험 대역으로 바꾼다.
  */
 @SpringBootTest
+// MockMvc 를 쓰는 시험과 안 쓰는 시험이 같은 컨텍스트를 나눠 쓰게 여기서 켠다. 하위 클래스마다 붙였다 말았다 하면
+// 설정이 달라 컨텍스트(스키마 생성 포함)를 하나 더 띄운다. 하위 클래스에 같은 애너테이션이 있어도 결과는 같다
+@AutoConfigureMockMvc
 @QaIT // @Inherited: 하위 *IT 에도 적용(직접 쓴 @EnabledIfEnvironmentVariable 은 상속되지 않았다)
 @TestPropertySource(properties = {
         "spring.jpa.hibernate.ddl-auto=create",
