@@ -36,7 +36,7 @@ jobs:
       group: prod-e2e
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     env:
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
       BASE_URL: https://babmuckdang.vercel.app
@@ -58,6 +58,7 @@ jobs:
           # ssm MODE [ARG] : qa/prod-e2e/server_qa.py 를 서버에서 배포 잠금을 잡고 돌린다. 표준 출력을 $RUNNER_TEMP/ssm.out 에 둔다
           ssm() {
             local b64 script cid s n=0 args
+            rm -f "$RUNNER_TEMP/ssm.out"
             args=$(printf '%q ' "$@")
             b64=$(base64 -w0 qa/prod-e2e/server_qa.py)
             script="set -e
@@ -126,13 +127,13 @@ jobs:
         run: node suite.mjs
 
       - name: Demo login off
-        # 이 실행이 켠 때만 끈다(이미 켜져 있던 다른 시연은 건드리지 않음)
-        if: always() && steps.on.outputs.enabled == 'true'
+        # 켜기 단계가 돌았으면 늘 부른다. 서버는 이 도구가 켰다는 표시(.qa-demo-on)가 있을 때만 끈다
+        if: always() && steps.on.outcome != 'skipped'
         run: |
           . "$RUNNER_TEMP/ssm.sh"
           unset DEMO_SECRET
           rc=0; ssm demo-off || rc=$?
-          cat "$RUNNER_TEMP/ssm.out"; exit $rc
+          cat "$RUNNER_TEMP/ssm.out" 2>/dev/null; exit $rc
 
       - name: Report (read only)
         if: always()
@@ -140,7 +141,7 @@ jobs:
           . "$RUNNER_TEMP/ssm.sh"
           rc=0; ssm report || rc=$?
           mkdir -p qa/prod-e2e/out
-          tee qa/prod-e2e/out/server-report.txt < "$RUNNER_TEMP/ssm.out"
+          [ -f "$RUNNER_TEMP/ssm.out" ] && tee qa/prod-e2e/out/server-report.txt < "$RUNNER_TEMP/ssm.out"
           exit $rc
 
       - name: Cleanup
@@ -149,7 +150,7 @@ jobs:
           . "$RUNNER_TEMP/ssm.sh"
           mode=cleanup-dry; [ "${{ inputs.cleanup }}" = apply ] && mode=cleanup
           rc=0; ssm $mode || rc=$?
-          cat "$RUNNER_TEMP/ssm.out"; exit $rc
+          cat "$RUNNER_TEMP/ssm.out" 2>/dev/null; exit $rc
 
       - name: Upload results
         if: always() && inputs.run_suite

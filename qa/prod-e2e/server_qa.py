@@ -21,6 +21,7 @@ import sys
 import time
 
 ENV = '.env'
+MARKER = '.qa-demo-on'
 DEMO_EMAIL_RE = r'^qa_demo[1-5]@users\\.noreply\\.babmuckdang$'
 # 외래 키 없이 회원 id 를 담는 열 이름(회원 표 자신은 빼고)
 MEMBER_COL_RE = re.compile(
@@ -140,6 +141,7 @@ def demo_on(hours):
     shutil.copy2(ENV, backup)
     secret = secrets.token_urlsafe(36)
     until = (datetime.datetime.now(KST) + datetime.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M')
+    open(MARKER, 'w').write(ts + '\n')  # 이 도구가 켰다는 표시. demo-off 는 이 표시가 있을 때만 끈다
     set_env({'DEMO_LOGIN_ENABLED': 'true', 'DEMO_LOGIN_SECRET': secret, 'DEMO_LOGIN_UNTIL': until})
     if not rollout_application() or app_env('DEMO_LOGIN_ENABLED') != 'true':
         shutil.copy2(backup, ENV)
@@ -150,6 +152,9 @@ def demo_on(hours):
 
 
 def demo_off():
+    if not os.path.exists(MARKER):
+        print('이 도구가 켠 시연 로그인이 아님(표시 없음). 건드리지 않음')
+        return
     set_env({'DEMO_LOGIN_ENABLED': 'false', 'DEMO_LOGIN_SECRET': secrets.token_urlsafe(36)}, drop=('DEMO_LOGIN_UNTIL',))
     ok = rollout_application()
     state = app_env('DEMO_LOGIN_ENABLED')
@@ -160,6 +165,7 @@ def demo_off():
     for f in os.listdir('.'):
         if f.startswith(ENV + '.bak-qa-'):
             os.remove(f)
+    os.remove(MARKER)
 
 
 # ---------------- 읽기 ----------------
@@ -331,6 +337,8 @@ def cleanup(apply):
     if total > MAX_ROWS:
         sys.exit('지울 행이 %d개를 넘어 멈춤' % MAX_ROWS)
     sql.append('SET FOREIGN_KEY_CHECKS=0; START TRANSACTION;')
+    for f in foreign:  # 지우기 직전에 같은 세션에서 다시 확인(그 사이 실제 사용자가 남긴 행)
+        sql.append(fail_if('EXISTS (%s)' % f.rstrip(';')))
     for t in tables:
         using = ','.join(q(c) for c in pks[t])
         sql.append('DELETE x FROM %s x JOIN %s d USING (%s);' % (q(t), q('d__' + t), using))
