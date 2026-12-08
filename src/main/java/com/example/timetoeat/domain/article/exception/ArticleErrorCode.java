@@ -8,7 +8,6 @@ import org.springframework.http.HttpStatus;
 public enum ArticleErrorCode implements BaseError {
 
     ARTICLE_NOT_FOUND(HttpStatus.NOT_FOUND, "게시글을 찾을 수 없습니다."),
-    INVALID_PLACE(HttpStatus.BAD_REQUEST, "장소 정보가 올바르지 않습니다."),
     TAG_NOT_FRIEND(HttpStatus.BAD_REQUEST, "친구만 태그할 수 있습니다."),
     TAG_NOT_FOUND(HttpStatus.NOT_FOUND, "태그를 찾을 수 없습니다."),
     TAG_CLOSED(HttpStatus.CONFLICT, "이미 끝난 태그예요."),
