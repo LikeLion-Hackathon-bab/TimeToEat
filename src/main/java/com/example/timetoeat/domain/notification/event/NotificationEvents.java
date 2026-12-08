@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
  * {@link com.example.timetoeat.domain.notification.listener.NotificationTriggerListener} 가 커밋 뒤에만 알림으로 바꾼다.
  * 엔티티 대신 id·값만 담는다(커밋 뒤 다른 스레드에서 읽으므로 지연 로딩 프록시를 넘기지 않는다).
  *
- * 꼭 가야 하는 알림({@link DurableNotice})은 RabbitMQ(notification-queue)로도 오갈 수 있다(#564).
+ * 꼭 가야 하는 알림({@link DurableNotice})은 domain_event_outbox 를 거쳐 RabbitMQ(notification-queue)로 간다
+ * (#564, DurableNoticeOutboxBridge).
  * 이 레코드들의 필드 이름·타입이 곧 메시지 형식이다. 바꾸면 배포가 겹치는 동안 옛 서버가 못 읽으니 필드를 더하기만 한다.
  */
 public final class NotificationEvents {
