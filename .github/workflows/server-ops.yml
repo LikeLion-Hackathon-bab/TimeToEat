@@ -4,7 +4,7 @@ name: Server ops
 # main 에서만 돈다. 배포(CD)와 같은 concurrency 그룹이라 배포와 겹치지 않고, 서버에서도 배포 잠금(flock)을 잡는다.
 #   food-ai-rebuild   : 서버에 받아 둔 src/timetoeat 코드로 food-ai(ai/food-clip) 이미지를 다시 빌드해 올린다. CD 는 application 만 올린다
 #   stop-grace        : 종료 대기 시간을 socket 30s, application 60s, deploy.sh docker stop -t 60 으로 맞춘다(백업 뒤, 이미 맞으면 그대로)
-#   status            : 컨테이너 상태, 서버 코드 커밋, notification.type 열 타입을 읽기만 한다
+#   status            : 컨테이너 상태, 서버 코드 커밋, notification.type 열 타입, binlog 설정·개수·마지막 백업의 binlog 위치를 읽기만 한다
 #   backup-stop       : MySQL 백업을 S3 에 올린 뒤 EC2 를 중지한다(종료 아님). 백업이 실패하면 끄지 않는다
 #   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
 #                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
@@ -49,6 +49,9 @@ jobs:
           docker compose ps --format "{{.Service}} {{.Status}}"
           echo "server code: $(git -C src/timetoeat log -1 --format=%h 2>/dev/null || echo unknown)"
           echo "notification.type: $(docker compose exec -T mysql sh -c '"'"'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N "$MYSQL_DATABASE" -e "select column_type from information_schema.columns where table_schema=database() and table_name=\"notification\" and column_name=\"type\""'"'"' 2>/dev/null)"
+          echo "binlog(log_bin format expire_s): $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "select @@log_bin, @@binlog_format, @@binlog_expire_logs_seconds"'"'"' 2>/dev/null | tr "\t" " ")"
+          echo "binary logs: $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "show binary logs"'"'"' 2>/dev/null | wc -l)개(0 이면 binlog 꺼짐)"
+          echo "last backup binlog position: $(ls -1t backups/*.sql.gz 2>/dev/null | head -n1 | xargs -r sh -c '"'"'zcat "$0" | head -n 40 | grep -m1 -oE "(SOURCE|MASTER)_LOG_FILE=[^,]*, *(SOURCE|MASTER)_LOG_POS=[0-9]+" || echo 없음'"'"')"
           ' ;;
             food-ai-rebuild)
               body='
