@@ -58,17 +58,22 @@ jobs:
           docker image ls food-clip:ci
 
       # 의존성·코드가 바뀐 PR 은 예전 이미지와 같은 답을 내는지 사진으로 엄격하게 비교한다
-      # data/labels.tsv·data/text_emb.npy(메뉴 라벨)만 바뀐 PR 은 정답 수가 크게 줄지 않는지만 본다(tools/equiv.py --labels-only)
-      # data/meta.json(모델·revision) 등 data/ 의 다른 파일은 엄격한 쪽이다
+      # 메뉴 라벨·문장 파일(labels.tsv, text_emb.npy, templates.json, negatives.txt, neg_emb.npy)만 바뀐 PR 은 정답 수가 크게 줄지 않는지만 본다(tools/equiv.py --labels-only)
+      # data/meta.json 은 model·revision·logit_scale 이 그대로면 라벨 쪽, 바뀌면 엄격한 쪽이다
       - name: Check dependency change
         id: deps
         if: github.event_name == 'pull_request'
         run: |
           git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
-          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ ':(exclude)data/labels.tsv' ':(exclude)data/text_emb.npy'; then
+          LABEL_FILES="data/labels.tsv data/text_emb.npy data/templates.json data/negatives.txt data/neg_emb.npy"
+          model_same=$(python -c "import json,subprocess; k=('model','revision','logit_scale'); old=json.loads(subprocess.run(['git','show','FETCH_HEAD:ai/food-clip/data/meta.json'],capture_output=True,text=True).stdout or '{}'); new=json.load(open('data/meta.json')); print(all(old.get(x)==new.get(x) for x in k))")
+          EXCL=""
+          for f in $LABEL_FILES; do EXCL="$EXCL :(exclude)$f"; done
+          if [ "$model_same" = "True" ]; then EXCL="$EXCL :(exclude)data/meta.json"; fi
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ $EXCL; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode= >> "$GITHUB_OUTPUT"
-          elif ! git diff --quiet FETCH_HEAD -- data/labels.tsv data/text_emb.npy; then
+          elif ! git diff --quiet FETCH_HEAD -- $LABEL_FILES data/meta.json; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode=--labels-only >> "$GITHUB_OUTPUT"
           else

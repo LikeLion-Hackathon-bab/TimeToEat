@@ -19,11 +19,11 @@ def softmax_scores(image_emb, text_emb, scale, neg_emb=None):
 MIN_CANDIDATE = 0.02  # 이보다 낮은 후보는 사용자에게 보여 줘도 도움이 안 된다
 
 
-def decide(probs, codes, labels, top_k=3, threshold=0.5, not_food=0.0):
+def decide(probs, codes, labels, top_k=3, threshold=0.7, not_food=0.0):
     """메뉴 top_k 후보와 decided 를 돌려준다.
     - 음식 아닌 문장 쪽 확률 합이 1등 메뉴보다 크면 음식 사진이 아니라고 보고 후보도 비운다.
       (빈 화면·영수증 사진에서 not_food 가 0.99 를 넘고 메뉴는 0.00 대였다)
-    - decided 는 1등 메뉴 확률이 threshold 이상일 때만. 확률 합이 1이라 0.5 이상이면 음식 아닌 쪽보다 항상 크다."""
+    - decided 는 1등 메뉴 확률이 threshold 이상일 때만. threshold 가 0.5 이상이면 확률 합이 1이라 음식 아닌 쪽보다 항상 크다."""
     order = np.argsort(-probs)[:top_k]
     if len(order) == 0 or not_food >= probs[order[0]]:
         return None, []
