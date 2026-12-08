@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRe
 import com.example.timetoeat.domain.invitation.application.port.out.LoadInvitation;
 import com.example.timetoeat.domain.invitation.application.port.out.PublishEventPort;
 import com.example.timetoeat.domain.invitation.application.port.out.SaveInvitation;
+import com.example.timetoeat.domain.invitation.application.service.InvitationSendLimit;
 import com.example.timetoeat.domain.invitation.domain.Invitation;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
 import com.example.timetoeat.domain.invitation.exception.InvitationErrorCode;
@@ -121,14 +122,8 @@ public class GroupInvitationService {
         if (!mine.containsAll(targets)) throw new CustomException(InvitationErrorCode.NOT_FRIEND);
 
         LocalDateTime now = LocalDateTime.now(clock);
-        for (Long id : targets) {
-            loadInvitation.expireDuePair(inviter, new MemberId(id), now);
-            if (loadInvitation.existsPending(inviter, new MemberId(id)))
-                throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
-            // 1:1 과 같은 재전송 제한(같은 친구에게 24시간에 5번)
-            if (loadInvitation.countSentSince(inviter, new MemberId(id), now.minusHours(24)) >= 5)
-                throw new CustomException(InvitationErrorCode.TOO_MANY);
-        }
+        // 1:1 과 같은 확인(마감 지난 대기 초대 정리, 대기 중이면 409, 같은 친구 24시간 5번 넘으면 429)
+        for (Long id : targets) InvitationSendLimit.check(loadInvitation, inviter, new MemberId(id), now);
         long groupId = store.insert(inviter.getId(), message, key, now, now.plus(responseTime));
         for (Long id : targets) {
             Invitation saved = saveInvitation.save(Invitation.withoutId(inviter, new MemberId(id), message, now, responseTime));
