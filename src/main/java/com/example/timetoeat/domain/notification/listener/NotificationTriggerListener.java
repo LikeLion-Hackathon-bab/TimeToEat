@@ -23,7 +23,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  *
  * DB 연결이 잠깐 끊기거나 잠금 대기가 넘치는 일시 오류면 0.5초·2초 뒤 두 번 더 해 본다(#236).
  * 같은 알림은 dedupKey 로 한 번만 생기므로 다시 해도 겹치지 않는다. 그 밖의 오류는 다시 해도 같아서 경고만 남긴다.
- * 서버가 재시작되면 다시 하던 것은 사라진다. 매칭 완료·초대처럼 꼭 가야 하는 알림은 RabbitMQ(outbox, 리스너 재시도)로 보낸다.
+ * 서버가 재시작되면 다시 하던 것은 사라진다. 매칭 완료·초대, 약속 확정·취소, 공고 취소처럼 꼭 가야 하는 알림은
+ * RabbitMQ(outbox, 리스너 재시도)로 보낸다(약속·공고 취소는 DurableNoticeOutboxBridge, #564).
  */
 @Slf4j
 @Component
@@ -139,16 +140,7 @@ public class NotificationTriggerListener {
     public void on(AnnouncementUpdated e) { later("announcement-updated", () -> recorder.onAnnouncementUpdated(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void on(AnnouncementCanceled e) { later("announcement-canceled", () -> recorder.onAnnouncementCanceled(e)); }
-
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(RoomEntered e) { later("room-entered", () -> recorder.onRoomEntered(e)); }
-
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void on(MeetingConfirmed e) { later("meeting-confirmed", () -> recorder.onConfirmed(e)); }
-
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    public void on(MeetingCancelled e) { later("meeting-cancelled", () -> recorder.onCancelled(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(MeetingLeft e) { later("meeting-left", () -> recorder.onLeft(e)); }
