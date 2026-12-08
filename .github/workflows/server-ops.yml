@@ -48,9 +48,9 @@ jobs:
               body='
           docker compose ps --format "{{.Service}} {{.Status}}"
           echo "server code: $(git -C src/timetoeat log -1 --format=%h 2>/dev/null || echo unknown)"
-          echo "notification.type: $(docker compose exec -T mysql sh -c '"'"'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N "$MYSQL_DATABASE" -e "select column_type from information_schema.columns where table_schema=database() and table_name=\"notification\" and column_name=\"type\""'"'"' 2>/dev/null)"
-          echo "binlog(log_bin format expire_s): $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "select @@log_bin, @@binlog_format, @@binlog_expire_logs_seconds"'"'"' 2>/dev/null | tr "\t" " ")"
-          echo "binary logs: $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "show binary logs"'"'"' 2>/dev/null | wc -l)개(0 이면 binlog 꺼짐)"
+          echo "notification.type: $(docker compose exec -T mysql sh -c '"'"'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N "$MYSQL_DATABASE" -e "select column_type from information_schema.columns where table_schema=database() and table_name=\"notification\" and column_name=\"type\""'"'"' </dev/null 2>/dev/null)"
+          echo "binlog(log_bin format expire_s): $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "select @@log_bin, @@binlog_format, @@binlog_expire_logs_seconds"'"'"' </dev/null 2>/dev/null | tr "\t" " ")"
+          echo "binary logs: $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "show binary logs"'"'"' </dev/null 2>/dev/null | wc -l)개(0 이면 binlog 꺼짐)"
           echo "last backup binlog position: $(f=$(ls -1t backups/*.sql.gz 2>/dev/null | head -n1); [ -n "$f" ] && zcat "$f" | head -n 40 | grep -m1 -oE "(SOURCE|MASTER)_LOG_FILE=[^,]*, *(SOURCE|MASTER)_LOG_POS=[0-9]+" || echo 없음)"
           ' ;;
             food-ai-rebuild)
@@ -106,6 +106,7 @@ jobs:
           ' ;;
             *) echo "unknown task"; exit 1 ;;
           esac
+          # 스크립트는 파일로 받아 표준 입력 없이 돌린다(표준 입력으로 흘리면 docker compose exec 가 뒤 줄을 먹어 버린다)
           script="set -e
           exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 || { echo 배포 잠금을 못 잡음; exit 9; }
           cd /opt/babmuckdang
@@ -113,7 +114,7 @@ jobs:
           b64=$(printf '%s\n' "$script" | base64 -w0)
           cid=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
             --comment "server-ops ${TASK}" --timeout-seconds 600 \
-            --parameters "$(jq -nc --arg c "echo $b64 | base64 -d | bash" '{commands:[$c],executionTimeout:["2100"]}')" \
+            --parameters "$(jq -nc --arg c "echo $b64 | base64 -d > /tmp/server-ops.sh && bash /tmp/server-ops.sh </dev/null" '{commands:[$c],executionTimeout:["2100"]}')" \
             --query Command.CommandId --output text)
           echo "SSM command: $cid"
           n=0
