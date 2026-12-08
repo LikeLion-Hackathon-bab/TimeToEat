@@ -255,15 +255,19 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
 
     @Test
     void demoAccountCannotWithdraw() throws Exception {
-        var demo = members.save(MemberEntity.builder().username("시연").email(
-                com.example.timetoeat.global.auth.demo.DemoAccounts.email(1))
-                .role(com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER).build());
+        // 시연 계정 이메일은 하나뿐이라, 같은 컨텍스트(같은 표)를 쓰는 다른 시험이 먼저 만들었으면 그 행을 쓴다
+        String email = com.example.timetoeat.global.auth.demo.DemoAccounts.email(1);
+        var existing = members.findByEmail(email);
+        var demo = existing.orElseGet(() -> members.save(MemberEntity.builder().username("시연").email(email)
+                .role(com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER).build()));
         try {
             withdraw(login(demo, 1), "{\"confirmed\":true}")
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("DEMO_ACCOUNT_CANNOT_WITHDRAW"));
         } finally {
-            jdbc.update("delete from refresh_token where member_id=?", demo.getId());
-            jdbc.update("delete from member where id=?", demo.getId());
+            if (existing.isEmpty()) {
+                jdbc.update("delete from refresh_token where member_id=?", demo.getId());
+                jdbc.update("delete from member where id=?", demo.getId());
+            }
         }
     }
 }

@@ -102,8 +102,10 @@ class FriendMealStatusLabelTest {
     }
 
     @Test
-    void blankProfileImageFallsBackToAvatarAndRealImageIsKept() {
-        assertEquals("https://picsum.photos/seed/avatar2/80/80", only(member(2, "가", "  "), null).getProfileImageUrl());
+    void missingProfileImageIsNullAndRealImageIsKept() {
+        // #567: 사진 없는 실제 회원에게 외부 임의 사진(회원 id 가 들어간 주소)을 넣지 않는다. 다른 API 처럼 null.
+        assertNull(only(member(2, "가", "  "), null).getProfileImageUrl(), "빈 문자열");
+        assertNull(only(member(4, "다", null), null).getProfileImageUrl(), "null");
         assertEquals("https://img/x.png", only(member(3, "나", "https://img/x.png"), null).getProfileImageUrl());
     }
 
