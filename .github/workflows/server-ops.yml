@@ -51,7 +51,7 @@ jobs:
           echo "notification.type: $(docker compose exec -T mysql sh -c '"'"'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N "$MYSQL_DATABASE" -e "select column_type from information_schema.columns where table_schema=database() and table_name=\"notification\" and column_name=\"type\""'"'"' 2>/dev/null)"
           echo "binlog(log_bin format expire_s): $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "select @@log_bin, @@binlog_format, @@binlog_expire_logs_seconds"'"'"' 2>/dev/null | tr "\t" " ")"
           echo "binary logs: $(docker compose exec -T mysql sh -c '"'"'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot -N -e "show binary logs"'"'"' 2>/dev/null | wc -l)개(0 이면 binlog 꺼짐)"
-          echo "last backup binlog position: $(ls -1t backups/*.sql.gz 2>/dev/null | head -n1 | xargs -r sh -c '"'"'zcat "$0" | head -n 40 | grep -m1 -oE "(SOURCE|MASTER)_LOG_FILE=[^,]*, *(SOURCE|MASTER)_LOG_POS=[0-9]+" || echo 없음'"'"')"
+          echo "last backup binlog position: $(f=$(ls -1t backups/*.sql.gz 2>/dev/null | head -n1); [ -n "$f" ] && zcat "$f" | head -n 40 | grep -m1 -oE "(SOURCE|MASTER)_LOG_FILE=[^,]*, *(SOURCE|MASTER)_LOG_POS=[0-9]+" || echo 없음)"
           ' ;;
             food-ai-rebuild)
               body='
