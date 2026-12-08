@@ -75,13 +75,16 @@ public class Post {
         return this.status == Status.OPEN && !participation.isFull(targetCount);
     }
 
-    /** 작성자 수동 마감. */
-    public Post close() {
-        return close(CloseReason.MANUAL);
+    /** 수동 마감(MANUAL) 또는 인원 충족(FULL). 시스템 시계로 마감 시각을 적는다. */
+    public Post close(CloseReason reason) {
+        return close(reason, LocalDateTime.now());
     }
 
-    /** 수동 마감(MANUAL) 또는 인원 충족(FULL). expiredAt 은 기존대로 마감 시각으로 바꾼다(알림 중복 키 등이 의존). */
-    public Post close(CloseReason reason) {
+    /**
+     * 수동 마감(MANUAL) 또는 인원 충족(FULL). expiredAt 은 기존대로 마감 시각으로 바꾼다(알림 중복 키 등이 의존).
+     * 마감 시각은 부르는 쪽이 주입한 Clock 으로 넘긴다(#585).
+     */
+    public Post close(CloseReason reason, LocalDateTime closedAt) {
         //상태 선검증 이러면 여러 요청이 들어와도 제대로 처리 가능
         if (this.status != Status.OPEN) {
             throw new IllegalStateException("이미 마감된 공고입니다.");
@@ -92,7 +95,7 @@ public class Post {
                 this.targetCount,
                 Status.CLOSED,
                 this.createdAt,
-                LocalDateTime.now(),
+                closedAt,
                 this.meetingAt,
                 this.location,
                 this.message,

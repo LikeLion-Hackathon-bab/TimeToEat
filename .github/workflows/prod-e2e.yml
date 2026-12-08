@@ -1,0 +1,162 @@
+name: Prod E2E
+
+# 운영 주소(https://babmuckdang.vercel.app)에서 여러 명이 함께 쓰는 흐름을 화면으로 확인한다.
+# 시연 회원(qa_demo1~3)으로 들어가 친구 요청·태그·공개 밥약·조율방·초대·알림을 브라우저 3개로 진행한다.
+#   1. 서버에서 시연 로그인을 짧게(기본 3시간) 켠다. 새 시연 코드는 로그에 가려서만 쓴다
+#   2. Playwright 로 화면 시험(qa/prod-e2e/suite.mjs). 스크린샷과 결과는 아티팩트로 남긴다(7일)
+#   3. 성공·실패와 관계없이 시연 로그인을 끄고(코드도 바꿈) 읽기 전용 보고를 찍는다
+#   4. cleanup 입력에 따라 시연 회원 데이터를 지운다(dry 는 지울 행 수만 찍음)
+# main 에서만 돈다. 서버에서는 배포 잠금(flock)을 잡아 배포와 겹치지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      run_suite:
+        description: 화면 시험을 돌릴지(false 면 보고·정리만)
+        type: boolean
+        default: true
+      cleanup:
+        description: 시연 회원 데이터 정리
+        type: choice
+        options: [dry, apply, skip]
+        default: dry
+      hours:
+        description: 시연 로그인을 켜 둘 최대 시간(1~6)
+        type: string
+        default: '3'
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  e2e:
+    if: github.ref == 'refs/heads/main'
+    # 배포(CD)와 같은 그룹에 넣으면 기다리던 배포가 취소될 수 있어 따로 둔다. 서버 쪽은 배포 잠금(flock)으로 겹치지 않는다
+    concurrency:
+      group: prod-e2e
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      BASE_URL: https://babmuckdang.vercel.app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Server helper
+        run: |
+          cat > "$RUNNER_TEMP/ssm.sh" <<'SH'
+          # ssm MODE [ARG] : qa/prod-e2e/server_qa.py 를 서버에서 배포 잠금을 잡고 돌린다. 표준 출력을 $RUNNER_TEMP/ssm.out 에 둔다
+          ssm() {
+            local b64 script cid s n=0 args
+            rm -f "$RUNNER_TEMP/ssm.out"
+            args=$(printf '%q ' "$@")
+            b64=$(base64 -w0 qa/prod-e2e/server_qa.py)
+            script="set -e
+          exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 || { echo 배포 잠금을 못 잡음; exit 9; }
+          cd /opt/babmuckdang
+          echo $b64 | base64 -d > /tmp/server_qa.py
+          python3 /tmp/server_qa.py $args </dev/null"
+            cid=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
+              --comment "prod-e2e $1" --timeout-seconds 600 \
+              --parameters "$(jq -nc --arg c "echo $(printf '%s\n' "$script" | base64 -w0) | base64 -d | bash" '{commands:[$c],executionTimeout:["1500"]}')" \
+              --query Command.CommandId --output text)
+            while :; do
+              s=$(aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" --query Status --output text 2>/dev/null || echo Pending)
+              case "$s" in Success|Failed|Cancelled|TimedOut) break;; esac
+              n=$((n + 1)); [ "$n" -ge 150 ] && { echo "SSM 결과를 기다리다 멈춤"; return 1; }
+              sleep 10
+            done
+            aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" --query StandardOutputContent --output text > "$RUNNER_TEMP/ssm.out"
+            aws ssm get-command-invocation --command-id "$cid" --instance-id "$INSTANCE_ID" --query StandardErrorContent --output text | grep -v 'Using a password' | tail -n 20 || true
+            echo "SSM $1: $s"
+            [ "$s" = Success ]
+          }
+          SH
+
+      - name: Demo login on
+        if: inputs.run_suite
+        id: on
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: |
+          set -euo pipefail
+          [[ "$HOURS" =~ ^[1-6]$ ]] || { echo "hours 는 1~6"; exit 1; }
+          . "$RUNNER_TEMP/ssm.sh"
+          rc=0; ssm demo-on "$HOURS" || rc=$?
+          secret=$(sed -n 's/^DEMO_SECRET=//p' "$RUNNER_TEMP/ssm.out" | tail -n1)
+          [ -n "$secret" ] && echo "::add-mask::$secret"
+          grep -v '^DEMO_SECRET=' "$RUNNER_TEMP/ssm.out" || true
+          rm -f "$RUNNER_TEMP/ssm.out"
+          [ "$rc" = 0 ] && [ -n "$secret" ] || exit 1
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "DEMO_SECRET=$secret" >> "$GITHUB_ENV"
+          # 운영 주소(Vercel → API)로 시연 로그인이 열렸는지: 틀린 코드면 403, 닫혀 있으면 404
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST -H 'Content-Type: application/json' \
+              -d '{"secret":"wrong-code-for-check","account":1}' "$BASE_URL/api/v1/auth/demo-login" || true)
+            [ "$code" = 403 ] && break; sleep 5
+          done
+          echo "demo-login 확인 응답 $code (403 이면 열림)"; [ "$code" = 403 ]
+
+      - name: Install Playwright
+        if: inputs.run_suite
+        working-directory: qa/prod-e2e
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Run suite
+        if: inputs.run_suite
+        timeout-minutes: 30
+        working-directory: qa/prod-e2e
+        # 시험 스크립트에는 AWS 자격 증명이 필요 없다
+        env:
+          AWS_ACCESS_KEY_ID: ''
+          AWS_SECRET_ACCESS_KEY: ''
+          AWS_SESSION_TOKEN: ''
+        run: node suite.mjs
+
+      - name: Demo login off
+        # 켜기 단계가 돌았으면 늘 부른다. 서버는 이 도구가 켰다는 표시(.qa-demo-on)가 있을 때만 끈다
+        if: always() && steps.on.outcome != 'skipped'
+        run: |
+          . "$RUNNER_TEMP/ssm.sh"
+          unset DEMO_SECRET
+          rc=0; ssm demo-off || rc=$?
+          cat "$RUNNER_TEMP/ssm.out" 2>/dev/null; exit $rc
+
+      - name: Report (read only)
+        if: always()
+        run: |
+          . "$RUNNER_TEMP/ssm.sh"
+          rc=0; ssm report || rc=$?
+          mkdir -p qa/prod-e2e/out
+          [ -f "$RUNNER_TEMP/ssm.out" ] && tee qa/prod-e2e/out/server-report.txt < "$RUNNER_TEMP/ssm.out"
+          exit $rc
+
+      - name: Cleanup
+        if: always() && inputs.cleanup != 'skip'
+        run: |
+          . "$RUNNER_TEMP/ssm.sh"
+          mode=cleanup-dry; [ "${{ inputs.cleanup }}" = apply ] && mode=cleanup
+          rc=0; ssm $mode || rc=$?
+          cat "$RUNNER_TEMP/ssm.out" 2>/dev/null; exit $rc
+
+      - name: Upload results
+        if: always() && inputs.run_suite
+        uses: actions/upload-artifact@v7
+        with:
+          name: prod-e2e-${{ github.run_id }}
+          path: qa/prod-e2e/out/
+          retention-days: 7
+          if-no-files-found: warn
