@@ -4,7 +4,7 @@
 
 - 모델: `google/siglip-base-patch16-256-multilingual` (Apache-2.0), 리비전 고정(`data/meta.json`). 라이선스와 파생물 고지는 `NOTICE`, `LICENSE-MODEL-APACHE-2.0.txt`
 - 방식: 제로샷. 메뉴 521개마다 한국어 이름과 영어 설명으로 문장을 만들어 미리 임베딩해 두고(`data/text_emb.npy`), 사진 임베딩과 가장 가까운 메뉴를 고릅니다. 학습은 하지 않습니다.
-- 결정: 1등 확률이 0.5 이상일 때만 `decided`를 채웁니다. Spring은 `decided`만 식사 기록에 저장합니다.
+- 결정: 1등 확률이 0.7 이상일 때만 `decided`를 채웁니다(2026-12-09 0.5에서 올림, `FOOD_CLIP_THRESHOLD`로 바꿀 수 있음). 그보다 낮으면 후보 3개를 보여 주고 사용자가 고릅니다. Spring은 `decided`만 식사 기록에 저장합니다.
 - 서버에는 이미지 쪽 가중치(약 370MB)만 들어갑니다. CPU 2개로 1장 약 0.24초, 메모리 약 400MiB.
 
 ## 메뉴 사진 398장 측정 (메뉴당 1장, CPU 2개)
