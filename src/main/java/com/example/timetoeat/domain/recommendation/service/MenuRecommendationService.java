@@ -117,15 +117,18 @@ public class MenuRecommendationService {
             ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(item.code(), 0L), i));
         }
         // 추천 AI 는 원래 메뉴 405개(대부분 한식)만 안다. 새로 더한 일식·양식·중식·아시안 식사 메뉴도 후보에 넣는다.
-        // 재료 정보가 없으니 알레르기를 등록한 회원에게는 넣지 않는다(재료 모르는 메뉴를 빼는 규칙과 같다).
-        if (!taste.hasAllergy()) {
+        // 알레르기 재료를 적어 둔 줄(allergyKnown)만 알레르기를 등록한 회원에게 넣고, 재료가 겹치면 뺀다.
+        // 재료를 모르는 줄은 알레르기 등록 회원에게 넣지 않는다(재료 모르는 메뉴를 빼는 규칙과 같다).
+        {
             List<MenuProfiles.Extra> extras = new ArrayList<>(menuProfiles.extras());
             Collections.shuffle(extras, java.util.concurrent.ThreadLocalRandom.current());
             int order = candidates.size();
             for (MenuProfiles.Extra e : extras) {
-                if (excluded.contains(e.code()) || seenCodes.contains(e.code()) || !seenLabels.add(e.label())) continue;
+                if (taste.hasAllergy() && !e.allergyKnown()) continue;
+                if (excluded.contains(e.code()) || seenCodes.contains(e.code())) continue;
                 MenuRecommendationResponse.Item item = new MenuRecommendationResponse.Item(e.code(), e.label(), null, List.of());
                 MenuProfiles.Profile p = e.profile(); // 싫어하는 종류·재료면 뒤로(-2)
+                if (blocked(item, p, taste) || !seenLabels.add(e.label())) continue;
                 ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(e.code(), 0L), order++));
             }
         }

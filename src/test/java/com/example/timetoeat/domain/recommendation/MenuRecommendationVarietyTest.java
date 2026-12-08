@@ -84,13 +84,52 @@ class MenuRecommendationVarietyTest {
     }
 
     @Test
-    void allergyMembersDoNotGetNewMenusWithoutIngredientInfo() {
+    void allergyMembersGetNewMenusOnlyWithoutTheirIngredient() {
+        FoodCode wheat = mock(FoodCode.class);
+        when(wheat.getCode()).thenReturn("90020007"); // 밀가루
+        when(wheat.getLabel()).thenReturn("밀가루");
+        MemberFoodPreference allergy = mock(MemberFoodPreference.class);
+        when(allergy.getFoodCode()).thenReturn(wheat);
+        when(prefs.findByMember_IdAndTypeOrderByFoodCode_LabelAsc(7L, PreferenceType.ALLERGY)).thenReturn(List.of(allergy));
+        Map<String, MenuProfiles.Extra> extras = new HashMap<>();
+        for (MenuProfiles.Extra e : profiles.extras()) extras.put(e.code(), e);
+
+        boolean sawNew = false;
+        for (int run = 0; run < 30; run++) {
+            var items = service.recommendForMe(7L, 10).items();
+            for (Item i : items) {
+                MenuProfiles.Extra e = extras.get(i.code());
+                if (e == null) continue;
+                sawNew = true;
+                assertFalse(e.profile().a().contains("90020007"), () -> "밀가루 든 새 메뉴: " + i);
+            }
+        }
+        assertTrue(sawNew, "알레르기 재료가 적힌 새 메뉴는 알레르기 회원에게도 나온다");
+    }
+
+    @Test
+    void newMenusWithoutIngredientInfoStayHiddenFromAllergyMembers() {
+        MenuProfiles unknown = spy(new MenuProfiles(new ObjectMapper()));
+        doReturn(List.of(new MenuProfiles.Extra("93010001", "피자",
+                new MenuProfiles.Profile(1, List.of("90010004"), List.of()), false))).when(unknown).extras();
+        MenuRecommendationService svc = new MenuRecommendationService(
+                gateway, mealLogs, prefs, customs, customFoods, unknown, Clock.fixed(NOW, ZoneId.of("Asia/Seoul")));
         MemberCustomAllergy peanut = mock(MemberCustomAllergy.class);
         when(peanut.getLabel()).thenReturn("땅콩");
         when(customs.findByMember_IdOrderBySortOrderAscIdAsc(7L)).thenReturn(List.of(peanut));
 
-        var items = service.recommendForMe(7L, 5).items();
+        var items = svc.recommendForMe(7L, 10).items();
         assertTrue(items.stream().noneMatch(i -> i.code().startsWith("9")), () -> items.toString());
+    }
+
+    @Test
+    void everyNewMenuRowHasAllergyColumn() {
+        for (MenuProfiles.Extra e : profiles.extras())
+            assertTrue(e.allergyKnown(), () -> e.code() + " " + e.label() + " 알레르기 칸 없음");
+        MenuProfiles.Extra pizza = profiles.extras().stream().filter(e -> e.code().equals("93010001")).findFirst().orElseThrow();
+        assertTrue(pizza.profile().a().containsAll(List.of("90020002", "90020007")), "피자는 유제품·밀가루");
+        MenuProfiles.Extra gamba = profiles.extras().stream().filter(e -> e.code().equals("93010007")).findFirst().orElseThrow();
+        assertTrue(gamba.profile().a().containsAll(List.of("90020005", "90020010")), "감바스는 갑각류와 싫어할 수 있는 비린 해산물 둘 다");
     }
 
     @Test
