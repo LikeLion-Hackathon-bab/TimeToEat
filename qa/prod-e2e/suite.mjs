@@ -1,0 +1,433 @@
+// 운영 화면 E2E: 시연 회원 3명(qa_demo1~3)이 브라우저 3개로 여러 명 흐름을 진행한다.
+// 규칙: 기능 단계는 화면으로만 한다(API 직접 호출·force 클릭 없음). 로그인만 시연 로그인 API 를 쓴다(카카오 대신).
+// 결과: out/results.json, out/RESULTS.md, out/screens/*.png
+// 환경값: BASE_URL(운영 주소), DEMO_SECRET(워크플로가 서버에서 받아 가린 값. 로그에 찍지 않는다)
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+
+const BASE = (process.env.BASE_URL || 'https://babmuckdang.vercel.app').replace(/\/$/, '');
+const SECRET = process.env.DEMO_SECRET || '';
+const OUT = 'out';
+const TAG = '[테스트]';
+fs.mkdirSync(OUT + '/screens', { recursive: true });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const results = [];
+let shotSeq = 0;
+const STAGE_BTN = /^(선택을 완료할게요|채팅방 입장하기|준비 완료|날짜 선택 완료|시간 선택 완료|장소 추가 완료|장소 선택 완료|선택 완료|다음으로|빼지 않고 넘어가기|뺄 메뉴 선택 완료|메뉴 선택 완료|식당 선택 완료)$/;
+const ACCOUNTS = [{ n: 1, name: 'QA민준' }, { n: 2, name: 'QA서연' }, { n: 3, name: 'QA지윤' }];
+
+// ---------- 기록 ----------
+class Fail extends Error {}
+class Skip extends Error {}
+const expect = (ok, what, got) => { if (!ok) throw new Fail('기대: ' + what + ' / 실제: ' + (typeof got === 'string' ? got : JSON.stringify(got))); };
+const skip = why => { throw new Skip(why); };
+function save() {
+  fs.writeFileSync(OUT + '/results.json', JSON.stringify(results, null, 1));
+  const n = s => results.filter(r => r.status === s).length;
+  const md = ['# 운영 화면 E2E 결과', '', `주소 ${BASE}, ${new Date().toISOString()}`, '', `통과 ${n('PASS')} · 실패 ${n('FAIL')} · 미확인 ${n('SKIP')}`, '',
+    '| ID | 결과 | 내용 | 메모 |', '|---|---|---|---|',
+    ...results.map(r => `| ${r.id} | ${r.status} | ${r.title} | ${(r.reason ? r.reason + ' ' : '') + (r.notes || []).join(' · ')} |`.replace(/\n/g, ' '))];
+  fs.writeFileSync(OUT + '/RESULTS.md', md.join('\n') + '\n');
+}
+async function shot(p, name) {
+  const f = 'screens/' + String(++shotSeq).padStart(3, '0') + '-' + name.replace(/[^\w.-]+/g, '_') + '.png';
+  try { await p.screenshot({ path: OUT + '/' + f, timeout: 10000 }); return f; } catch { return null; }
+}
+async function bodyText(p) { try { return (await p.locator('body').innerText({ timeout: 3000 })).replace(/\s+/g, ' ').slice(0, 500); } catch { return '(본문 읽기 실패)'; } }
+async function T(id, title, pages, fn) {
+  const ev = { notes: [], shots: [], note(...a) { this.notes.push(a.join(' ')); }, async shot(p, n) { const s = await shot(p, id + '-' + n); if (s) this.shots.push(s); } };
+  const t0 = Date.now();
+  try {
+    await fn(ev);
+    results.push({ id, title, status: 'PASS', notes: ev.notes, shots: ev.shots, ms: Date.now() - t0 });
+    console.log('PASS', id, title);
+    save(); return true;
+  } catch (e) {
+    const status = e instanceof Skip ? 'SKIP' : 'FAIL';
+    const evidence = [];
+    if (status === 'FAIL') for (const p of pages.filter(Boolean)) {
+      const s = await shot(p, id + '-fail-' + p.label); if (s) ev.shots.push(s);
+      evidence.push({ who: p.label, url: safePath(p), body: await bodyText(p) });
+    }
+    results.push({ id, title, status, reason: String(e && e.message || e).split('\n')[0].slice(0, 400), notes: ev.notes, shots: ev.shots, evidence, ms: Date.now() - t0 });
+    console.log(status, id, title, '-', String(e && e.message || e).split('\n')[0].slice(0, 300));
+    save(); return false;
+  }
+}
+const safePath = p => { try { const u = new URL(p.url()); return u.pathname + u.search; } catch { return ''; } };
+const appears = (loc, ms = 4000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false);
+
+// ---------- 시험 사진(직접 만든 그림, 저작권 없음) ----------
+function makePng(w, h, seed) {
+  const crc = buf => { let c, crc = 0xffffffff; for (const b of buf) { c = (crc ^ b) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; } return (crc ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const i = y * (w * 3 + 1) + 1 + x * 3; const d = Math.hypot(x - w / 2, y - h / 2) / (w / 2);
+    const plate = d < 0.9, food = d < 0.55 + 0.05 * Math.sin((x + seed) / 7);
+    raw[i] = food ? 200 + (x * seed) % 55 : plate ? 245 : 90; raw[i + 1] = food ? 90 + (y % 40) : plate ? 245 : 60; raw[i + 2] = food ? 40 : plate ? 240 : 40; } }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const PNG = makePng(480, 480, 3);
+
+// ---------- 브라우저 ----------
+let browser;
+async function newPage(label) {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul',
+    geolocation: { latitude: 37.4979, longitude: 127.0276 }, permissions: ['geolocation'] });
+  const p = await ctx.newPage(); p.label = label;
+  p.on('dialog', d => { console.log('DIALOG', label, d.message()); d.accept().catch(() => {}); });
+  p.on('pageerror', e => console.log('PAGE ERROR', label, String(e).slice(0, 240)));
+  p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; }
+    if (!u.pathname.startsWith('/api/') || u.pathname.endsWith('/auth/demo-login')) return;
+    if (res.request().method() !== 'GET' || res.status() >= 400) console.log('HTTP', label, res.request().method(), u.pathname, res.status()); });
+  p.on('websocket', ws => ws.on('framereceived', ev => { const raw = String(ev.payload); if (raw.startsWith('44')) console.log('WS refused', label, raw.slice(0, 160)); }));
+  p.setDefaultTimeout(20000);
+  const goto0 = p.goto.bind(p);
+  p.goto = async (url, o) => { for (let i = 0; ; i++) { try { return await goto0(url, o); } catch (e) { if (i >= 2 || !/ERR_ABORTED|interrupted by another navigation/i.test(String(e))) throw e; await sleep(700); } } };
+  return p;
+}
+
+// 로그인만 시연 로그인 API(카카오 대신). 화면의 시연 시트(DemoLoginSheet)와 같은 저장 방식으로 토큰을 넣고 이동한다
+async function demoLogin(p, account) {
+  await p.goto(BASE + '/login', { waitUntil: 'domcontentloaded' });
+  const r = await p.evaluate(async ({ secret, account }) => {
+    const res = await fetch('/api/v1/auth/demo-login', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ secret, account }) });
+    if (!res.ok) return { status: res.status };
+    const j = await res.json();
+    localStorage.setItem('auth-storage', JSON.stringify({ state: { accessToken: j.data.accessToken, username: null, userId: null, profile: { profileImageUrl: null, userName: null, bio: null, meetingCount: null } }, version: 1 }));
+    return { status: res.status, signupRequired: !!j.data.signupRequired };
+  }, { secret: SECRET, account });
+  if (r.status !== 200) throw new Error('시연 로그인 응답 ' + r.status);
+  await p.goto(BASE + (r.signupRequired ? '/onboarding' : '/'), { waitUntil: 'domcontentloaded' });
+  return r;
+}
+
+async function onboard(p, name) {
+  await p.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  await p.waitForURL(u => /\/terms$/.test(new URL(u).pathname), { timeout: 5000 }).catch(() => {});
+  if (/\/terms$/.test(new URL(p.url()).pathname)) {
+    await p.getByText('모두 동의해요').click();
+    await p.getByRole('button', { name: '동의하고 시작하기' }).click();
+    await p.waitForURL(u => new URL(u).pathname === '/onboarding');
+  }
+  await p.getByPlaceholder(/^이름을 입력해 ?주세요\.$/).fill(name);
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByRole('button', { name: '앨범에서 사진 선택' }).click();
+  await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: makePng(240, 240, name.length) });
+  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/prefer-menu');
+  await p.getByText('한식', { exact: true }).first().click();
+  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/allergic-menu');
+  await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/finish-register');
+  await shot(p, 'onboard-finish-' + p.label);
+  await p.getByText(/^(먼저 둘러볼게요|친구 추가하러 가기)$/).first().click();
+  await p.waitForURL(u => new URL(u).pathname !== '/finish-register');
+}
+
+async function notiLabels(p) {
+  await p.goto(BASE + '/noti'); await sleep(2500);
+  return p.getByRole('button', { name: /,/ }).evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') || '').filter(Boolean));
+}
+async function waitNoti(p, re, ms = 60000) {
+  const end = Date.now() + ms; let labels = [];
+  while (Date.now() < end) { labels = await notiLabels(p); if (labels.some(l => re.test(l))) return labels; await sleep(5000); }
+  return null;
+}
+const stageBtn = p => p.getByRole('button', { name: STAGE_BTN });
+async function ready(room, next) {
+  for (const p of room) await stageBtn(p).click();
+  for (const p of room) await p.waitForURL(new RegExp('/' + next + '/'), { timeout: 90000 });
+}
+
+// ---------- 시나리오 ----------
+async function run() {
+  if (!SECRET) throw new Error('DEMO_SECRET 없음');
+  browser = await chromium.launch();
+  console.log('BASE', BASE, 'chromium', browser.version());
+  const [A, B, C] = await Promise.all(ACCOUNTS.map(a => newPage(a.name)));
+  const all = [A, B, C];
+  const nameOf = p => ACCOUNTS[all.indexOf(p)].name;
+
+  // 1. 로그인·가입
+  const signedUp = await T('P01', '시연 회원 3명 로그인 → 처음이면 약관·이름·사진·취향·알레르기 가입 화면', all, async ev => {
+    for (const [i, p] of all.entries()) {
+      const r = await demoLogin(p, ACCOUNTS[i].n);
+      ev.note(p.label, r.signupRequired ? '새 가입' : '기존 회원');
+      if (r.signupRequired) await onboard(p, ACCOUNTS[i].name);
+      await p.goto(BASE + '/'); await p.getByRole('button', { name: '음식 사진 올리기' }).waitFor({ timeout: 20000 });
+    }
+    await ev.shot(A, 'home');
+  });
+  if (!signedUp) return;
+
+  // 2. 친구 요청·수락(회원 검색 → 요청 → 받은 요청함에서 수락)
+  const friended = await T('P02', '친구 찾기 → 친구 요청 → 받은 사람이 수락 → 양쪽 친구', [A, B, C], async ev => {
+    for (const [to, page] of [[B, A], [C, A]]) {
+      const who = nameOf(to);
+      await page.goto(BASE + '/members/search');
+      await page.getByPlaceholder('닉네임 2자 이상').fill(who);
+      const send = page.getByRole('button', { name: who + '님에게 친구 요청' });
+      const friend = page.getByRole('listitem').filter({ hasText: who }).getByText('친구', { exact: true });
+      await send.or(friend).first().waitFor({ timeout: 15000 });
+      if (await friend.count()) { ev.note(who, '이미 친구(앞 실행 데이터)'); continue; }
+      await send.first().click();
+      await page.getByText('친구 요청을 보냈어요.').first().waitFor({ timeout: 10000 });
+      await ev.shot(page, 'sent-' + to.label);
+      // 받은 사람: 알림에 친구 요청 카드 → 받은 요청함에서 수락
+      const labels = await waitNoti(to, /친구 요청이 왔어요/, 30000);
+      ev.note(to.label, '친구 요청 알림', labels ? '있음' : '없음');
+      await to.goto(BASE + '/friends/requests');
+      await to.getByRole('button', { name: nameOf(page) + '님의 친구 요청 수락' }).first().click();
+      await to.getByText(/친구가 됐어요|친구 요청을 수락했어요|친구예요/).first().waitFor({ timeout: 10000 }).catch(() => {});
+      await ev.shot(to, 'accepted-' + to.label);
+      expect(labels, to.label + ' 알림에 "친구 요청이 왔어요"', '없음');
+    }
+    const acc = await waitNoti(A, /친구가 됐어요/, 30000);
+    ev.note('보낸 사람 알림 "친구가 됐어요"', acc ? '있음' : '없음'); await ev.shot(A, 'noti-friend');
+    expect(acc, '보낸 사람 알림에 "친구가 됐어요"', '없음');
+    // 초대장 탭 친구 목록에 두 사람
+    await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
+    for (const to of [B, C]) await A.getByText(nameOf(to), { exact: true }).first().waitFor({ timeout: 10000 });
+    await ev.shot(A, 'friend-list');
+  });
+
+  // 3. 사진 올리기 + 친구 태그 → 태그된 사람 수락, 좋아요·댓글 → 올린 사람 알림
+  let postUrl = null;
+  await T('P03', '식사 인증 올리기(사진·끼니·식당 검색·친구 태그)', [B], async ev => {
+    if (!friended) skip('P02 친구 맺기 실패');
+    await B.goto(BASE + '/');
+    const chooser = B.waitForEvent('filechooser');
+    await B.getByRole('button', { name: '음식 사진 올리기' }).click();
+    { const mi = B.getByRole('menuitem', { name: '사진 보관함' }); if (await appears(mi, 2500)) await mi.click(); }
+    await (await chooser).setFiles({ name: 'meal.png', mimeType: 'image/png', buffer: PNG });
+    await B.waitForURL(BASE + '/upload');
+    await B.getByRole('button', { name: '친구 태그하기' }).or(B.getByText('태그+', { exact: true })).first().click();
+    await B.getByRole('list', { name: '태그할 친구' }).getByRole('button', { name: nameOf(A) }).click();
+    await ev.shot(B, 'upload');
+    await B.getByText('다음 단계로 넘어가기').click();
+    const search = B.getByPlaceholder('음식점 이름을 검색해 주세요.'); await search.fill('강남역 김밥'); await search.press('Enter');
+    const card = B.locator('button[aria-pressed].line-clamp-2');
+    if (await appears(card, 15000)) { ev.note('식당 검색 결과', await card.count() + '개, 첫째', (await card.first().innerText()).trim()); await card.first().click();
+      const label = B.locator('#article-restaurant-label'); if (await appears(label, 3000)) await label.fill(TAG + ' 김밥집'); }
+    else { ev.note('식당 검색 결과 없음 → 식당 없이 올리기', await bodyText(B)); await B.getByText('식당 없이 올리기').click(); }
+    await ev.shot(B, 'restaurant');
+    await B.getByRole('button', { name: /^게시물 업로드 ?하기$/ }).click();
+    await B.waitForURL(BASE + '/', { waitUntil: 'commit', timeout: 30000 });
+    await sleep(2500); await ev.shot(B, 'feed');
+  });
+  await T('P04', '태그된 친구: 알림 "식사 인증에 태그됐어요" → 게시물에서 수락', [A], async ev => {
+    const labels = await waitNoti(A, /식사 인증에 태그됐어요/, 45000);
+    expect(labels, 'A 알림에 태그 카드', '없음');
+    await A.getByRole('button', { name: /식사 인증에 태그됐어요/ }).first().click();
+    await A.waitForURL(/\/post\/\d+/, { timeout: 15000 }); postUrl = A.url();
+    const panel = A.getByRole('region', { name: '태그 요청' }).or(A.locator('section[aria-label="태그 요청"]'));
+    await panel.first().waitFor({ timeout: 10000 }); await ev.shot(A, 'tag-request');
+    await panel.first().getByRole('button', { name: '수락' }).click();
+    await A.waitForFunction(() => !document.querySelector('section[aria-label="태그 요청"]'), null, { timeout: 10000 });
+    await A.reload(); await sleep(2000);
+    const still = await A.locator('section[aria-label="태그 요청"]').count();
+    ev.note('수락 뒤 새로고침 태그 요청 카드', still); await ev.shot(A, 'tag-accepted');
+    expect(still === 0, '수락 뒤 요청 카드 없음', still);
+  });
+  await T('P05', '좋아요·댓글 → 올린 사람 알림(좋아요를 받았어요, 새 댓글이 달렸어요)', [A, B], async ev => {
+    if (!postUrl) skip('P04 게시물 주소 없음');
+    await A.goto(postUrl);
+    const like = A.getByRole('button', { name: /^좋아요 \d+개$/ }).first();
+    await like.waitFor(); const before = await like.getAttribute('aria-label'); await like.click(); await sleep(1500);
+    const after = await A.getByRole('button', { name: /^좋아요 \d+개$/ }).first().getAttribute('aria-label');
+    ev.note('좋아요', before, '→', after);
+    const input = A.getByRole('textbox', { name: /^(댓글|답글) 입력$/ });
+    await input.fill(TAG + ' 맛있어 보여요'); await input.press('Enter');
+    await A.getByText(TAG + ' 맛있어 보여요', { exact: true }).waitFor();
+    await ev.shot(A, 'like-comment');
+    const labels = await waitNoti(B, /새 댓글이 달렸어요/, 45000) || await notiLabels(B);
+    ev.note('B 알림', JSON.stringify(labels.slice(0, 8))); await ev.shot(B, 'noti');
+    expect(labels.some(l => /좋아요를 받았어요/.test(l)), 'B 알림에 좋아요', labels.slice(0, 6));
+    expect(labels.some(l => /새 댓글이 달렸어요/.test(l)), 'B 알림에 댓글', labels.slice(0, 6));
+  });
+
+  // 4. 공개 밥약: A 공고 → B·C 참여 → 매칭 완료 알림 → 같은 대기실 → 조율 단계 → 확정 → 내 밥약
+  const MSG = TAG + ' 운영 점검용 공고예요. 참여하지 말아 주세요';
+  let posted = false, meetAt = '';
+  await T('P06', '공고 올리기(메시지·가장 이른 시각·장소·인원 2)', [A], async ev => {
+    await A.goto(BASE + '/matching'); await A.getByRole('button', { name: '공고 패널 열기' }).click();
+    await A.getByPlaceholder(/친구들에게 전할 메시지/).fill(MSG);
+    const g = A.getByRole('group', { name: '시간', exact: true });
+    for (const n of ['오전 오후', '시', '분']) { const s = g.getByLabel(n, { exact: true }); const v = await s.evaluate(e => { const o = [...e.options].find(o => !o.disabled); return o ? o.value : null; }); if (v == null) skip('오늘 고를 수 있는 시각 없음'); await s.selectOption(v); }
+    const vals = []; for (const n of ['오전 오후', '시', '분']) vals.push(await g.getByLabel(n, { exact: true }).inputValue());
+    meetAt = vals.join(' '); ev.note('고른 시각', meetAt);
+    await A.getByLabel('만날 장소').fill('강남역');
+    await ev.shot(A, 'form');
+    await A.getByRole('button', { name: /^(공고 등록하기|공고 업로드하기)$/ }).click();
+    await A.getByText('나의 공고', { exact: true }).waitFor(); posted = true; await ev.shot(A, 'my-post');
+  });
+  const join = async (p, ev) => {
+    await p.goto(BASE + '/matching');
+    const card = p.locator('article, li, div').filter({ hasText: MSG }).filter({ has: p.getByRole('button', { name: '참여하기' }) }).last();
+    if (!(await appears(card, 8000))) { await p.getByText(MSG).first().click(); await sleep(800); }
+    await card.getByRole('button', { name: '참여하기' }).click();
+    await p.getByText(/참여했어요[.!]|참여하기가 완료되었습니다/).first().waitFor({ timeout: 15000 });
+    await ev.shot(p, 'joined-' + p.label);
+  };
+  let roomUrl = null;
+  await T('P07', '다른 두 사람 참여 → 인원이 차면 세 사람 알림에서 같은 대기실', all, async ev => {
+    if (!posted) skip('P06 실패');
+    await join(B, ev);
+    const j = await waitNoti(A, /내 공고에 새 참여자가 있어요/, 30000); ev.note('작성자 새 참여자 알림', j ? '있음' : '없음');
+    await join(C, ev);
+    let id = null;
+    for (const p of all) {
+      const labels = await waitNoti(p, /밥약 매칭이 완료됐어요|공고 대기실 입장/, 45000);
+      expect(labels, p.label + ' 매칭 완료 알림', '없음');
+      await p.getByRole('button', { name: /밥약 매칭이 완료됐어요|공고 대기실 입장/ }).first().click();
+      await p.waitForURL(/announcement\/waiting\/\d+$/); const r = new URL(p.url()).pathname.split('/').pop();
+      expect(!id || id === r, '같은 방', r + ' vs ' + id); id = r;
+    }
+    roomUrl = id; ev.note('방', id);
+    await A.getByText('모집 완료', { exact: false }).first().waitFor(); await ev.shot(A, 'waiting');
+    expect(j, '작성자 알림에 새 참여자', '없음');
+  });
+  let stage = roomUrl ? 'waiting' : null;
+  await T('P08', '대기실 채팅: 세 화면이 서로의 메시지를 1번씩 받음', all, async ev => {
+    if (!stage) skip('대기실 없음');
+    for (const p of all) { await stageBtn(p).waitFor(); await p.getByRole('button', { name: '채팅 열기' }).click(); await p.getByPlaceholder('메시지를 입력해 주세요.').waitFor(); }
+    const texts = all.map(p => TAG + ' ' + p.label + ' 안녕하세요');
+    for (const [i, p] of all.entries()) { const inp = p.getByPlaceholder('메시지를 입력해 주세요.'); await inp.fill(texts[i]); await inp.press('Enter'); }
+    await sleep(3000);
+    const bad = []; for (const p of all) for (const t of texts) { const n = await p.getByText(t, { exact: true }).count(); if (n !== 1) bad.push(p.label + ':' + t + '=' + n); }
+    for (const p of all) await ev.shot(p, 'chat-' + p.label);
+    for (const p of all) await p.getByRole('button', { name: '채팅창 닫기' }).click().catch(() => {});
+    expect(!bad.length, '각 화면에 3개 메시지 1번씩', bad);
+  });
+  await T('P09', '준비 완료 → 장소 단계, 장소 검색으로 후보 추가(카카오 실제 검색)', all, async ev => {
+    if (!stage) skip('대기실 없음');
+    await ready(all, 'location'); stage = 'location';
+    for (const [p, q] of [[A, '강남역'], [B, '역삼역']]) {
+      const s = p.getByPlaceholder('장소 검색하기'); await s.fill(q); await s.press('Enter');
+      const list = p.getByRole('list', { name: '장소 검색 결과' }); await list.waitFor({ timeout: 15000 });
+      ev.note(p.label, q, '검색 결과', await list.getByRole('button').count() + '개');
+      await list.getByRole('button').first().click(); await sleep(1500);
+    }
+    await sleep(1500); await ev.shot(C, 'candidates');
+    const t = await bodyText(C); ev.note('C 화면', t.slice(0, 160));
+    expect(/강남/.test(t) && /역삼/.test(t), 'C 화면에 두 후보(강남·역삼)', t.slice(0, 160));
+  });
+  await T('P10', '장소 투표 → 메뉴 빼기 → 메뉴 투표 → 식당 투표 → 확정(세 화면 같은 결과)', all, async ev => {
+    if (stage !== 'location') skip('장소 단계 실패');
+    await ready(all, 'location-vote');
+    for (const p of all) await p.locator('div.cursor-pointer').filter({ hasText: /강남/ }).first().click();
+    await sleep(1000); await ev.shot(A, 'location-vote');
+    await ready(all, 'exclude-menu'); await ev.shot(A, 'exclude');
+    await ready(all, 'menu'); await sleep(1500);
+    const menu = A.getByText('초밥', { exact: true });
+    const pick = (await menu.count()) ? '초밥' : null; ev.note('메뉴', pick || '첫 후보');
+    for (const p of all) { if (pick) await p.getByText(pick, { exact: true }).first().click(); else await p.locator('[aria-pressed]').first().click(); }
+    await sleep(800); await ev.shot(A, 'menu');
+    await ready(all, 'restaurant');
+    const card = A.locator('button[aria-pressed].line-clamp-2');
+    const have = await appears(card, 30000);
+    ev.note('식당 후보', have ? await card.count() + '개' : '없음: ' + (await bodyText(A)).slice(0, 120)); await ev.shot(A, 'restaurant');
+    expect(have, '만남 장소 2km 안 식당 목록(카카오 실제 검색)', '없음');
+    const first = (await card.first().innerText()).trim(); ev.note('고른 식당', first);
+    for (const p of all) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
+    await ready(all, 'finish');
+    for (const p of all) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    await ev.shot(A, 'finish'); stage = 'finish';
+  });
+  await T('P11', '완료 → 내 밥약에서 확인하기 → 세 사람 내 밥약에 같은 약속', all, async ev => {
+    if (stage !== 'finish') skip('확정 실패');
+    for (const p of all) { await p.getByText('내 밥약에서 확인하기').click(); await p.waitForURL(BASE + '/meeting'); await sleep(2000); await ev.shot(p, 'meeting-' + p.label); }
+    const texts = []; for (const p of all) texts.push(await bodyText(p));
+    ev.note('A 내 밥약', texts[0].slice(0, 160));
+    expect(texts.every(t => /강남/.test(t)), '세 사람 내 밥약에 강남 약속', texts.map(t => t.slice(0, 60)));
+    const conf = await waitNoti(B, /식사 약속이 확정됐어요/, 30000); ev.note('B 확정 알림', conf ? '있음' : '없음');
+    expect(conf, '참여자 알림에 "식사 약속이 확정됐어요"', '없음');
+  });
+  await T('P12', '약속 전 알림: 1시간 안 약속 → "곧 식사 약속이 있어요"(1분 주기 스케줄러)', all, async ev => {
+    if (stage !== 'finish') skip('확정 실패');
+    ev.note('공고 시각', meetAt);
+    const got = [];
+    for (const p of all) { const l = await waitNoti(p, /곧 식사 약속이 있어요/, p === A ? 180000 : 30000); got.push(!!l); if (l) await ev.shot(p, 'reminder-' + p.label); }
+    ev.note('받은 사람', JSON.stringify(got));
+    expect(got.every(Boolean), '세 사람 모두 "곧 식사 약속이 있어요"', got);
+  });
+
+  // 5. 초대: A → B 초대장, B 수락 → 두 사람 초대 대기실 → 날짜·시간·장소·메뉴·식당 → 확정
+  let invRoom = false;
+  await T('P13', '초대장 보내기 → 받은 사람 알림·읽기 → 수락 → 두 사람 같은 초대 대기실', [A, B], async ev => {
+    if (!friended) skip('P02 친구 맺기 실패');
+    await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
+    const s = A.getByPlaceholder('친구 검색하기'); await s.fill(nameOf(B)); await s.press('Enter');
+    await A.locator('a[href^="/send-invitation/"]').filter({ hasText: nameOf(B) }).first().click();
+    await A.waitForURL(/send-invitation/);
+    { const d = A.getByRole('button', { name: /^초대장 디자인 \d+(로 바꾸기)?$/ }); if (await appears(d, 5000)) await d.first().click(); }
+    await A.getByText('메시지 문구 수정하기').click(); const inp = A.locator('input[type=text]').last(); await inp.fill(TAG + ' 밥 먹을래요?'); await inp.press('Enter');
+    await ev.shot(A, 'invite-card');
+    await A.getByRole('button', { name: '초대장 보내기' }).click(); await A.getByText(/초대장을 보냈어요/).waitFor();
+    const arrived = await waitNoti(B, /식사 초대가 도착했어요|초대(장)?가? 도착/, 45000);
+    expect(arrived, 'B 알림에 초대 도착', '없음');
+    await B.goto(BASE + '/matching'); await B.getByText('초대장', { exact: true }).first().click();
+    await B.locator('a[href^="/read-invitation/"]').first().click(); await B.waitForURL(/read-invitation/);
+    await B.getByText(TAG + ' 밥 먹을래요?').waitFor({ timeout: 10000 }); await ev.shot(B, 'read-invitation');
+    await B.getByRole('button', { name: '수락하기' }).click();
+    await B.waitForURL(u => !/read-invitation/.test(String(u)), { timeout: 15000 });
+    let id = null;
+    for (const p of [A, B]) {
+      const l = await waitNoti(p, /초대 대기실 입장|초대를 수락했어요|초대 대기실에 들어왔어요|약속 조율이 시작됐어요/, 45000);
+      expect(l, p.label + ' 초대 대기실 알림', '없음');
+      await p.getByRole('button', { name: /초대 대기실 입장|초대를 수락했어요.*대기실|초대 대기실에 들어왔어요/ }).first().click();
+      await p.waitForURL(/invitation\/waiting\/\d+$/); const r = new URL(p.url()).pathname.split('/').pop();
+      expect(!id || r === id, '같은 방', r); id = r;
+    }
+    invRoom = true; await ev.shot(A, 'invite-waiting');
+  });
+  await T('P14', '초대방: 날짜(공통 1일) → 시간 드래그 → 장소 검색 → 투표 → 메뉴 → 식당 → 확정', [A, B], async ev => {
+    if (!invRoom) skip('초대 대기실 실패');
+    const pair = [A, B];
+    await ready(pair, 'date');
+    for (const p of pair) { await p.locator('button[data-day]:not([disabled])').first().waitFor({ timeout: 10000 }); if (await p.locator('button[data-day]:not([disabled])').count() < 3) await p.getByRole('button', { name: /Next Month|다음 달/ }).click(); }
+    const en = A.locator('button[data-day]:not([disabled])'); const d1 = (await en.nth((await en.count()) - 1).innerText()).trim();
+    for (const p of pair) await p.locator('button[data-day]:not([disabled])').filter({ hasText: new RegExp('^' + d1 + '$') }).last().click();
+    ev.note('고른 날', d1);
+    await ready(pair, 'time');
+    for (const p of pair) {
+      const slots = p.locator('div.grid:not([aria-hidden="true"]) > div.h-24'); const s0 = slots.nth(8), s1 = slots.nth(11);
+      await s0.scrollIntoViewIfNeeded(); const a = await s0.boundingBox(), b = await s1.boundingBox();
+      await p.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await p.mouse.down(); await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 }); await p.mouse.up();
+    }
+    await sleep(800); await ev.shot(A, 'time');
+    await ready(pair, 'location');
+    const s = A.getByPlaceholder('장소 검색하기'); await s.fill('강남역'); await s.press('Enter');
+    await A.getByRole('list', { name: '장소 검색 결과' }).getByRole('button').first().click(); await sleep(1500);
+    await ready(pair, 'location-vote');
+    for (const p of pair) await p.locator('div.cursor-pointer').filter({ hasText: /강남/ }).first().click();
+    await ready(pair, 'exclude-menu'); await ready(pair, 'menu'); await sleep(1500);
+    const pick = (await A.getByText('초밥', { exact: true }).count()) ? '초밥' : null;
+    for (const p of pair) { if (pick) await p.getByText(pick, { exact: true }).first().click(); else await p.locator('[aria-pressed]').first().click(); }
+    await ready(pair, 'restaurant');
+    const card = A.locator('button[aria-pressed].line-clamp-2'); await card.first().waitFor({ timeout: 30000 });
+    const first = (await card.first().innerText()).trim(); ev.note('식당', first);
+    for (const p of pair) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
+    await ready(pair, 'finish');
+    for (const p of pair) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    await ev.shot(A, 'invite-finish');
+    for (const p of pair) { await p.goto(BASE + '/meeting'); await sleep(2000); }
+    const t = await bodyText(B); ev.note('B 내 밥약', t.slice(0, 160)); await ev.shot(B, 'invite-meeting');
+  });
+
+  // 6. 마지막: 세 사람 알림 화면 기록
+  await T('P15', '알림 화면: 이 흐름에서 생긴 알림 카드(받은 사람 화면)', all, async ev => {
+    for (const p of all) { const l = await notiLabels(p); ev.note(p.label, JSON.stringify(l.slice(0, 14))); await ev.shot(p, 'noti-final-' + p.label); }
+  });
+}
+
+run().catch(e => { console.error('SUITE ERROR', String(e && e.stack || e).slice(0, 1500)); results.push({ id: 'SUITE', title: '시험 도구 오류', status: 'FAIL', reason: String(e && e.message || e).slice(0, 300) }); process.exitCode = 1; })
+  .finally(async () => {
+    save();
+    const s = { PASS: 0, FAIL: 0, SKIP: 0 }; for (const r of results) s[r.status]++;
+    console.log('SUMMARY', JSON.stringify(s));
+    if (s.FAIL) process.exitCode = 1;
+    await browser?.close().catch(() => {});
+  });
