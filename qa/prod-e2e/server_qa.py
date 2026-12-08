@@ -26,7 +26,7 @@ DEMO_EMAIL_RE = r'^qa_demo[1-5]@users\\.noreply\\.babmuckdang$'
 MEMBER_COL_RE = re.compile(
     r'^(member|author|receiver|sender|inviter|invitee|requester|addressee|reporter|reported|reported_member|'
     r'blocker|blocked|blocked_member|tagged_member|target_member|writer|owner|host|creator|actor|'
-    r'referrer|referee|redeemer|friend|user|participant|recipient|from_member|to_member)_id$')
+    r'referrer|referee|redeemer|friend|user|participant|recipient|from_member|to_member|member_low|member_high|used_by)_id$')
 MAX_ROWS = 20000  # 시연 데이터가 이보다 많으면 잘못 고른 것으로 보고 멈춘다
 KST = datetime.timezone(datetime.timedelta(hours=9))
 
@@ -40,6 +40,8 @@ def mysql(sql):
              'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --default-character-set=utf8mb4 -uroot -N -B "$MYSQL_DATABASE"'],
             input=sql)
     if r.returncode:
+        if 'ERROR 1242' in r.stderr:
+            sys.exit('안전 확인 실패(모은 행이 계속 늘거나, 지운 뒤 끊긴 참조가 생김). 커밋하지 않고 되돌림')
         sys.exit('mysql 오류: ' + r.stderr.strip()[-600:])
     return [line.split('\t') for line in r.stdout.splitlines() if line != '']
 
@@ -100,7 +102,10 @@ def rollout_application():
     if len(new) != 1:
         sys.exit('새 컨테이너가 하나가 아님: %s' % new)
     if not wait_healthy(new[0]):
-        print(run(['docker', 'logs', '--tail', '60', new[0]]).stderr[-3000:])
+        # 운영 로그는 공개 Actions 로그에 내지 않고 서버에만 남긴다
+        with open('/tmp/prod-e2e-rollout-fail.log', 'w') as f:
+            f.write(run(['docker', 'logs', '--tail', '200', new[0]]).stderr)
+        print('새 application 이 응답하지 않음. 로그는 서버 /tmp/prod-e2e-rollout-fail.log')
         run(['docker', 'stop', '-t', '60', new[0]])
         run(['docker', 'rm', new[0]])
         return False
@@ -117,8 +122,19 @@ def app_env(key):
     return run(['docker', 'exec', cid[0], 'printenv', key]).stdout.strip() if cid else ''
 
 
+def env_value(key):
+    for line in open(ENV, encoding='utf-8'):
+        if line.split('=', 1)[0].strip() == key and '=' in line:
+            return line.split('=', 1)[1].strip()
+    return ''
+
+
 def demo_on(hours):
-    hours = max(1, min(int(hours), 6))
+    if not re.fullmatch(r'[1-6]', str(hours)):
+        sys.exit('hours 는 1~6')
+    hours = int(hours)
+    if env_value('DEMO_LOGIN_ENABLED') == 'true':
+        sys.exit('시연 로그인이 이미 켜져 있음(다른 시연 중일 수 있음). 건드리지 않음')
     ts = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     backup = ENV + '.bak-qa-' + ts
     shutil.copy2(ENV, backup)
@@ -140,6 +156,10 @@ def demo_off():
     print('demo login off: rollout %s, DEMO_LOGIN_ENABLED=%s' % ('ok' if ok else 'FAILED', state))
     if not ok or state != 'false':
         sys.exit(1)
+    # demo-on 이 남긴 .env 백업(운영 비밀값이 들어 있음)을 지운다
+    for f in os.listdir('.'):
+        if f.startswith(ENV + '.bak-qa-'):
+            os.remove(f)
 
 
 # ---------------- 읽기 ----------------
@@ -209,36 +229,60 @@ def member_columns():
 
 
 # ---------------- 정리 ----------------
+# 외래 키 없이 kind 값에 따라 다른 표를 가리키는 열: (표, 열, kind 열, {kind 값: 부모 표})
+POLY = [
+    ('meeting_place', 'ref_id', 'kind', {'ANNOUNCEMENT': 'post', 'INVITATION': 'invitation', 'INVITATION_GROUP': 'invitation_group'}),
+    ('meeting_attendance', 'meeting_id', 'kind', {'ANNOUNCEMENT': 'post', 'INVITATION': 'invitation'}),
+]
+PASSES = 20
+
+
+def fail_if(cond_sql):
+    """조건이 참이면 오류를 내서 mysql 을 멈춘다(트랜잭션은 커밋되지 않고 세션이 끝나며 되돌려진다)."""
+    return 'SELECT IF(%s, (SELECT 1 UNION ALL SELECT 2), 0) INTO @qa_guard;' % cond_sql
+
+
 def cleanup(apply):
     ids = demo_ids()
     if not ids:
         print('시연 회원 없음. 지울 것 없음')
         return
-    linked = mysql("SELECT COUNT(*) FROM social_account WHERE member_id IN (%s);" % ','.join(ids))[0][0]
+    idl = ','.join(ids)
+    linked = mysql("SELECT COUNT(*) FROM social_account WHERE member_id IN (%s);" % idl)[0][0]
     if linked != '0':
         sys.exit('시연 이메일 회원에 소셜 계정이 붙어 있음(실제 사용자일 수 있음). 멈춤')
     pks, fks = schema()
     mcols = member_columns()
     tables = sorted(t for t in pks if t != 'member')
-    sql = ['SET SESSION group_concat_max_len = 1000000;', 'DROP TEMPORARY TABLE IF EXISTS `d__member`;',
-           'CREATE TEMPORARY TABLE `d__member` (PRIMARY KEY (`id`)) SELECT `id` FROM `member` WHERE `id` IN (%s);' % ','.join(ids)]
+    no_pk = sorted({t for t, _ in mcols if t not in pks})
+    sql = ['DROP TEMPORARY TABLE IF EXISTS `d__member`;',
+           'CREATE TEMPORARY TABLE `d__member` (PRIMARY KEY (`id`)) SELECT `id` FROM `member` WHERE `id` IN (%s);' % idl]
     for t in tables:
         cols = ','.join(q(c) for c in pks[t])
         for name in ('d__' + t, 'c__' + t):
             sql.append('DROP TEMPORARY TABLE IF EXISTS %s;' % q(name))
             sql.append('CREATE TEMPORARY TABLE %s (PRIMARY KEY (%s)) SELECT %s FROM %s LIMIT 0;' % (q(name), cols, cols, q(t)))
-    rules = []  # (자식 표, 자식 열, 부모 표, 부모 열)
+    rules = []  # (자식 표, 자식 열, 부모 표, 부모 열, 추가 조건)
     for t, c in mcols:
         if t in pks:
-            rules.append((t, c, 'member', 'id'))
+            rules.append((t, c, 'member', 'id', ''))
     for t, c, pt, pc in fks:
-        if t in pks and pt != 'member' and (pt in pks):
-            rules.append((t, c, pt, pc))
-    passes = 8
-    for _ in range(passes):
+        if t in pks and pt != 'member' and pt in pks:
+            rules.append((t, c, pt, pc, ''))
+    cols_of = {}
+    for t, c in mysql("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema=DATABASE();"):
+        cols_of.setdefault(t, set()).add(c)
+    for t, c, kc, kinds in POLY:
+        if t in pks and {c, kc} <= cols_of.get(t, set()):
+            for kind, pt in kinds.items():
+                if pt in pks:
+                    rules.append((t, c, pt, pks[pt][0], " AND ch.%s = '%s'" % (q(kc), kind)))
+
+    def one_pass():
+        out = []
         for t in tables:  # 자기 자신을 가리키는 규칙용 사본(임시 표는 한 문장에서 두 번 못 연다)
-            sql.append('DELETE FROM %s; INSERT INTO %s SELECT * FROM %s;' % (q('c__' + t), q('c__' + t), q('d__' + t)))
-        for t, c, pt, pc in rules:
+            out.append('DELETE FROM %s; INSERT INTO %s SELECT * FROM %s;' % (q('c__' + t), q('c__' + t), q('d__' + t)))
+        for t, c, pt, pc, cond in rules:
             cols = ','.join('ch.' + q(x) for x in pks[t])
             if pt == 'member':
                 src = 'JOIN `d__member` d ON d.`id` = ch.%s' % q(c)
@@ -246,20 +290,44 @@ def cleanup(apply):
                 dt = 'c__' + pt if pt == t else 'd__' + pt
                 on = ' AND '.join('d.%s = p.%s' % (q(x), q(x)) for x in pks[pt])
                 src = 'JOIN %s p ON p.%s = ch.%s JOIN %s d ON %s' % (q(pt), q(pc), q(c), q(dt), on)
-            sql.append('INSERT IGNORE INTO %s SELECT %s FROM %s ch %s;' % (q('d__' + t), cols, q(t), src))
-    sql.append("SELECT 'member', COUNT(*) FROM `d__member`;")
+            out.append('INSERT IGNORE INTO %s SELECT %s FROM %s ch %s WHERE 1=1%s;' % (q('d__' + t), cols, q(t), src, cond))
+        return out
+
+    total_sql = '(' + '+'.join('(SELECT COUNT(*) FROM %s)' % q('d__' + t) for t in tables) + ')'
+    for _ in range(PASSES):
+        sql += one_pass()
+    sql.append('SET @qa_before = %s;' % total_sql)
+    sql += one_pass()
+    sql.append(fail_if('@qa_before <> %s' % total_sql))  # 한 번 더 돌려도 늘면 덜 모은 것 → 멈춤
+    # 시연 회원이 아닌 회원이 주인인 행(실제 사용자가 시연 글에 단 댓글 등)
+    foreign = []
+    for t, c in mcols:
+        if t in pks:
+            using = ','.join(q(x) for x in pks[t])
+            foreign.append("SELECT 'FOREIGN', '%s.%s', COUNT(*) FROM %s x JOIN %s d USING (%s) WHERE x.%s IS NOT NULL AND x.%s NOT IN (%s) HAVING COUNT(*) > 0;"
+                           % (t, c, q(t), q('d__' + t), using, q(c), q(c), idl))
+    report_sql = list(sql)
+    report_sql.append("SELECT 'member', COUNT(*) FROM `d__member`;")
     for t in tables:
-        sql.append("SELECT '%s', COUNT(*) FROM %s;" % (t, q('d__' + t)))
-    counts_sql = list(sql)
-    rows = mysql('\n'.join(counts_sql))
-    total = sum(int(n) for _, n in rows)
+        report_sql.append("SELECT '%s', COUNT(*) FROM %s;" % (t, q('d__' + t)))
+    report_sql += foreign
+    rows = mysql('\n'.join(report_sql))
+    counts = [r for r in rows if r[0] != 'FOREIGN']
+    foreign_rows = [r for r in rows if r[0] == 'FOREIGN']
+    total = sum(int(n) for _, n in counts)
     print('지울 행(표, 수):')
-    for t, n in rows:
+    for t, n in counts:
         if n != '0':
             print('  %s %s' % (t, n))
-    print('합계 %d행 (규칙 %d개, 회원 열 %d개)' % (total, len(rules), len(mcols)))
+    print('합계 %d행 (규칙 %d개, 회원 열 %d개, %d번 돌려 더 늘지 않음 확인)' % (total, len(rules), len(mcols), PASSES + 1))
+    if no_pk:
+        print('기본 키가 없어 못 지우는 표: ' + ', '.join(no_pk))
+    for r in foreign_rows:
+        print('  다른 회원이 주인인 행: %s %s' % (r[1], r[2]))
     if not apply:
         return
+    if foreign_rows:
+        sys.exit('다른 회원(실제 사용자일 수 있음)이 주인인 행이 섞여 있어 지우지 않음. 위 표를 보고 따로 정리할 것')
     if total > MAX_ROWS:
         sys.exit('지울 행이 %d개를 넘어 멈춤' % MAX_ROWS)
     sql.append('SET FOREIGN_KEY_CHECKS=0; START TRANSACTION;')
@@ -269,21 +337,19 @@ def cleanup(apply):
     # 실제 회원이 시연 회원을 가리키는 회원 표 자기 참조(예: 추천인)는 지우지 않고 비운다
     for t, c, pt, pc in fks:
         if t == 'member' and pt == 'member':
-            sql.append('UPDATE `member` SET %s = NULL WHERE %s IN (%s);' % (q(c), q(c), ','.join(ids)))
+            sql.append('UPDATE `member` SET %s = NULL WHERE %s IN (%s);' % (q(c), q(c), idl))
     sql.append('DELETE x FROM `member` x JOIN `d__member` d USING (`id`);')
+    # 커밋 전에 끊긴 외래 키가 있는지 본다. 있으면 오류로 멈춰 되돌린다
+    orphan = ['(SELECT COUNT(*) FROM %s ch LEFT JOIN %s p ON p.%s = ch.%s WHERE ch.%s IS NOT NULL AND p.%s IS NULL)'
+              % (q(t), q(pt), q(pc), q(c), q(c), q(pc)) for t, c, pt, pc in fks]
+    if orphan:
+        sql.append(fail_if('(%s) > 0' % '+'.join(orphan)))
     sql.append('COMMIT; SET FOREIGN_KEY_CHECKS=1;')
-    sql.append("SELECT 'left', COUNT(*) FROM member WHERE email REGEXP '%s';" % DEMO_EMAIL_RE)
-    left = mysql('\n'.join(sql))[-1][1]
-    print('지움. 남은 시연 회원 %s명' % left)
-    # 지운 뒤 끊긴 외래 키(자식이 없는 부모를 가리킴)가 생겼는지 본다
-    bad = 0
-    for t, c, pt, pc in fks:
-        n = mysql('SELECT COUNT(*) FROM %s ch LEFT JOIN %s p ON p.%s = ch.%s WHERE ch.%s IS NOT NULL AND p.%s IS NULL;'
-                  % (q(t), q(pt), q(pc), q(c), q(c), q(pc)))[0][0]
-        if n != '0':
-            bad += 1
-            print('  끊긴 참조 %s.%s -> %s: %s행' % (t, c, pt, n))
-    print('끊긴 참조 %d곳' % bad)
+    sql.append("SELECT COUNT(*) FROM member WHERE email REGEXP '%s';" % DEMO_EMAIL_RE)
+    left = mysql('\n'.join(sql))[-1][0]
+    print('지움(끊긴 참조 0곳 확인 뒤 커밋). 남은 시연 회원 %s명' % left)
+    for t in no_pk:
+        print('  기본 키 없는 표 %s: 확인 필요' % t)
 
 
 def main():

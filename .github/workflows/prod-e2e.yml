@@ -6,7 +6,7 @@ name: Prod E2E
 #   2. Playwright 로 화면 시험(qa/prod-e2e/suite.mjs). 스크린샷과 결과는 아티팩트로 남긴다(7일)
 #   3. 성공·실패와 관계없이 시연 로그인을 끄고(코드도 바꿈) 읽기 전용 보고를 찍는다
 #   4. cleanup 입력에 따라 시연 회원 데이터를 지운다(dry 는 지울 행 수만 찍음)
-# main 에서만 돈다. 배포와 같은 concurrency 그룹이라 배포와 겹치지 않고, 서버에서도 배포 잠금(flock)을 잡는다.
+# main 에서만 돈다. 서버에서는 배포 잠금(flock)을 잡아 배포와 겹치지 않는다.
 on:
   workflow_dispatch:
     inputs:
@@ -23,10 +23,6 @@ on:
         description: 시연 로그인을 켜 둘 최대 시간(1~6)
         type: string
         default: '3'
-      suite_ref:
-        description: 시험 스크립트만 가져올 브랜치(비우면 main). 서버 도우미(server_qa.py)는 늘 main 것을 쓴다
-        type: string
-        default: ''
 
 permissions:
   id-token: write
@@ -35,8 +31,9 @@ permissions:
 jobs:
   e2e:
     if: github.ref == 'refs/heads/main'
+    # 배포(CD)와 같은 그룹에 넣으면 기다리던 배포가 취소될 수 있어 따로 둔다. 서버 쪽은 배포 잠금(flock)으로 겹치지 않는다
     concurrency:
-      group: deploy-prod-application
+      group: prod-e2e
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -49,17 +46,6 @@ jobs:
         with:
           node-version: 24
 
-      - name: Suite from branch
-        if: inputs.suite_ref != ''
-        env:
-          REF: ${{ inputs.suite_ref }}
-        run: |
-          set -euo pipefail
-          [[ "$REF" =~ ^[A-Za-z0-9._/#-]+$ ]] || { echo "브랜치 이름이 이상함"; exit 1; }
-          git fetch --depth 1 origin "refs/heads/$REF"
-          git checkout FETCH_HEAD -- qa/prod-e2e/suite.mjs qa/prod-e2e/package.json
-          echo "suite: $REF $(git rev-parse --short FETCH_HEAD)"
-
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
@@ -71,13 +57,14 @@ jobs:
           cat > "$RUNNER_TEMP/ssm.sh" <<'SH'
           # ssm MODE [ARG] : qa/prod-e2e/server_qa.py 를 서버에서 배포 잠금을 잡고 돌린다. 표준 출력을 $RUNNER_TEMP/ssm.out 에 둔다
           ssm() {
-            local b64 script cid s n=0
+            local b64 script cid s n=0 args
+            args=$(printf '%q ' "$@")
             b64=$(base64 -w0 qa/prod-e2e/server_qa.py)
             script="set -e
           exec 9>/var/lock/babmuckdang-deploy.lock; flock -w 600 9 || { echo 배포 잠금을 못 잡음; exit 9; }
           cd /opt/babmuckdang
           echo $b64 | base64 -d > /tmp/server_qa.py
-          python3 /tmp/server_qa.py $*"
+          python3 /tmp/server_qa.py $args"
             cid=$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript \
               --comment "prod-e2e $1" --timeout-seconds 600 \
               --parameters "$(jq -nc --arg c "echo $(printf '%s\n' "$script" | base64 -w0) | base64 -d | bash" '{commands:[$c],executionTimeout:["1500"]}')" \
@@ -98,15 +85,19 @@ jobs:
       - name: Demo login on
         if: inputs.run_suite
         id: on
+        env:
+          HOURS: ${{ inputs.hours }}
         run: |
           set -euo pipefail
+          [[ "$HOURS" =~ ^[1-6]$ ]] || { echo "hours 는 1~6"; exit 1; }
           . "$RUNNER_TEMP/ssm.sh"
-          rc=0; ssm demo-on "${{ inputs.hours }}" || rc=$?
+          rc=0; ssm demo-on "$HOURS" || rc=$?
           secret=$(sed -n 's/^DEMO_SECRET=//p' "$RUNNER_TEMP/ssm.out" | tail -n1)
           [ -n "$secret" ] && echo "::add-mask::$secret"
           grep -v '^DEMO_SECRET=' "$RUNNER_TEMP/ssm.out" || true
           rm -f "$RUNNER_TEMP/ssm.out"
           [ "$rc" = 0 ] && [ -n "$secret" ] || exit 1
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
           echo "DEMO_SECRET=$secret" >> "$GITHUB_ENV"
           # 운영 주소(Vercel → API)로 시연 로그인이 열렸는지: 틀린 코드면 403, 닫혀 있으면 404
           for i in $(seq 1 30); do
@@ -120,13 +111,14 @@ jobs:
         if: inputs.run_suite
         working-directory: qa/prod-e2e
         run: |
-          npm install --no-audit --no-fund
+          npm install --no-audit --no-fund --ignore-scripts
           npx playwright install --with-deps chromium
 
       - name: Run suite
         if: inputs.run_suite
+        timeout-minutes: 30
         working-directory: qa/prod-e2e
-        # 시험 스크립트에는 AWS 자격 증명을 넘기지 않는다(브랜치에서 가져온 스크립트일 수 있음)
+        # 시험 스크립트에는 AWS 자격 증명이 필요 없다
         env:
           AWS_ACCESS_KEY_ID: ''
           AWS_SECRET_ACCESS_KEY: ''
@@ -134,18 +126,19 @@ jobs:
         run: node suite.mjs
 
       - name: Demo login off
-        if: always() && inputs.run_suite
+        # 이 실행이 켠 때만 끈다(이미 켜져 있던 다른 시연은 건드리지 않음)
+        if: always() && steps.on.outputs.enabled == 'true'
         run: |
           . "$RUNNER_TEMP/ssm.sh"
           unset DEMO_SECRET
-          ssm demo-off; rc=$?
+          rc=0; ssm demo-off || rc=$?
           cat "$RUNNER_TEMP/ssm.out"; exit $rc
 
       - name: Report (read only)
         if: always()
         run: |
           . "$RUNNER_TEMP/ssm.sh"
-          ssm report; rc=$?
+          rc=0; ssm report || rc=$?
           mkdir -p qa/prod-e2e/out
           tee qa/prod-e2e/out/server-report.txt < "$RUNNER_TEMP/ssm.out"
           exit $rc
@@ -155,7 +148,7 @@ jobs:
         run: |
           . "$RUNNER_TEMP/ssm.sh"
           mode=cleanup-dry; [ "${{ inputs.cleanup }}" = apply ] && mode=cleanup
-          ssm $mode; rc=$?
+          rc=0; ssm $mode || rc=$?
           cat "$RUNNER_TEMP/ssm.out"; exit $rc
 
       - name: Upload results
