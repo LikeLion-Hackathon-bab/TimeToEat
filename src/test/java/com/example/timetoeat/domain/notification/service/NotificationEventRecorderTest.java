@@ -10,6 +10,7 @@ import com.example.timetoeat.domain.invitation.domain.vo.InvitationId;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents;
 import com.example.timetoeat.domain.participation.application.port.out.LoadParticipation;
 import com.example.timetoeat.domain.participation.domain.Participation;
 import com.example.timetoeat.domain.post.domain.Post;
@@ -40,13 +41,15 @@ class NotificationEventRecorderTest {
     private MemberJpaRepository members;
     private LoadParticipation participation;
     private NotificationEventRecorder recorder;
+    private NotificationTriggerRecorder triggers;
 
     @BeforeEach
     void setUp() {
         notifications = mock(NotificationCommandService.class);
         members = mock(MemberJpaRepository.class);
         participation = mock(LoadParticipation.class);
-        recorder = new NotificationEventRecorder(notifications, members, participation);
+        triggers = mock(NotificationTriggerRecorder.class);
+        recorder = new NotificationEventRecorder(notifications, members, participation, triggers);
         when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("가람").build()));
         when(members.findById(2L)).thenReturn(Optional.of(MemberEntity.builder().id(2L).username("나래").build()));
     }
@@ -176,5 +179,27 @@ class NotificationEventRecorderTest {
         assertThrows(IllegalStateException.class, () -> recorder.record(new PostClosedEvent(post("강남역"))));
         doThrow(new RuntimeException("x")).when(notifications).notifyOrRepoint(any(), any(), any(), any(), any(), any(), any());
         assertThrows(RuntimeException.class, () -> recorder.record(new InvitationSentEvent(invitation(InvitationStatus.PENDING))));
+    }
+
+    @Test
+    void durableNoticesGoToTheSameRecorderAsBefore() {
+        // 약속 확정·취소, 공고 취소는 큐로 와도 예전 메모리 경로와 같은 메서드가 만든다(같은 문구·같은 dedup 키, #564)
+        var confirmed = new NotificationEvents.MeetingConfirmed(NotificationEvents.RoomKind.INVITATION, 5L);
+        var cancelled = new NotificationEvents.MeetingCancelled(NotificationEvents.RoomKind.ANNOUNCEMENT, 9L, 1L, false, List.of(1L, 2L), "비가 와요");
+        var canceled = new NotificationEvents.AnnouncementCanceled(9L, 1L, List.of(2L, 3L), "강남역");
+        recorder.record(confirmed);
+        recorder.record(cancelled);
+        recorder.record(canceled);
+        verify(triggers).onConfirmed(confirmed);
+        verify(triggers).onCancelled(cancelled);
+        verify(triggers).onAnnouncementCanceled(canceled);
+        verifyNoInteractions(notifications);
+    }
+
+    @Test
+    void durableNoticeFailureGoesUpToo() {
+        doThrow(new IllegalStateException("db down")).when(triggers).onCancelled(any());
+        assertThrows(IllegalStateException.class, () -> recorder.record(
+                new NotificationEvents.MeetingCancelled(NotificationEvents.RoomKind.INVITATION, 5L, 1L, false, List.of(1L, 2L))));
     }
 }
