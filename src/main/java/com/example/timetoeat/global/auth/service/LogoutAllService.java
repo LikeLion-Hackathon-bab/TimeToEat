@@ -5,7 +5,6 @@ import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
 import com.example.timetoeat.domain.push.repository.PushTokenRepository;
 import com.example.timetoeat.global.auth.demo.DemoAccounts;
-import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
 import com.example.timetoeat.global.auth.jwt.SessionVersionGuard;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -29,7 +28,6 @@ public class LogoutAllService {
     private final MemberJpaRepository memberRepo;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PushTokenRepository pushTokenRepository;
-    private final RefreshRotationGrace rotationGrace;
     private final SessionVersionGuard sessionVersionGuard;
 
     @Transactional
@@ -46,7 +44,6 @@ public class LogoutAllService {
         memberRepo.increaseSessionVersion(memberId);
         refreshTokenRepository.deleteAllByMemberId(memberId);
         int pushTokens = pushTokenRepository.deleteAllByMemberId(memberId);
-        rotationGrace.forget(memberId);
         log.info("logout-all memberId={} pushTokens={}", memberId, pushTokens);
 
         // 커밋 전에 캐시를 비우면 그 사이 요청이 옛 번호를 다시 담을 수 있다
