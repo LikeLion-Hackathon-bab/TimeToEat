@@ -56,10 +56,13 @@ public class PostEditService implements EditPostUseCase {
     private final Clock clock;
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
     private final MealTimeOverlapGuard overlap;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
 
     @Override
     @Transactional
     public PostRes update(MemberId memberId, PostId postId, UpdatePostCommand c) {
+        // 시간을 바꾸면 같은 시간대 검사가 회원 행과 그 회원의 공고를 잠근다. 회원 → 공고 순을 지키려고 먼저 잡는다
+        if (c.meetingAt() != null) members.findByIdForUpdate(memberId.getId());
         Post post = loadPost.findForUpdate(postId);
         if (!post.isOwnedBy(memberId)) throw error(HttpStatus.FORBIDDEN, "공고를 수정할 권한이 없습니다.");
         LocalDateTime now = LocalDateTime.now(clock);
