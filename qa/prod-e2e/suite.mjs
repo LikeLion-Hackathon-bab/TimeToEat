@@ -42,7 +42,7 @@ async function screenHint(p) {
       const t = el => (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       const h = [...document.querySelectorAll('h1,h2')].map(t).filter(Boolean).slice(0, 2);
       const live = [...document.querySelectorAll('[role=alert],[role=status],[aria-live]')].map(t).filter(Boolean).slice(0, 3);
-      const next = [...document.querySelectorAll('button')].filter(b => t(b) === '다음').map(b => (b.getAttribute('aria-disabled') ? '다음(막힘)' : '다음'));
+      const next = [...document.querySelectorAll('button')].filter(b => t(b) === '다음').map(b => (b.getAttribute('aria-disabled') === 'true' || b.disabled ? '다음(막힘)' : '다음'));
       return [h.join(' · '), live.length ? '안내: ' + live.join(' · ') : '', next.join(',')].filter(Boolean).join(' | ');
     });
   } catch { return '(화면 읽기 실패)'; }
@@ -119,7 +119,7 @@ async function demoLogin(p, account) {
   return r;
 }
 
-const nextBtn = p => p.getByRole('button', { name: '다음', exact: true });
+const nextBtn = p => p.getByRole('button', { name: /^다음(\s|$)/ });
 async function onboard(p, name) {
   const step = (...a) => console.log('  가입', p.label, ...a);
   await p.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
