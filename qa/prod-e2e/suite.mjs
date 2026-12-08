@@ -35,6 +35,18 @@ async function shot(p, name) {
   try { await p.screenshot({ path: OUT + '/' + f, timeout: 10000 }); return f; } catch { return null; }
 }
 async function bodyText(p) { try { return (await p.locator('body').innerText({ timeout: 3000 })).replace(/\s+/g, ' ').slice(0, 500); } catch { return '(본문 읽기 실패)'; } }
+// 실패한 화면이 어디였는지: 제목, 알림·토스트 문구, 막힌 다음 버튼 여부
+async function screenHint(p) {
+  try {
+    return await p.evaluate(() => {
+      const t = el => (el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const h = [...document.querySelectorAll('h1,h2')].map(t).filter(Boolean).slice(0, 2);
+      const live = [...document.querySelectorAll('[role=alert],[role=status],[aria-live]')].map(t).filter(Boolean).slice(0, 3);
+      const next = [...document.querySelectorAll('button')].filter(b => t(b) === '다음').map(b => (b.getAttribute('aria-disabled') === 'true' || b.disabled ? '다음(막힘)' : '다음'));
+      return [h.join(' · '), live.length ? '안내: ' + live.join(' · ') : '', next.join(',')].filter(Boolean).join(' | ');
+    });
+  } catch { return '(화면 읽기 실패)'; }
+}
 async function T(id, title, pages, fn) {
   const ev = { notes: [], shots: [], note(...a) { this.notes.push(a.join(' ')); }, async shot(p, n) { const s = await shot(p, id + '-' + n); if (s) this.shots.push(s); } };
   const t0 = Date.now();
@@ -48,10 +60,13 @@ async function T(id, title, pages, fn) {
     const evidence = [];
     if (status === 'FAIL') for (const p of pages.filter(Boolean)) {
       const s = await shot(p, id + '-fail-' + p.label); if (s) ev.shots.push(s);
-      evidence.push({ who: p.label, url: safePath(p), body: await bodyText(p) });
+      const ex = { who: p.label, url: safePath(p), body: await bodyText(p), screen: await screenHint(p) };
+      evidence.push(ex);
+      // 결과 파일은 이 환경에서 못 받을 수 있어 실행 기록에도 남긴다. 남의 글·이름이 섞이지 않게 주소·제목·안내 문구만.
+      console.log('  at', ex.who, ex.url, '|', ex.screen);
     }
     results.push({ id, title, status, reason: String(e && e.message || e).split('\n')[0].slice(0, 400), notes: ev.notes, shots: ev.shots, evidence, ms: Date.now() - t0 });
-    console.log(status, id, title, '-', String(e && e.message || e).split('\n')[0].slice(0, 300));
+    console.log(status, id, title, '-', String(e && e.message || e).split('\n').filter(l => l.trim() && !/^=+/.test(l.trim())).slice(0, 3).join(' / ').slice(0, 400));
     save(); return false;
   }
 }
@@ -82,6 +97,17 @@ async function newPage(label) {
   p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; }
     if (!u.pathname.startsWith('/api/') || u.pathname.endsWith('/auth/demo-login')) return;
     if (res.request().method() !== 'GET' || res.status() >= 400) console.log('HTTP', label, res.request().method(), u.pathname, res.status()); });
+  // 앱 주소 밖 요청(사진 presign·S3 올리기 등)도 남긴다. 서명이 든 주소가 있어 경로·쿼리는 api·ws 서버만, 나머지는 종류만.
+  const kind = u => u.origin === new URL(BASE).origin ? null : /amazonaws\.com$/.test(u.hostname) ? 's3' : /cloudfront\.net$/.test(u.hostname) ? 'cdn' : /sslip\.io$/.test(u.hostname) ? u.hostname.split('.')[0] : 'other:' + u.hostname;
+  const where = u => { const k = kind(u); return k === 'api' || k === 'ws' ? k + u.pathname : k; };
+  p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; } if (!kind(u) || kind(u).startsWith('other') || kind(u) === 'cdn') return;
+    const m = res.request().method(); if (m === 'GET' && res.status() < 400) return;
+    console.log('NET', label, m, where(u), res.status()); });
+  p.on('request', rq => { if (rq.method() === 'GET') return; let u; try { u = new URL(rq.url()); } catch { return; }
+    if (u.pathname.endsWith('/auth/demo-login')) return; console.log('REQ', label, rq.method(), kind(u) ? where(u) : u.pathname); });
+  p.on('requestfailed', rq => { let u; try { u = new URL(rq.url()); } catch { return; }
+    console.log('NET FAIL', label, rq.method(), kind(u) ? where(u) : u.pathname, (rq.failure() || {}).errorText || ''); });
+  p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/[?#][^\s'"]*/g, '?…').slice(0, 200)); });
   p.on('websocket', ws => ws.on('framereceived', ev => { const raw = String(ev.payload); if (raw.startsWith('44')) console.log('WS refused', label, raw.slice(0, 160)); }));
   p.setDefaultTimeout(20000);
   const goto0 = p.goto.bind(p);
@@ -104,7 +130,9 @@ async function demoLogin(p, account) {
   return r;
 }
 
+const nextBtn = p => p.getByRole('button', { name: /^다음(\s|$)/ });
 async function onboard(p, name) {
+  const step = (...a) => console.log('  가입', p.label, ...a);
   await p.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
   await p.waitForURL(u => /\/terms$/.test(new URL(u).pathname), { timeout: 5000 }).catch(() => {});
   if (/\/terms$/.test(new URL(p.url()).pathname)) {
@@ -112,15 +140,19 @@ async function onboard(p, name) {
     await p.getByRole('button', { name: '동의하고 시작하기' }).click();
     await p.waitForURL(u => new URL(u).pathname === '/onboarding');
   }
+  step('프로필', safePath(p));
   await p.getByPlaceholder(/^이름을 입력해 ?주세요\.$/).fill(name);
   const chooser = p.waitForEvent('filechooser');
   await p.getByRole('button', { name: '앨범에서 사진 선택' }).click();
   await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: makePng(240, 240, name.length) });
-  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/prefer-menu');
+  await nextBtn(p).click(); await p.waitForURL(BASE + '/prefer-menu');
+  step('좋아하는 음식');
   await p.getByText('한식', { exact: true }).first().click();
-  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/allergic-menu');
+  await nextBtn(p).click(); await p.waitForURL(BASE + '/allergic-menu');
+  step('알레르기');
   await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await p.getByRole('button').last().click(); await p.waitForURL(BASE + '/finish-register');
+  await nextBtn(p).click(); await p.waitForURL(BASE + '/finish-register');
+  step('가입 완료');
   await shot(p, 'onboard-finish-' + p.label);
   await p.getByText(/^(먼저 둘러볼게요|친구 추가하러 가기)$/).first().click();
   await p.waitForURL(u => new URL(u).pathname !== '/finish-register');
