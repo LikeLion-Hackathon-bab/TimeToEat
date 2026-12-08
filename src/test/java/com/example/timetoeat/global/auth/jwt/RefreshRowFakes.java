@@ -24,6 +24,15 @@ final class RefreshRowFakes {
         }).findFirst();
     }
 
+    /** findReplayedForUpdate 의 DB 조건(previous_token = ? and previous_valid_until <= ?)과 같다. */
+    static Optional<RefreshToken> byReplayed(Collection<RefreshToken> rows, String token, Date now) {
+        return rows.stream().filter(r -> {
+            Object prev = ReflectionTestUtils.getField(r, "previousToken");
+            Date until = (Date) ReflectionTestUtils.getField(r, "previousValidUntil");
+            return token.equals(prev) && until != null && !until.after(now);
+        }).findFirst();
+    }
+
     static final class MutableClock extends Clock {
         private Instant now;
 

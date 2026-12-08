@@ -86,6 +86,11 @@ public class JwtService {
         SessionTooOldException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
     }
 
+    /** 회전된 토큰이 유예 뒤에 다시 왔을 때. 그 기기 행 삭제를 커밋해야 하므로 롤백하지 않는다. */
+    static class RefreshReuseDetectedException extends CustomException {
+        RefreshReuseDetectedException() { super(GlobalErrorCode.INVALID_REFRESH_TOKEN); }
+    }
+
     static class InactiveMemberException extends CustomException {
         InactiveMemberException(com.example.timetoeat.domain.member.entity.MemberStatus status) {
             super(status == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED
@@ -94,7 +99,8 @@ public class JwtService {
         }
     }
 
-    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class, InactiveMemberException.class})
+    @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class, InactiveMemberException.class,
+            RefreshReuseDetectedException.class})
     public TokenDto reissue(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
@@ -110,8 +116,12 @@ public class JwtService {
         Long memberId = jwtProvider.getId(refreshToken);
         Date now = Date.from(clock.instant());
         // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
-        LockedSession session = lockSession(memberId, refreshToken, now)
-                .orElseThrow(() -> new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN));
+        Optional<LockedSession> locked = lockSession(memberId, refreshToken, now);
+        if (locked.isEmpty()) {
+            revokeIfReplayed(memberId, refreshToken, now);
+            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        LockedSession session = locked.get();
         RefreshToken stored = session.row();
 
         // 행의 created_at = 그 기기에서 로그인한 시각(회전해도 바뀌지 않음)
@@ -179,6 +189,20 @@ public class JwtService {
         } catch (CustomException ignored) {
             // 만료·변조된 이전 쿠키: 지울 행이 없다
         }
+    }
+
+    /**
+     * 유예가 지난 바로 앞 토큰이 다시 오면 그 기기 세션을 끝낸다(RFC 9700 4.14.2 재사용 탐지).
+     * 회전된 토큰을 두 곳이 갖고 있다는 뜻이라 어느 쪽이 정상 사용자인지 모른다. 행을 지워 양쪽 모두 다시 로그인하게 한다.
+     * 정상 사용자가 유예 뒤에 옛 쿠키로 오는 경우(응답 유실 뒤 오래 있다가 재시도)는 이미 그 세션을 쓸 수 없어 잃는 것이 없다.
+     */
+    private void revokeIfReplayed(Long memberId, String token, Date now) {
+        Optional<RefreshToken> replayed = refreshTokenRepository.findReplayedForUpdate(token, now)
+                .filter(rt -> memberId.equals(rt.getMemberId()));
+        if (replayed.isEmpty()) return;
+        log.warn("refresh 토큰 재사용 감지: 기기 세션을 끝냅니다. memberId={} sessionId={}", memberId, replayed.get().getId());
+        refreshTokenRepository.delete(replayed.get());
+        throw new RefreshReuseDetectedException();
     }
 
     /** 잠근 기기 행. viaPreviousToken 이면 쿠키의 토큰이 지금 토큰이 아니라 유예 중인 바로 앞 토큰이다. */
