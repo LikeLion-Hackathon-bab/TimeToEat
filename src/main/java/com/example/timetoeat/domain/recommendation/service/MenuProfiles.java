@@ -33,9 +33,10 @@ public class MenuProfiles {
 
     /**
      * 추천 AI 가 모르는 새 메뉴(menus.tsv 의 9로 시작하는 코드, #454·#482) 중 한 끼 식사로 추천할 것(resources/menu/extra-meals.tsv).
-     * profile 의 a 에는 싫어할 수 있는 재료(내장·향신료·비린 해산물·특수부위)만 있다. 알레르기 재료 정보는 없다.
+     * profile 의 a 에는 싫어할 수 있는 재료(내장·향신료·비린 해산물·특수부위)와, 다섯째 칸이 있으면 알레르기 재료(계란~밀가루)가 들어 있다.
+     * allergyKnown 은 다섯째 칸(알레르기 재료)이 있는 줄이다. 없는 줄은 알레르기를 등록한 회원에게 올리지 않는다.
      */
-    public record Extra(String code, String label, Profile profile) {
+    public record Extra(String code, String label, Profile profile, boolean allergyKnown) {
     }
 
     private final Map<String, Profile> byCode;
@@ -94,6 +95,8 @@ public class MenuProfiles {
         }
     }
 
+    private static final java.util.regex.Pattern ALLERGY_CODE = java.util.regex.Pattern.compile("900200(0[1-7])");
+
     private static List<Extra> loadExtras() {
         List<Extra> out = new ArrayList<>();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
@@ -103,7 +106,15 @@ public class MenuProfiles {
                 if (line.isBlank() || line.startsWith("#")) continue;
                 String[] f = line.split("\t", -1);
                 if (f.length < 4) throw new IllegalStateException("extra-meals.tsv 칸이 모자라요: " + line);
-                out.add(new Extra(f[0], f[3].trim(), new Profile(1, codes(f[1]), codes(f[2]))));
+                // 다섯째 칸이 비면 재료를 모르는 메뉴. 재료가 정말 없으면 '-' 로 적는다.
+                boolean known = f.length >= 5 && !f[4].isBlank();
+                List<String> a = new ArrayList<>(codes(f[2]));
+                if (known && !f[4].trim().equals("-")) for (String c : codes(f[4])) {
+                    if (!ALLERGY_CODE.matcher(c).matches())
+                        throw new IllegalStateException("extra-meals.tsv 재료 코드가 이상해요: " + c + " / " + line);
+                    if (!a.contains(c)) a.add(c);
+                }
+                out.add(new Extra(f[0], f[3].trim(), new Profile(1, codes(f[1]), List.copyOf(a)), known));
             }
         } catch (IOException e) {
             throw new UncheckedIOException("extra-meals.tsv 를 읽지 못했어요", e);
