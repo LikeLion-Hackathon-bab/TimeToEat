@@ -100,6 +100,27 @@ public class ArticleAccess {
         if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_HIDDEN);
     }
 
+    /**
+     * 글에 반응하는 일(좋아요·좋아요 취소, 댓글·답글 달기, 내 댓글 고치기). 글 행을 잠그기 전에 부른다.
+     * 볼 수 없는 글은 없는 글과 같은 404, 숨긴 글이면 글쓴이에게도 ARTICLE_HIDDEN(404)으로 막는다.
+     * 글 고치기를 막는 것(requireAuthorCanChange)과 같은 이유다: 숨긴 뒤에 댓글이 늘거나 바뀌면 관리자가 숨길 때 본 글과
+     * 달라진다. 글쓴이에게 댓글 목록은 ARTICLE_HIDDEN 으로 닫혀 있으니 쓰기도 같은 코드로 맞춘다.
+     * 지우기(내 댓글, 글)는 노출을 줄이기만 하므로 막지 않는다.
+     */
+    public void requireCanReact(Long viewerId, Article article) {
+        requireViewNoticingHidden(viewerId, article);
+    }
+
+    /**
+     * 글 행을 잠근 뒤 숨김만 다시 본다(잠금을 기다리는 사이 관리자가 숨겼을 수 있다. 숨기기도 글 행을 잠근다).
+     * 볼 수 있는지는 잠그기 전에 requireCanReact 로 봤다. 응답 코드는 requireCanReact 와 같다.
+     */
+    public void requireNotHiddenAfterLock(Long viewerId, Article article) {
+        if (!article.isHidden()) return;
+        throw new CustomException(article.isAuthoredBy(viewerId)
+                ? ArticleErrorCode.ARTICLE_HIDDEN : ArticleErrorCode.ARTICLE_NOT_FOUND);
+    }
+
     /** 글을 볼 수 있는지. 알림처럼 받는 사람이 글을 볼 수 있을 때만 보내야 하는 곳에서도 쓴다. */
     public boolean canView(Long viewerId, Article article) {
         if (viewerId == null) return false;

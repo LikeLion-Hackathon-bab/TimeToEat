@@ -12,7 +12,10 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "post", indexes = @Index(name = "idx_post_status_expired_at", columnList = "status, expired_at")) // 모집 중 목록·만료 처리(db/post_status_expired_index.sql)
+@Table(name = "post", indexes = {
+        @Index(name = "idx_post_status_expired_at", columnList = "status, expired_at"), // 모집 중 목록·만료 처리(db/post_status_expired_index.sql)
+        // 약속 리마인더(만날 시각 범위)와 다시 열릴 수 있는 마감 공고(만날 시각 전)(db/meeting_time_index.sql)
+        @Index(name = "idx_post_meeting_at", columnList = "meeting_at")})
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(onConstructor_ = @Default)
 @Getter
