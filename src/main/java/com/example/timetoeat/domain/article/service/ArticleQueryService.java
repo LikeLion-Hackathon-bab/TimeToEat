@@ -40,7 +40,6 @@ public class ArticleQueryService {
     private final ArticleAccess articleAccess;
     private final ArticleFeedHideRepository feedHideRepository;
 
-    // 로그인 필수
     /**
      * 운영자가 숨긴 글은 없는 글처럼 404 로 답한다.
      * 글쓴이에게만 ARTICLE_HIDDEN 코드로 숨김 사실을 알려 이의 제기로 이어지게 한다.
@@ -52,6 +51,7 @@ public class ArticleQueryService {
         throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
     }
 
+    // 로그인 필수
     private static Long requireLogin(Long meId) {
         if (meId == null) throw new CustomException(ArticleErrorCode.UNAUTHENTICATED);
         return meId;
