@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.member.export;
 
 import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
+import com.example.timetoeat.global.util.Sha256;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -31,7 +32,8 @@ public class RecentLoginVerifier {
     public boolean recentlyLoggedIn(Long memberId, String refreshToken) {
         if (memberId == null || refreshToken == null || refreshToken.isBlank()) return false;
         long nowMillis = clock.millis();
-        Optional<Session> row = find("token = ?", refreshToken)
+        // 원문이 있는 행은 원문으로, 해시만 있는 행은 해시로 찾는다(#653)
+        Optional<Session> row = find("token = ? OR (token IS NULL AND token_hash = ?)", refreshToken, Sha256.hex(refreshToken))
                 .or(() -> rotationGrace.successorRow(memberId, refreshToken, nowMillis).flatMap(id -> find("id = ?", id)));
         return row
                 .filter(s -> memberId.equals(s.memberId()))
@@ -40,12 +42,12 @@ public class RecentLoginVerifier {
                 .orElse(false);
     }
 
-    private Optional<Session> find(String where, Object arg) {
+    private Optional<Session> find(String where, Object... args) {
         List<Session> rows = jdbc.query(
                 "SELECT member_id, revoked, expired_at, created_at FROM refresh_token WHERE " + where,
                 (rs, i) -> new Session(rs.getLong("member_id"), rs.getBoolean("revoked"),
                         rs.getTimestamp("expired_at"), rs.getObject("created_at", LocalDateTime.class)),
-                arg);
+                args);
         return rows.stream().findFirst();
     }
 }

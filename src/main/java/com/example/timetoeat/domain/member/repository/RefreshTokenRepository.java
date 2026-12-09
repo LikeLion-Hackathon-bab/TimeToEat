@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.member.repository;
 
 import com.example.timetoeat.domain.member.entity.RefreshToken;
+import com.example.timetoeat.global.util.Sha256;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -19,12 +20,25 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
      * token·previous_token 색인으로 잠금 조회하면 색인 항목(없으면 빈 구간)을 잡은 채 행을 기다린다.
      * 그 사이 행을 잡은 회전이 그 색인 항목을 바꾸려 하면 서로 기다려 교착(1213)이 난다.
      */
-    @Query("select rt.id from RefreshToken rt where rt.token = :token")
-    Optional<Long> findIdByToken(@Param("token") String token);
+    default Optional<Long> findIdByToken(String token) {
+        return findIdsByToken(token, Sha256.hex(token)).stream().findFirst();
+    }
 
     /** 잠그지 않고 이 토큰이 바로 앞 토큰인 행 id 를 찾는다. 유예 여부는 행을 잠근 뒤 다시 본다. */
-    @Query("select rt.id from RefreshToken rt where rt.previousToken = :token")
-    List<Long> findIdsByPreviousToken(@Param("token") String token);
+    default List<Long> findIdsByPreviousToken(String token) {
+        return findIdsByPreviousToken(token, Sha256.hex(token));
+    }
+
+    /**
+     * 원문이 있는 행은 원문으로, 원문이 없는 행(해시 저장)은 해시로 찾는다(#653).
+     * 원문이 있으면 해시는 보지 않는다. 이전 버전 서버가 회전한 행은 해시가 옛 토큰 값으로 남아 있을 수 있다.
+     */
+    @Query("select rt.id from RefreshToken rt where rt.token = :token or (rt.token is null and rt.tokenHash = :hash)")
+    List<Long> findIdsByToken(@Param("token") String token, @Param("hash") String hash);
+
+    @Query("select rt.id from RefreshToken rt where rt.previousToken = :token"
+            + " or (rt.previousToken is null and rt.previousTokenHash = :hash)")
+    List<Long> findIdsByPreviousToken(@Param("token") String token, @Param("hash") String hash);
 
     /**
      * 기기 행 하나를 PK 로 잠근다. 잠금을 기다린 뒤에는 최신 커밋 값을 읽는다(잠금 읽기).
@@ -35,8 +49,13 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     Optional<RefreshToken> findByIdForUpdate(@Param("id") Long id);
 
     /** 잠그지 않고 유예 중인 이전 토큰의 행을 찾는다(재인증 확인용). */
-    @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
-    Optional<RefreshToken> findByPreviousToken(@Param("token") String token, @Param("now") Date now);
+    default Optional<RefreshToken> findByPreviousToken(String token, Date now) {
+        return findByPreviousToken(token, Sha256.hex(token), now).stream().findFirst();
+    }
+
+    @Query("select rt from RefreshToken rt where (rt.previousToken = :token"
+            + " or (rt.previousToken is null and rt.previousTokenHash = :hash)) and rt.previousValidUntil > :now")
+    List<RefreshToken> findByPreviousToken(@Param("token") String token, @Param("hash") String hash, @Param("now") Date now);
 
     /**
      * 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다.
@@ -62,7 +81,9 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     boolean existsByMemberId(Long memberId);
 
-    boolean existsByToken(String token);
+    default boolean existsByToken(String token) {
+        return !findIdsByToken(token, Sha256.hex(token)).isEmpty();
+    }
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken rt where rt.memberId = :memberId and rt.expiredAt < :now")
@@ -73,5 +94,7 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     void deleteAllByMemberId(@Param("memberId") Long memberId);
 
     /** 잠그지 않고 찾는다(탈퇴 재인증 확인용). */
-    Optional<RefreshToken> findByToken(String token);
+    default Optional<RefreshToken> findByToken(String token) {
+        return findIdByToken(token).flatMap(this::findById);
+    }
 }
