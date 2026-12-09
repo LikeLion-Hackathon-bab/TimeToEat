@@ -155,7 +155,7 @@ public class NotificationTriggerRecorder {
     private void tellRoom(List<Long> roster, Long enteredBy, String body, String url, String keyPrefix) {
         for (Long r : roster) {
             if (Objects.equals(r, enteredBy)) continue;
-            notifications.notify(r, NotificationType.MEETING_COORDINATING, "약속 조율이 시작됐어요", body, url, keyPrefix + r);
+            notifications.notify(r, NotificationType.MEETING_COORDINATING, "밥약 조율이 시작됐어요", body, url, keyPrefix + r);
         }
     }
 
@@ -164,7 +164,7 @@ public class NotificationTriggerRecorder {
         directory.meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             for (Long r : m.receivers()) {
                 notifications.notify(r, NotificationType.MEETING_CONFIRMED,
-                        "식사 약속이 확정됐어요",
+                        "밥약이 확정됐어요",
                         m.meetingAt().format(WHEN) + " " + m.restaurant() + "에서 만나요.",
                         m.url(),
                         "MEETING_CONFIRMED:" + m.code() + ":" + e.roomId() + ":" + r);
@@ -177,13 +177,13 @@ public class NotificationTriggerRecorder {
         directory.meeting(e.kind(), e.roomId(), true).ifPresent(m -> {
             String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
             String body = e.tooFewMembers()
-                    ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
-                    : names.of(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요."
+                    ? "참여자가 모두 빠져 " + when + " 밥약이 취소됐어요."
+                    : names.of(e.cancelledBy()) + "님이 " + when + " 밥약을 취소했어요."
                             + (e.note() == null ? "" : " 이유: " + e.note());
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.cancelledBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_CANCELLED,
-                        "식사 약속이 취소됐어요", body, m.url(),
+                        "밥약이 취소됐어요", body, m.url(),
                         "MEETING_CANCELLED:" + m.code() + ":" + e.roomId() + ":" + r);
             }
         });
@@ -193,11 +193,11 @@ public class NotificationTriggerRecorder {
     public void onLeft(MeetingLeft e) {
         directory.meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             String body = names.of(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
-                    + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
+                    + " 밥약에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.leftBy())) continue;
                 notifications.notify(r, NotificationType.MEETING_LEFT,
-                        "참가자가 약속에서 빠졌어요", body, m.url(),
+                        "참가자가 밥약에서 빠졌어요", body, m.url(),
                         "MEETING_LEFT:" + m.code() + ":" + e.roomId() + ":" + e.leftBy() + ":" + r);
             }
         });
@@ -263,10 +263,10 @@ public class NotificationTriggerRecorder {
         if (m.isEmpty()) return 0;
         var meeting = m.get();
         String when = meeting.meetingAt().format(HHMM);
-        String title = dayBefore ? "내일 식사 약속이 있어요" : "곧 식사 약속이 있어요";
+        String title = dayBefore ? "내일 밥약이 있어요" : "곧 밥약이 있어요";
         String body = dayBefore
-                ? "내일 " + when + " " + meeting.restaurant() + " 약속이 있어요. 못 가게 되면 미리 알려 주세요."
-                : when + " " + meeting.restaurant() + " 약속이 1시간 안에 시작돼요.";
+                ? "내일 " + when + " " + meeting.restaurant() + " 밥약이 있어요. 못 가게 되면 미리 알려 주세요."
+                : when + " " + meeting.restaurant() + " 밥약이 1시간 안에 시작돼요.";
         String keyPrefix = (dayBefore ? "MEETING_REMINDER_D1:" : "MEETING_REMINDER:")
                 + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":";
         for (Long r : meeting.receivers())

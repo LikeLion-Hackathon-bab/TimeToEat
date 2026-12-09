@@ -61,11 +61,11 @@ class MeetingCancelNoteTest {
 
     @Test
     void 고른_이유가_취소_알림_끝에_붙는다() {
-        assertThat(cancelledBody(CancelNote.HEALTH.text())).startsWith("박서연님이 ").endsWith("약속을 취소했어요. 이유: 몸이 좋지 않아요");
+        assertThat(cancelledBody(CancelNote.HEALTH.text())).startsWith("박서연님이 ").endsWith(" 밥약을 취소했어요. 이유: 몸이 좋지 않아요");
     }
 
     @Test
     void 이유가_없으면_예전_문구_그대로() {
-        assertThat(cancelledBody(null)).endsWith("약속을 취소했어요.");
+        assertThat(cancelledBody(null)).endsWith(" 밥약을 취소했어요.");
     }
 }
