@@ -13,7 +13,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 재인증 확인. 요청의 refresh 쿠키 기기 행이 최근 {@link #REAUTH_WINDOW} 안에 로그인한 것이어야 한다(탈퇴와 같은 기준).
+ * 재인증 확인. 요청의 refresh 쿠키 기기 행이 최근 {@link #REAUTH_WINDOW} 안에 로그인한 것이어야 한다.
+ * 탈퇴({@code MemberWithdrawalService})와 내 정보 내려받기가 함께 쓴다.
  * 행의 created_at 은 그 기기의 로그인 시각이고 토큰 회전으로 바뀌지 않는다.
  * 회전 직후(유예 중) 이전 토큰이 실린 요청도 같은 기기로 본다.
  */

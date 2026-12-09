@@ -37,6 +37,15 @@ public interface FriendUnlinkRepository extends JpaRepository<FriendUnlink, Frie
     @Query("select u.id.memberLowId, u.id.memberHighId from FriendUnlink u where u.id.memberLowId in :ids or u.id.memberHighId in :ids")
     List<Object[]> findPairsOf(@Param("ids") java.util.Collection<Long> memberIds);
 
+    /**
+     * 끊은 행이 있는지 잠금 읽기(FOR SHARE)로 센다. low < high 로 넘긴다.
+     * 일반 읽기와 달리 트랜잭션 스냅숏이 아닌 마지막 커밋 값을 보고, 아직 커밋 안 된 끊기는 끝날 때까지 기다린다.
+     * 행이 없으면 그 자리를 잠가, 이 트랜잭션이 끝나기 전에는 같은 쌍의 끊기 INSERT 가 기다린다.
+     */
+    @Query(value = "select count(*) from friend_unlink where member_low_id = :low and member_high_id = :high for share",
+            nativeQuery = true)
+    int countPairForShare(@Param("low") Long low, @Param("high") Long high);
+
     default boolean isUnlinked(Long a, Long b) {
         return existsById(new FriendUnlink.Pair(a, b));
     }
