@@ -94,4 +94,47 @@ class ArticleAccessTest {
         assertDoesNotThrow(() -> access.requireViewAuthor(FRIEND, AUTHOR));
         assertDoesNotThrow(() -> access.requireViewAuthor(AUTHOR, AUTHOR));
     }
+
+    private Article hidden() {
+        Article a = article();
+        when(a.isHidden()).thenReturn(true);
+        when(a.isAuthoredBy(AUTHOR)).thenReturn(true);
+        return a;
+    }
+
+    @Test
+    void 숨긴_글은_글쓴이_말고는_없는_글과_같다() {
+        Article a = hidden();
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            assertTrue(access.isHiddenFrom(who, a));
+            CustomException e = assertThrows(CustomException.class, () -> access.requireView(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+            e = assertThrows(CustomException.class, () -> access.requireViewNoticingHidden(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+            // 보이는 글이면 403 이던 글쓴이 전용 동작도 숨긴 글이면 404
+            e = assertThrows(CustomException.class, () -> access.requireAuthor(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+        assertTrue(access.isHiddenFrom(FRIEND, 10L));
+        assertFalse(access.isHiddenFrom(FRIEND, 99L)); // 없는 글은 부르는 쪽이 404
+    }
+
+    @Test
+    void 숨긴_글도_글쓴이는_그대로_다루고_상세에서만_숨김을_안다() {
+        Article a = hidden();
+        assertFalse(access.isHiddenFrom(AUTHOR, a));
+        assertDoesNotThrow(() -> access.requireView(AUTHOR, a));
+        assertDoesNotThrow(() -> access.requireAuthor(AUTHOR, a));
+        CustomException e = assertThrows(CustomException.class, () -> access.requireViewNoticingHidden(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+    }
+
+    @Test
+    void 글쓴이_전용_동작은_보이는_남의_글이면_403_볼_수_없으면_404() {
+        Article a = article();
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthor(FRIEND, a));
+        assertEquals(ArticleErrorCode.NO_PERMISSION, e.getBaseError());
+        e = assertThrows(CustomException.class, () -> access.requireAuthor(STRANGER, a));
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
 }
