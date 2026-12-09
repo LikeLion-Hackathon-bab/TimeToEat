@@ -32,13 +32,29 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     /**
      * 원문이 있는 행은 원문으로, 원문이 없는 행(해시 저장)은 해시로 찾는다(#653).
      * 원문이 있으면 해시는 보지 않는다. 이전 버전 서버가 회전한 행은 해시가 옛 토큰 값으로 남아 있을 수 있다.
+     * 두 조건을 OR 한 문장으로 묶으면 MySQL 이 색인을 못 써 표 전체를 읽는다. 그래서 색인을 타는 두 조회로 나눈다.
      */
-    @Query("select rt.id from RefreshToken rt where rt.token = :token or (rt.token is null and rt.tokenHash = :hash)")
-    List<Long> findIdsByToken(@Param("token") String token, @Param("hash") String hash);
+    default List<Long> findIdsByToken(String token, String hash) {
+        List<Long> raw = findIdsByRawToken(token);
+        return raw.isEmpty() ? findIdsByHashOnly(hash) : raw;
+    }
 
-    @Query("select rt.id from RefreshToken rt where rt.previousToken = :token"
-            + " or (rt.previousToken is null and rt.previousTokenHash = :hash)")
-    List<Long> findIdsByPreviousToken(@Param("token") String token, @Param("hash") String hash);
+    default List<Long> findIdsByPreviousToken(String token, String hash) {
+        List<Long> raw = findIdsByRawPreviousToken(token);
+        return raw.isEmpty() ? findIdsByPreviousHashOnly(hash) : raw;
+    }
+
+    @Query("select rt.id from RefreshToken rt where rt.token = :token")
+    List<Long> findIdsByRawToken(@Param("token") String token);
+
+    @Query("select rt.id from RefreshToken rt where rt.tokenHash = :hash and rt.token is null")
+    List<Long> findIdsByHashOnly(@Param("hash") String hash);
+
+    @Query("select rt.id from RefreshToken rt where rt.previousToken = :token")
+    List<Long> findIdsByRawPreviousToken(@Param("token") String token);
+
+    @Query("select rt.id from RefreshToken rt where rt.previousTokenHash = :hash and rt.previousToken is null")
+    List<Long> findIdsByPreviousHashOnly(@Param("hash") String hash);
 
     /**
      * 기기 행 하나를 PK 로 잠근다. 잠금을 기다린 뒤에는 최신 커밋 값을 읽는다(잠금 읽기).
@@ -50,12 +66,16 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
 
     /** 잠그지 않고 유예 중인 이전 토큰의 행을 찾는다(재인증 확인용). */
     default Optional<RefreshToken> findByPreviousToken(String token, Date now) {
-        return findByPreviousToken(token, Sha256.hex(token), now).stream().findFirst();
+        List<RefreshToken> raw = findByRawPreviousToken(token, now);
+        return (raw.isEmpty() ? findByPreviousHashOnly(Sha256.hex(token), now) : raw).stream().findFirst();
     }
 
-    @Query("select rt from RefreshToken rt where (rt.previousToken = :token"
-            + " or (rt.previousToken is null and rt.previousTokenHash = :hash)) and rt.previousValidUntil > :now")
-    List<RefreshToken> findByPreviousToken(@Param("token") String token, @Param("hash") String hash, @Param("now") Date now);
+    @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
+    List<RefreshToken> findByRawPreviousToken(@Param("token") String token, @Param("now") Date now);
+
+    @Query("select rt from RefreshToken rt where rt.previousTokenHash = :hash and rt.previousToken is null"
+            + " and rt.previousValidUntil > :now")
+    List<RefreshToken> findByPreviousHashOnly(@Param("hash") String hash, @Param("now") Date now);
 
     /**
      * 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다.
