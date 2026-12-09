@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.report.service;
 
+import com.example.timetoeat.domain.article.service.ArticleAccess;
 import com.example.timetoeat.domain.report.dto.CreateReportRequest;
 import com.example.timetoeat.domain.report.dto.ReportResponse;
 import com.example.timetoeat.domain.report.entity.Report;
@@ -25,6 +26,7 @@ public class ReportService {
     private final ReportRepository reports;
     private final ReportTargetResolver targets;
     private final Clock clock;
+    private final ArticleAccess articleAccess;
 
     @Transactional
     public ReportResponse create(Long reporterId, CreateReportRequest req) {
@@ -34,6 +36,12 @@ public class ReportService {
 
         Long ownerId = targets.ownerOf(req.targetType(), req.targetId())
                 .orElseThrow(() -> new CustomException(ReportErrorCode.TARGET_NOT_FOUND));
+        // 숨긴 글과 그 글의 댓글은 글쓴이가 아닌 회원에게 지운 글과 같은 404(#633). 중복 신고 확인보다 먼저 본다.
+        // 이미 받은 신고는 그대로 남아 관리자가 숨김을 풀지 판단할 때 본다.
+        if (targets.articleOf(req.targetType(), req.targetId())
+                .filter(articleId -> articleAccess.isHiddenFrom(reporterId, articleId)).isPresent()) {
+            throw new CustomException(ReportErrorCode.TARGET_NOT_FOUND);
+        }
         if (ownerId.equals(reporterId)) throw new CustomException(ReportErrorCode.CANNOT_REPORT_SELF);
 
         if (reports.existsByReporterIdAndTargetTypeAndTargetId(reporterId, req.targetType(), req.targetId())) {

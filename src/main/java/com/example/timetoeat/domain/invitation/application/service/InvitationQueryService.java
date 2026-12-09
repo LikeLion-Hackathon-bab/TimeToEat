@@ -67,8 +67,8 @@ public class InvitationQueryService implements GetInvitationUseCase {
         Set<Long> withMeeting = approved.isEmpty() ? Set.of()
                 : results.findAllById(approved).stream().map(m -> m.getInvitationId()).collect(Collectors.toCollection(HashSet::new));
         var groupOf = groups.groupsOf(sent.stream().map(s -> s.invitationId().id()).toList());
-        // 그룹 초대의 약속 여부는 그룹 결과로 본다
-        var groupMeeting = new java.util.HashMap<Long, Boolean>();
+        // 그룹 초대의 약속 여부는 그룹 결과로 본다. 그룹마다 묻지 않고 한 번에 읽는다(Q-2)
+        Set<Long> groupMeeting = groups.withResult(new HashSet<>(groupOf.values()));
         return sent.stream().map(s -> new SentInvitationResponse(
                 s.invitationId().id(),
                 s.inviteeId(),
@@ -80,7 +80,7 @@ public class InvitationQueryService implements GetInvitationUseCase {
                 s.expiresAt(),
                 withMeeting.contains(s.invitationId().id()) || (groupOf.containsKey(s.invitationId().id())
                         && s.status() == InvitationStatus.APPROVED // 빠진 친구는 약속 없음(#441)
-                        && groupMeeting.computeIfAbsent(groupOf.get(s.invitationId().id()), groups::hasResult)),
+                        && groupMeeting.contains(groupOf.get(s.invitationId().id()))),
                 groupOf.get(s.invitationId().id())
         )).toList();
     }
