@@ -147,8 +147,8 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
     @Test
     void migrationMatchesEntityAndIsRepeatable() throws Exception {
         try {
-            run("db/refresh_token_previous_rollback.sql");
-            run("db/refresh_token_previous_rollback.sql");
+            run("db/rollback/refresh_token_previous.sql");
+            run("db/rollback/refresh_token_previous.sql");
             assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = database()"
                     + " and table_name = 'refresh_token' and column_name in ('previous_token', 'previous_valid_until')", Integer.class))
                     .isZero();
