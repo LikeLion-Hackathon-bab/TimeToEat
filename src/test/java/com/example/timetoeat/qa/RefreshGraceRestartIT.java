@@ -150,7 +150,8 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
             run("db/refresh_token_previous_rollback.sql");
             run("db/refresh_token_previous_rollback.sql");
             assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = database()"
-                    + " and table_name = 'refresh_token' and column_name like 'previous%'", Integer.class)).isZero();
+                    + " and table_name = 'refresh_token' and column_name in ('previous_token', 'previous_valid_until')", Integer.class))
+                    .isZero();
             assertThat(previousIndexCount()).isZero();
         } finally {
             run("db/refresh_token_previous.sql");

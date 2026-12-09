@@ -199,4 +199,48 @@ class JwtServiceReissueTest {
         CustomException e = assertThrows(CustomException.class, () -> service(30_000).reissue(row.getToken()));
         assertEquals(com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_SUSPENDED, e.getBaseError());
     }
+    /** 2단계 서버: 원문 없이 해시와 암호문만 남긴다(#653). */
+    private JwtService hashOnlyService(long graceMs) {
+        JwtService svc = service(graceMs);
+        ReflectionTestUtils.setField(svc, "keepRawToken", false);
+        return svc;
+    }
+
+    @Test
+    void hashOnlyRowsStillHonourGraceWithTheSameCurrentToken() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        assertNull(row.getToken(), "원문은 남기지 않는다");
+        assertNull(row.getPreviousToken());
+        assertEquals(com.example.timetoeat.global.util.Sha256.hex(r1), row.getTokenHash());
+        assertEquals(com.example.timetoeat.global.util.Sha256.hex(r0), row.getPreviousTokenHash());
+        // 여러 탭이 같은 옛 쿠키로 와도 모두 r1 로 모인다(암호문을 풀어 다시 준다)
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        String r2 = svc.reissue(r1).getRefreshToken();
+        assertNotEquals(r1, r2);
+        assertThrows(CustomException.class, () -> svc.reissue(r0));
+    }
+
+    @Test
+    void hashOnlyReplayAfterGraceEndsThatDeviceSession() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        svc.reissue(r0);
+        clock.advance(Duration.ofSeconds(31));
+        assertThrows(JwtService.RefreshReuseDetectedException.class, () -> svc.reissue(r0));
+        verify(repo).delete(row);
+    }
+
+    @Test
+    void graceRowWithoutRawOrReadableCipherRotatesInsteadOfFailing() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        ReflectionTestUtils.setField(row, "tokenCipher", "v1.broken");
+        String again = svc.reissue(r0).getRefreshToken();
+        assertNotEquals(r1, again, "지금 토큰을 되찾을 수 없으면 새로 회전한다");
+        assertTrue(row.isCurrent(again));
+    }
 }

@@ -48,7 +48,7 @@ public class RefreshRotationGrace {
     /** 잠근 기기 행 기준으로 쿠키 토큰이 유예 중인 바로 앞 토큰인지, 유예가 지난 재사용인지 본다. */
     public PreviousMatch matchPrevious(RefreshToken row, String token, Date now) {
         Date until = row.getPreviousValidUntil();
-        if (token == null || until == null || !token.equals(row.getPreviousToken())) return PreviousMatch.NONE;
+        if (token == null || until == null || !row.isPrevious(token)) return PreviousMatch.NONE;
         if (until.after(now)) return graceMillis > 0 ? PreviousMatch.IN_GRACE : PreviousMatch.NONE;
         return PreviousMatch.REPLAYED;
     }
@@ -57,7 +57,7 @@ public class RefreshRotationGrace {
     public Optional<Long> successorRow(Long memberId, String token, long nowMillis) {
         if (graceMillis <= 0 || memberId == null || token == null) return Optional.empty();
         return repository.findByPreviousToken(token, new Date(nowMillis))
-                .filter(rt -> memberId.equals(rt.getMemberId()))
+                .filter(rt -> memberId.equals(rt.getMemberId()) && rt.isPrevious(token))
                 .map(RefreshToken::getId);
     }
 }

@@ -34,9 +34,11 @@ public class JwtProvider {
 
     private SecretKey secretKey;
     private JwtParser jwtParser;
+    private final RefreshTokenSealer sealer;
 
     public JwtProvider(@Value("${jwt.secret}") String secret) {
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.sealer = new RefreshTokenSealer(secret.getBytes(StandardCharsets.UTF_8));
         this.jwtParser = Jwts.parser()
                 .verifyWith(this.secretKey)
                 .build();
@@ -94,6 +96,16 @@ public class JwtProvider {
                 .id(java.util.UUID.randomUUID().toString())
                 .signWith(secretKey)
                 .compact();
+    }
+
+    /** refresh 토큰을 서버 키로 암호화한다. DB 의 token_cipher 열에 둔다(#653). */
+    public String sealRefreshToken(String token) {
+        return sealer.seal(token);
+    }
+
+    /** sealRefreshToken 으로 만든 값을 푼다. 풀 수 없으면 빈 값. */
+    public java.util.Optional<String> openRefreshToken(String sealed) {
+        return sealer.open(sealed);
     }
 
     public void validate(String token) {

@@ -1,0 +1,203 @@
+package com.example.timetoeat.qa;
+
+import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
+import com.example.timetoeat.global.auth.dto.TokenDto;
+import com.example.timetoeat.global.auth.jwt.JwtProvider;
+import com.example.timetoeat.global.auth.jwt.JwtService;
+import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
+import com.example.timetoeat.global.auth.service.MemberService;
+import com.example.timetoeat.global.error.exception.CustomException;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.util.Date;
+import java.util.Map;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * refresh 토큰 해시 저장(#653) 1단계를 실제 MySQL 에서 본다(QA_IT=1).
+ * - 새 행은 원문과 SHA-256 해시를 같이 쓴다. 해시는 MySQL SHA2(token, 256) 과 같다(2단계 SQL 채우기가 같은 값을 만든다).
+ * - 원문이 지워진 행(2단계 뒤)도 해시로 찾고, 유예 중 앞 토큰에는 암호문을 풀어 지금 토큰을 다시 준다.
+ * - 이전 버전 서버가 원문만 바꾼 행(해시가 옛 값)도 원문 기준으로 맞게 본다(겹치기 배포).
+ */
+@AutoConfigureMockMvc
+class RefreshTokenHashIT extends QaIntegrationSupport {
+
+    @Autowired MockMvc mvc;
+    @Autowired JwtService jwtService;
+    @Autowired JwtProvider jwtProvider;
+    @Autowired RefreshTokenRepository sessions;
+    @Autowired MemberService memberService;
+    @Autowired PlatformTransactionManager txManager;
+    @Autowired Clock clock;
+
+    private <T> T tx(Supplier<T> work) {
+        return new TransactionTemplate(txManager).execute(s -> work.get());
+    }
+
+    private String login(MemberEntity m) {
+        return tx(() -> jwtService.issueForMember(m.getId())).getRefreshToken();
+    }
+
+    private String refresh(String cookie, int expectedStatus) throws Exception {
+        var res = mvc.perform(post("/api/v1/auth/refresh").cookie(new Cookie("refreshToken", cookie)))
+                .andExpect(status().is(expectedStatus)).andReturn().getResponse();
+        Cookie set = res.getCookie("refreshToken");
+        return set == null ? null : set.getValue();
+    }
+
+    private Map<String, Object> row(Long memberId) {
+        return jdbc.queryForMap("select token, token_hash, previous_token, previous_token_hash, token_cipher"
+                + " from refresh_token where member_id = ?", memberId);
+    }
+
+    private String mysqlSha256(String value) {
+        return jdbc.queryForObject("select sha2(?, 256)", String.class, value);
+    }
+
+    /** 2단계 서버: 원문을 쓰지 않는다. */
+    private JwtService hashOnlyServer() {
+        JwtService svc = new JwtService(jwtProvider, sessions, memberService, new RefreshRotationGrace(sessions, 30_000), clock);
+        ReflectionTestUtils.setField(svc, "keepRawToken", false);
+        return svc;
+    }
+
+    @Test
+    void stepOneWritesRawAndHashThatMatchesMysqlSha2() throws Exception {
+        var m = member("해시이중쓰기");
+        String r0 = login(m);
+        assertThat(row(m.getId())).containsEntry("token", r0).containsEntry("token_hash", mysqlSha256(r0));
+
+        String r1 = refresh(r0, 200);
+        Map<String, Object> rotated = row(m.getId());
+        assertThat(rotated).containsEntry("token", r1).containsEntry("token_hash", mysqlSha256(r1))
+                .containsEntry("previous_token", r0).containsEntry("previous_token_hash", mysqlSha256(r0));
+        assertThat((String) rotated.get("token_cipher")).startsWith("v1.").doesNotContain(r1);
+    }
+
+    @Test
+    void rowsWithoutRawTokenAreFoundByHash() throws Exception {
+        var m = member("해시만찾기");
+        String r0 = login(m);
+        String r1 = refresh(r0, 200);
+        // 2단계 SQL 이 원문을 지운 상태
+        jdbc.update("update refresh_token set token = null, previous_token = null where member_id = ?", m.getId());
+
+        // 유예 중 앞 토큰: 암호문을 풀어 지금 토큰을 다시 준다(다시 회전하지 않음)
+        assertThat(refresh(r0, 200)).isEqualTo(r1);
+        assertThat(refresh(r0, 200)).isEqualTo(r1);
+
+        // 지금 토큰은 해시로 찾아 회전한다. 1단계 서버라 새 원문을 다시 쓴다
+        String r2 = refresh(r1, 200);
+        assertThat(r2).isNotEqualTo(r1);
+        assertThat(row(m.getId())).containsEntry("token", r2).containsEntry("previous_token_hash", mysqlSha256(r1));
+        refresh(r0, 401);
+        assertThat(jdbc.queryForObject("select count(*) from refresh_token where member_id = ?", Integer.class, m.getId()))
+                .isEqualTo(1);
+
+        mvc.perform(post("/api/v1/auth/logout").cookie(new Cookie("refreshToken", r2))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select count(*) from refresh_token where member_id = ?", Integer.class, m.getId()))
+                .isZero();
+    }
+
+    @Test
+    void hashOnlyServerNeverStoresRawTokens() {
+        var m = member("해시만쓰기");
+        JwtService step2 = hashOnlyServer();
+        String r0 = tx(() -> step2.issueForMember(m.getId())).getRefreshToken();
+        assertThat(row(m.getId())).containsEntry("token", null).containsEntry("token_hash", mysqlSha256(r0));
+
+        TokenDto first = tx(() -> step2.reissue(r0));
+        String r1 = first.getRefreshToken();
+        Map<String, Object> rotated = row(m.getId());
+        assertThat(rotated).containsEntry("token", null).containsEntry("previous_token", null)
+                .containsEntry("token_hash", mysqlSha256(r1)).containsEntry("previous_token_hash", mysqlSha256(r0));
+
+        // 같은 옛 쿠키로 온 여러 탭은 모두 r1 을 받는다
+        assertThat(tx(() -> step2.reissue(r0)).getRefreshToken()).isEqualTo(r1);
+        // 겹치기 배포 중 1단계 서버로 간 요청도 같다
+        assertThat(tx(() -> jwtService.reissue(r0)).getRefreshToken()).isEqualTo(r1);
+
+        String r2 = tx(() -> step2.reissue(r1)).getRefreshToken();
+        assertThat(r2).isNotEqualTo(r1);
+        assertThatThrownBy(() -> tx(() -> step2.reissue(r0))).isInstanceOf(CustomException.class);
+        // 재인증 확인도 해시로 찾는다
+        assertThat(sessions.findByToken(r2)).isPresent();
+    }
+
+    /**
+     * 겹치기 배포 중 이전 버전 서버가 회전한 행: 원문은 r0 → r1 로 바뀌었는데 해시는 r0 값 그대로다.
+     * 원문을 기준으로 보므로 r0 은 유예 중 앞 토큰, r1 은 지금 토큰이다.
+     */
+    @Test
+    void rowRotatedByOldServerKeepsWorkingDespiteStaleHash() throws Exception {
+        var m = member("옛서버회전");
+        String r0 = login(m);
+        String r1 = jwtProvider.issueToken(memberService.getById(m.getId()), new Date(clock.millis() + 1_000)).getRefreshToken();
+        jdbc.update("update refresh_token set previous_token = token, previous_valid_until = ?, token = ?, token_cipher = null"
+                + " where member_id = ?", new Timestamp(clock.millis() + 30_000), r1, m.getId());
+        assertThat(row(m.getId())).containsEntry("token_hash", mysqlSha256(r0));
+
+        assertThat(refresh(r0, 200)).isEqualTo(r1);
+        String r2 = refresh(r1, 200);
+        assertThat(row(m.getId())).containsEntry("token_hash", mysqlSha256(r2))
+                .containsEntry("previous_token_hash", mysqlSha256(r1));
+    }
+
+    private Map<String, Object> column(String name) {
+        return jdbc.queryForMap("select data_type, character_maximum_length len, is_nullable from information_schema.columns"
+                + " where table_schema = database() and table_name = 'refresh_token' and column_name = ?", name);
+    }
+
+    private int indexCount(String name) {
+        return jdbc.queryForObject("select count(distinct index_name) from information_schema.statistics"
+                + " where table_schema = database() and table_name = 'refresh_token' and index_name = ?", Integer.class, name);
+    }
+
+    private void run(String file) throws Exception {
+        String sql = Files.readString(Path.of(file));
+        for (String stmt : sql.replaceAll("(?m)^--.*$", "").split(";"))
+            if (!stmt.isBlank()) jdbc.execute(stmt.trim());
+    }
+
+    /** db/refresh_token_hash.sql 이 엔티티(ddl-auto=validate)와 같은 열을 만들고, 되돌리기·재실행이 안전하다. */
+    @Test
+    void migrationMatchesEntityAndIsRepeatable() throws Exception {
+        try {
+            run("db/rollback/refresh_token_hash.sql");
+            run("db/rollback/refresh_token_hash.sql");
+            assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = database()"
+                    + " and table_name = 'refresh_token' and column_name in ('token_hash', 'previous_token_hash', 'token_cipher')",
+                    Integer.class)).isZero();
+            assertThat(column("token")).containsEntry("is_nullable", "NO");
+        } finally {
+            run("db/refresh_token_hash.sql");
+            run("db/refresh_token_hash.sql");
+        }
+        assertThat(column("token")).containsEntry("data_type", "varchar").containsEntry("is_nullable", "YES");
+        assertThat(column("token_hash")).containsEntry("data_type", "varchar").containsEntry("is_nullable", "YES");
+        assertThat(((Number) column("token_hash").get("len")).intValue()).isEqualTo(64);
+        assertThat(((Number) column("previous_token_hash").get("len")).intValue()).isEqualTo(64);
+        assertThat(((Number) column("token_cipher").get("len")).intValue()).isEqualTo(1024);
+        assertThat(indexCount("uk_refresh_token_hash")).isEqualTo(1);
+        assertThat(indexCount("idx_refresh_token_previous_hash")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select non_unique from information_schema.statistics where table_schema = database()"
+                + " and table_name = 'refresh_token' and index_name = 'uk_refresh_token_hash'", Integer.class)).isZero();
+    }
+}
