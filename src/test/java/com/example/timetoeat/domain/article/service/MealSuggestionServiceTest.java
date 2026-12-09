@@ -42,7 +42,8 @@ class MealSuggestionServiceTest {
     private final EntityManager em = mock(EntityManager.class);
     private final ArticleAiCommandService mealLogService =
             new ArticleAiCommandService(articles, logs, tags, em, Clock.fixed(NOW.toInstant(), KST));
-    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService, new MenuCatalog());
+    private final ArticleAccess access = mock(ArticleAccess.class);
+    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService, new MenuCatalog(), access);
 
     private final List<FoodCandidate> cands = List.of(
             new FoodCandidate("04017001", "된장찌개", 0.45),
@@ -61,6 +62,9 @@ class MealSuggestionServiceTest {
         when(article.getMealDate()).thenReturn(NOW.toLocalDate());
         when(article.getMealTime()).thenReturn(LocalTime.of(12, 0));
         when(articles.findById(ARTICLE)).thenReturn(Optional.of(article));
+        // 글쓴이가 아니고 글은 보이는 회원(친구)이면 403. 판정 자체는 ArticleAccessTest 에서 본다.
+        doThrow(new CustomException(ArticleErrorCode.NO_PERMISSION)).when(access).requireAuthor(eq(OTHER), any());
+        doThrow(new CustomException(ArticleErrorCode.NO_PERMISSION)).when(access).requireAuthorCanChange(eq(OTHER), any());
         when(articles.findByIdForUpdate(ARTICLE)).thenReturn(Optional.of(article));
         when(tags.findTaggedMemberIds(ARTICLE)).thenReturn(List.of(TAGGED));
         when(logs.findByArticle_IdAndMember_Id(anyLong(), anyLong())).thenReturn(Optional.empty());
