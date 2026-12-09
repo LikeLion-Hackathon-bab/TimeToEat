@@ -28,8 +28,8 @@ public class PostQueryService implements GetPostUseCase {
 
     /** 요청한 회원 기준 표시값(E2E-12). 목록은 한 번에 모아 읽는다(공고마다 쿼리하지 않게). */
     private record ViewerState(java.util.Set<Long> subscribed, java.util.Map<Long, String> requests,
-                               java.util.Map<Long, Integer> pending) {
-        static final ViewerState NONE = new ViewerState(java.util.Set.of(), java.util.Map.of(), java.util.Map.of());
+                               java.util.Map<Long, Integer> pending, java.util.Set<Long> confirmed) {
+        static final ViewerState NONE = new ViewerState(java.util.Set.of(), java.util.Map.of(), java.util.Map.of(), java.util.Set.of());
     }
 
     private ViewerState viewerState(List<PostData> data, Long viewerId) {
@@ -48,7 +48,15 @@ public class PostQueryService implements GetPostUseCase {
         var pending = new java.util.HashMap<Long, Integer>();
         if (!mine.isEmpty())
             for (Object[] row : joinRequests.countPending(mine)) pending.put((Long) row[0], ((Number) row[1]).intValue());
-        return new ViewerState(subscribed, requests, pending);
+        // 구독한 공고 중 확정 약속이 있는지 DB 를 봐야 아는 것만 한 번에 읽는다(공고마다 세지 않게, #647)
+        List<Long> check = data.stream()
+                .filter(d -> subscribed.contains(d.postId()) && needsConfirmedLookup(d))
+                .map(PostData::postId).toList();
+        java.util.Set<Long> confirmed = check.isEmpty() ? java.util.Set.of() : new java.util.HashSet<>(jdbc.queryForList(
+                "select distinct post_id from confirmed_meeting where post_id in ("
+                        + String.join(",", java.util.Collections.nCopies(check.size(), "?")) + ")",
+                Long.class, check.toArray()));
+        return new ViewerState(subscribed, requests, pending, confirmed);
     }
 
 
@@ -114,7 +122,7 @@ public class PostQueryService implements GetPostUseCase {
                 state.requests().get(data.postId()),
                 state.pending().getOrDefault(data.postId(), 0),
                 subscribed,
-                subscribed && subscriptionEnded(data)
+                subscribed && subscriptionEnded(data, state.confirmed())
         );
     }
 
@@ -122,12 +130,17 @@ public class PostQueryService implements GetPostUseCase {
      * 빈자리 알림이 더는 올 수 없는 공고(E2E-12): 확정·취소됐거나 만날 시간이 지났거나 확정 약속이 생김.
      * 마감(CLOSED)만으로는 끝이 아니다. 마지막 참여자가 나가면 다시 모집(RoomLeaveService)될 수 있다.
      */
-    private boolean subscriptionEnded(PostData data) {
+    private static boolean subscriptionEnded(PostData data, java.util.Set<Long> confirmed) {
         if (data.status() == Status.COMPLETED || data.status() == Status.CANCELED) return true;
         if (data.meetingAt() == null || !data.meetingAt().isAfter(LocalDateTime.now())) return true;
         if (data.status() == Status.OPEN) return false;
-        Integer n = jdbc.queryForObject("select count(*) from confirmed_meeting where post_id=?", Integer.class, data.postId());
-        return n != null && n > 0;
+        return confirmed.contains(data.postId());
+    }
+
+    /** 위 판정에서 확정 약속 표를 봐야 하는 공고. 완료·취소·지난 약속·모집 중은 표를 보지 않고 정해진다. */
+    private static boolean needsConfirmedLookup(PostData data) {
+        return data.status() != Status.COMPLETED && data.status() != Status.CANCELED && data.status() != Status.OPEN
+                && data.meetingAt() != null && data.meetingAt().isAfter(LocalDateTime.now());
     }
 
     /** 만료 시각이 지난 OPEN(스케줄러 반영 전 최대 1분)은 이미 신청할 수 없으므로 CLOSED·EXPIRED로 보여 준다. */

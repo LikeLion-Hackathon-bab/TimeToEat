@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DirtiesContext
 @TestPropertySource(properties = {
-        "spring.rabbitmq.listener.simple.auto-startup=true",
+        // 소비자는 남은 메시지를 지운 뒤 purge() 에서 켠다. 뜰 때 켜면 앞 시험의 메시지를 먼저 받는다(#677)
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "notification.reminder.scheduler.enabled=false"
 })
 class DurableNoticeConsumerIT extends QaIntegrationSupport {
@@ -47,7 +48,8 @@ class DurableNoticeConsumerIT extends QaIntegrationSupport {
         listeners.stop();
         admin.purgeQueue("notification-queue", false);
         admin.purgeQueue(RabbitDeadLetterConfig.DEAD_LETTER_QUEUE, false);
-        listeners.start();
+        // auto-startup=false 라 registry.start() 는 stop() 뒤에 소비자를 켜지 않는다. 하나씩 켠다
+        listeners.getListenerContainers().forEach(c -> c.start());
     }
 
     private void sendTwice(DurableNotice event) {

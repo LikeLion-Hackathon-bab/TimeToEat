@@ -11,6 +11,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.List;
@@ -64,8 +65,13 @@ class EventAfterCommitIT extends QaIntegrationSupport {
         assertEquals(3, ids.size());
     }
 
-    /** 브로커 장애: 커밋 뒤 발행이 실패해도 신청은 저장되고 호출자는 성공을 받는다. 이벤트는 outbox 표에 남는다. */
+    /**
+     * 브로커 장애: 커밋 뒤 발행이 실패해도 신청은 저장되고 호출자는 성공을 받는다. 이벤트는 outbox 표에 남는다.
+     * 발행기는 실패를 기억하고 다시 보내기 간격(10초) 동안 바로 보내기를 건너뛴다. 같은 컨텍스트를 쓰는 다음 시험
+     * (ManualCloseIT 등)의 이벤트가 나가지 않으므로 이 시험 뒤에는 컨텍스트를 닫는다(#677).
+     */
     @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
     void brokerOutageAfterCommitKeepsTheSeat() {
         var owner = member("모집자");
         var last = member("마지막");
