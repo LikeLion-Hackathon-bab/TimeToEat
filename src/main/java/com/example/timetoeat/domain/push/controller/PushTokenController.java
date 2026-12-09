@@ -8,7 +8,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -31,7 +31,7 @@ public class PushTokenController {
     @PostMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void register(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public void register(@LoginMemberId Long meId,
                          @Valid @RequestBody PushTokenRequest req) {
         // 같은 회원의 등록은 회원 행 잠금으로 한 줄로 세운다. 동시에 N개를 올려도 아래 상한 정리가 앞 등록을 모두 본다(#401).
         members.findByIdForUpdate(meId)
@@ -49,7 +49,7 @@ public class PushTokenController {
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Transactional
-    public void unregister(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public void unregister(@LoginMemberId Long meId,
                            @Valid @RequestBody PushTokenRequest req) {
         tokens.deleteByMemberIdAndToken(meId, req.token());
     }
