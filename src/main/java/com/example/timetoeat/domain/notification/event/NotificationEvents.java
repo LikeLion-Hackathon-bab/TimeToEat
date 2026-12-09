@@ -1,11 +1,18 @@
 package com.example.timetoeat.domain.notification.event;
 
+import com.example.timetoeat.global.util.DomainEvent;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.time.LocalDateTime;
 
 /**
  * 알림(기획 문서 §14.2)을 만들 계기가 되는 사건들. 발생한 쪽 서비스가 트랜잭션 안에서 publishEvent 하고,
  * {@link com.example.timetoeat.domain.notification.listener.NotificationTriggerListener} 가 커밋 뒤에만 알림으로 바꾼다.
  * 엔티티 대신 id·값만 담는다(커밋 뒤 다른 스레드에서 읽으므로 지연 로딩 프록시를 넘기지 않는다).
+ *
+ * 꼭 가야 하는 알림({@link DurableNotice})은 domain_event_outbox 를 거쳐 RabbitMQ(notification-queue)로 간다
+ * (#564, DurableNoticeOutboxBridge).
+ * 이 레코드들의 필드 이름·타입이 곧 메시지 형식이다. 바꾸면 배포가 겹치는 동안 옛 서버가 못 읽으니 필드를 더하기만 한다.
  */
 public final class NotificationEvents {
 
@@ -28,8 +35,20 @@ public final class NotificationEvents {
      */
     public record AnnouncementUpdated(Long postId, Long ownerId, java.util.List<Long> released, String location, long version) {}
 
+    /**
+     * 서버가 죽어도 사라지면 안 되는 알림 사건(#564). domain_event_outbox 를 거쳐 notification-queue 로 간다.
+     * 라우팅 키는 notice.event.* 이고 notification-queue 에만 묶인다(matching-queue 는 받지 않는다).
+     */
+    public sealed interface DurableNotice extends DomainEvent permits MeetingConfirmed, MeetingCancelled, AnnouncementCanceled {
+        String ROUTING_PREFIX = "notice.event.";
+    }
+
     /** 작성자가 공고를 취소함. participants 는 취소 순간 참여자 id. */
-    public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location) {}
+    public record AnnouncementCanceled(Long postId, Long ownerId, java.util.List<Long> participants, String location)
+            implements DurableNotice {
+        public static final String TYPE_ID = "announcement-canceled";
+        @JsonIgnore @Override public String getRoutingKey() { return ROUTING_PREFIX + TYPE_ID; }
+    }
 
     /**
      * 모집 중 공고에 자리가 다시 생겼을 수 있음(E2E-12). 참여자가 빠짐, 마감 공고가 다시 열림, 작성자가 인원을 늘리거나
@@ -56,7 +75,10 @@ public final class NotificationEvents {
     public record RoomEntered(RoomKind kind, Long roomId, Long enteredBy) {}
 
     /** Socket 이 확정 결과를 저장함(같은 값 재전송이어도 발행, 중복은 dedup_key 로 막음). */
-    public record MeetingConfirmed(RoomKind kind, Long roomId) {}
+    public record MeetingConfirmed(RoomKind kind, Long roomId) implements DurableNotice {
+        public static final String TYPE_ID = "meeting-confirmed";
+        @JsonIgnore @Override public String getRoutingKey() { return ROUTING_PREFIX + TYPE_ID; }
+    }
 
     /**
      * 확정된 밥약이 취소됨(#331). receivers 는 취소 시점의 참가자 중 취소한 사람을 뺀 회원(트랜잭션 안에서 정한다).
@@ -64,7 +86,10 @@ public final class NotificationEvents {
      * note: 취소한 사람이 고른 이유 문구(D-12). 없으면 null.
      */
     public record MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers,
-                                   java.util.List<Long> receivers, String note) {
+                                   java.util.List<Long> receivers, String note) implements DurableNotice {
+        public static final String TYPE_ID = "meeting-cancelled";
+        @JsonIgnore @Override public String getRoutingKey() { return ROUTING_PREFIX + TYPE_ID; }
+
         public MeetingCancelled(RoomKind kind, Long roomId, Long cancelledBy, boolean tooFewMembers, java.util.List<Long> receivers) {
             this(kind, roomId, cancelledBy, tooFewMembers, receivers, null);
         }
