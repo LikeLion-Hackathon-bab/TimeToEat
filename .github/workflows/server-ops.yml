@@ -108,17 +108,25 @@ jobs:
           ' ;;
             order-add)
               # 파일 이름만 받는다(소문자·숫자·밑줄 .sql). 그 밖의 글자는 서버로 보내기 전에 거절
-              names=$(printf '%s' "$SQL" | tr ',' ' ')
-              [ -n "$names" ] || { echo "sql 입력이 비었습니다"; exit 1; }
-              for f in $names; do [[ "$f" =~ ^[a-z0-9_]+\.sql$ ]] || { echo "잘못된 파일 이름: $f"; exit 1; }; done
+              # glob 을 끄고 나눠서, 검사한 값과 서버로 보내는 값이 같게 한다
+              set -f
+              read -ra arr <<<"$(printf '%s' "$SQL" | tr ',\n\t' '   ')"
+              [ "${#arr[@]}" -gt 0 ] || { echo "sql 입력이 비었습니다"; exit 1; }
+              for f in "${arr[@]}"; do [[ "$f" =~ ^[a-z0-9_]+\.sql$ ]] || { echo "잘못된 파일 이름: $f"; exit 1; }; done
+              names="${arr[*]}"
+              set +f
               body="
           NAMES='$names'
           "'
-          M=$(grep -oE "[^ \"]*migrate\.sh" deploy.sh | head -n1); O="$(dirname "$M")/ORDER"
+          set -f
+          M=$(grep -vE "^\s*#" deploy.sh | grep -oE "[^ \"]*migrate\.sh" | head -n1)
+          [ -n "$M" ] || { echo "deploy.sh 에서 migrate.sh 경로를 못 찾음"; exit 1; }
+          O="$(dirname "$M")/ORDER"
           [ -f "$O" ] || { echo "ORDER 를 못 찾음: $O"; exit 1; }
           echo "ORDER: $O"
           for f in $NAMES; do [ -f "src/timetoeat/db/$f" ] || echo "참고: 서버 코드에 아직 없음 $f (migrate.sh 는 파일이 생길 때까지 건너뛴다)"; done
           TS=$(date -u +%Y%m%dT%H%M%SZ); cp -p "$O" "$O.bak-$TS"
+          [ -z "$(tail -c1 "$O")" ] || echo >> "$O"
           for f in $NAMES; do
             if grep -vE "^\s*(#|$)" "$O" | awk "{print \$1}" | grep -qxF "$f"; then echo "이미 있음: $f"
             else printf "%-27s # server-ops order-add %s\n" "$f" "$TS" >> "$O"; echo "더함: $f"; fi
