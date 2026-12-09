@@ -3,6 +3,7 @@ package com.example.timetoeat.domain.meal.service;
 
 import com.example.timetoeat.domain.meal.dto.request.UpdateMealStatusRequest.Action;
 import com.example.timetoeat.domain.meal.dto.response.MealStatusResponse;
+import com.example.timetoeat.domain.meal.entity.MealState;
 import com.example.timetoeat.domain.meal.entity.MemberMealStatus;
 import com.example.timetoeat.domain.meal.repository.MemberMealStatusRepository;
 import com.example.timetoeat.domain.member.exception.MemberErrorCode;
@@ -19,8 +20,6 @@ import java.time.*;
 @RequiredArgsConstructor
 @Transactional
 public class MealStatusService {
-
-    private static final Duration WINDOW = Duration.ofHours(4);
 
     private final MemberMealStatusRepository repo;
     private final MemberJpaRepository memberRepo;
@@ -55,27 +54,11 @@ public class MealStatusService {
             return MealStatusResponse.fasting(null, 0, 0);
         }
         var s = sOpt.get();
-        LocalDateTime base = s.getLastMealAt();
-        // 토글로 배고파를 켜 두었으면 그 시점부터 공복으로 간주(#376)
-        if (s.isManuallyFasting(now)) {
-            base = s.getManualFastingSince();
-            long mins = Duration.between(base, now).toMinutes();
-            return MealStatusResponse.fasting(s.getLastMealAt(), mins, mins / 60);
-        }
-
-        if (base == null) {
-            long mins = 0;
-            return MealStatusResponse.fasting(null, mins, mins / 60);
-        }
-
-        LocalDateTime offAt = base.plus(WINDOW);
-        if (now.isBefore(offAt)) {
-            long secLeft = Duration.between(now, offAt).toSeconds();
-            return MealStatusResponse.fed(s.getLastMealAt(), secLeft);
-        } else {
-            long mins = Duration.between(base, now).toMinutes();
-            return MealStatusResponse.fasting(s.getLastMealAt(), mins, mins / 60);
-        }
+        // 판정 규칙(토글 공복 #376, 4시간 창)은 MemberMealStatus.stateAt 한 곳에 있다. 친구 목록과 같은 판정.
+        MealState state = s.stateAt(now);
+        return state.hungry()
+                ? MealStatusResponse.fasting(s.getLastMealAt(), state.fastingMinutes(), state.fastingHours())
+                : MealStatusResponse.fed(s.getLastMealAt(), state.fedSecondsLeft());
     }
 
     private MemberMealStatus getOrCreate(Long memberId) {

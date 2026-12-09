@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** #441: 그룹 초대 밥약 취소·빠지기·참석 확인. 1:1·공고 밥약(#331, #345)과 같은 규칙. */
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
-class GroupMeetingCancelAttendanceIT extends QaIntegrationSupport {
+class GroupMeetingCancelAttendanceIT extends QaQueueListenerSupport {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Autowired MockMvc mvc;
