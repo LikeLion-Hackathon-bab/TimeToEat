@@ -20,7 +20,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -36,7 +35,6 @@ public class SecurityConfig {
     private final CustomOauthUserService customOAuth2UserService;
     private final LoginSuccessHandler oAuth2LoginSuccessHandler;
     private final Oauth2EntryPoint oAuth2EntryPoint;
-    private final LogoutSuccessHandler jwtLogoutSuccessHandler;
     private final JwtAccessDeniedHandler jwtAccessDeniedHandler;
     private final JwtVerificationFilter jwtVerificationFilter;
     private final JwtExceptionFilter jwtExceptionFilter;
@@ -77,13 +75,9 @@ public class SecurityConfig {
                         .failureHandler(oAuth2LoginFailureHandler)
                 );
 
-        http
-                .logout(logout -> logout
-                        .clearAuthentication(true)
-                        .invalidateHttpSession(true)
-                        .logoutUrl("/api/auth/logout")
-                        .logoutSuccessHandler(jwtLogoutSuccessHandler)
-                );
+        // Spring Security 기본 로그아웃 필터는 끈다. 로그아웃은 POST /api/v1/auth/logout(AuthController)이 맡는다.
+        // 예전 /api/auth/logout 필터는 쓰는 곳이 없었고, CSRF 를 꺼 둬서 GET 으로도 세션을 끊었다.
+        http.logout(AbstractHttpConfigurer::disable);
 
         http
                 .addFilterBefore(jwtVerificationFilter,  UsernamePasswordAuthenticationFilter.class)
