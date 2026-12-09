@@ -15,8 +15,6 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -58,6 +56,8 @@ public class AfterCommitPublisher implements DisposableBean {
     static final int QUEUE_CAPACITY = 1_000;
     private static final int RELAY_BATCH = 100;
     static final int ALERT_ATTEMPTS = 10;
+    /** 종료 때 남은 발행을 기다리는 시간. 종료 시간 합(ShutdownBudgetTest)에 들어간다. */
+    public static final int SHUTDOWN_WAIT_SECONDS = 5;
 
     private enum Result { SENT, ROW_FAILED, BROKER_DOWN }
 
@@ -100,16 +100,7 @@ public class AfterCommitPublisher implements DisposableBean {
                 new String(message.getBody(), StandardCharsets.UTF_8), LocalDateTime.now()));
         Long id = row.getId();
         String routingKey = event.getRoutingKey();
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    dispatch(id, routingKey, message);
-                }
-            });
-        } else {
-            dispatch(id, routingKey, message);
-        }
+        AfterCommit.run(AfterCommit.NoTransaction.RUN_NOW, () -> dispatch(id, routingKey, message));
     }
 
     private void dispatch(Long id, String routingKey, Message message) {
@@ -232,7 +223,7 @@ public class AfterCommitPublisher implements DisposableBean {
     @Override
     public void destroy() throws InterruptedException {
         executor.shutdown();
-        if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+        if (!executor.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
             int left = executor.shutdownNow().size();
             log.warn("종료 중 보내지 못한 도메인 이벤트 {}건은 다음 기동 때 다시 보낸다", left);
         }

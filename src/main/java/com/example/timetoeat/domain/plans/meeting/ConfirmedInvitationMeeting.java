@@ -10,7 +10,8 @@ import java.time.LocalDateTime;
 
 /** 개별 초대 방의 확정 결과. 초대당 1건(invitation_id PK). meetingAt은 Asia/Seoul 벽시계. */
 @Entity
-@Table(name = "confirmed_invitation_meeting")
+@Table(name = "confirmed_invitation_meeting", // 약속 리마인더가 1분마다 status, meeting_at 으로 찾는다(db/meeting_time_index.sql)
+        indexes = @Index(name = "idx_cim_status_meeting_at", columnList = "status, meeting_at"))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ConfirmedInvitationMeeting extends CancellableMeeting {

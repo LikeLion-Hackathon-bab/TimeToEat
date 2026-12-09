@@ -1,5 +1,8 @@
 server:
   port: 8080
+  # 종료 신호(SIGTERM)를 받으면 새 요청은 막고 받은 요청은 마무리한다. 단계마다 최대 timeout-per-shutdown-phase 까지 기다린다.
+  # 종료 대기 시간 합은 컨테이너 정지 제한(60초)보다 짧아야 한다. ShutdownBudgetTest 가 검사한다(#579)
+  shutdown: graceful
   request:
     header:
       forwarded:
@@ -8,6 +11,8 @@ server:
 spring:
   config:
     import: optional:file:.env[.properties]
+  lifecycle:
+    timeout-per-shutdown-phase: ${SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE:20s}
   profiles:
     active: prod
 
@@ -35,6 +40,11 @@ spring:
     redis:
       repositories:
         enabled: false
+    # 화면이 넘기는 size 의 상한. 기본 2000 이라 ?size=2000 이면 글 2000개와 좋아요·태그를 한 번에 읽었다(Q-5).
+    # 화면은 10·20·30 을 쓴다. 넘으면 오류 없이 50 으로 줄인다. 관리자·알림·추천 기록은 서비스에서 따로 자른다.
+    web:
+      pageable:
+        max-page-size: 50
 
   # @Scheduled 작업(약속 리마인더·공고 만료·outbox 다시 보내기·탈퇴 정리)은 기본 스레드 1개를 같이 써서,
   # 탈퇴 정리의 카카오 호출처럼 느린 작업이 다른 작업을 늦췄다(#402). 서로 다른 작업만 같이 돈다:
