@@ -137,10 +137,8 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (a.isHidden()) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
-        }
-        articleAccess.requireView(loginId, a); // 친구·태그 여부와 차단 관계를 함께 본다
+        // 숨긴 글은 글쓴이에게만 ARTICLE_HIDDEN, 남에게는 없는 글과 같은 404. 친구·태그 여부와 차단 관계도 함께 본다
+        articleAccess.requireViewNoticingHidden(loginId, a);
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
 
@@ -156,10 +154,8 @@ public class ArticleQueryService {
         Long loginId = requireLogin(meId);
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (article.isHidden()) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
-        }
-        articleAccess.requireView(loginId, article); // 친구·태그 여부와 차단 관계를 함께 본다
+        // 숨긴 글은 글쓴이에게만 ARTICLE_HIDDEN, 남에게는 없는 글과 같은 404. 친구·태그 여부와 차단 관계도 함께 본다
+        articleAccess.requireViewNoticingHidden(loginId, article);
         Set<Long> blocked = blockQuery.blockedEitherWay(loginId);
 
         // 한 번에 읽어 원댓글별로 묶는다. 답글의 답글처럼 깊게 저장된 글도 원댓글 아래에 넣는다.

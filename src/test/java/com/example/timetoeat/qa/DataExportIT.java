@@ -4,7 +4,6 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.entity.RefreshToken;
 import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
-import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -40,7 +39,6 @@ class DataExportIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
     @Autowired JwtProvider jwt;
     @Autowired RefreshTokenRepository sessions;
-    @Autowired RefreshRotationGrace grace;
     @Autowired ObjectMapper objectMapper;
     @Autowired DataSource dataSource;
 
@@ -141,7 +139,9 @@ class DataExportIT extends QaIntegrationSupport {
         // 갱신 응답이 브라우저에 닿지 못해 쿠키에 이전 토큰이 남은 경우
         jdbc.update("update refresh_token set token = ? where id = ?", "rotated-" + UUID.randomUUID(), rowId);
         requestExport(l).andExpect(status().isForbidden());
-        grace.remember(a.getId(), rowId, l.refresh(), System.currentTimeMillis());
+        // 회전이 남기는 유예 기록(바로 앞 토큰과 유예 만료 시각)
+        jdbc.update("update refresh_token set previous_token = ?, previous_valid_until = ? where id = ?",
+                l.refresh(), LocalDateTime.now().plusSeconds(30), rowId);
         requestExport(l).andExpect(status().isAccepted());
     }
 
