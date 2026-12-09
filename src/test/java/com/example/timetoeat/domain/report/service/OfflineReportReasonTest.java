@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 class OfflineReportReasonTest {
     private final ReportRepository reports = mock(ReportRepository.class);
     private final ReportTargetResolver targets = mock(ReportTargetResolver.class);
-    private final ReportService service = new ReportService(reports, targets, Clock.systemUTC());
+    private final ReportService service = new ReportService(reports, targets, Clock.systemUTC(), mock(com.example.timetoeat.domain.article.service.ArticleAccess.class));
 
     @Test
     void 노쇼_신고는_내용_없이_받는다() {

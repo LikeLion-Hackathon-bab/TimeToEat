@@ -105,13 +105,16 @@ class LogoutAllIT extends QaIntegrationSupport {
 
     @Test
     void 시연_계정은_막고_아무것도_지우지_않는다() throws Exception {
-        MemberEntity demo = members.save(MemberEntity.builder().username("시연").role(Role.ROLE_MEMBER)
-                .email("qa_demo1@users.noreply.babmuckdang").build());
+        // 시연 계정 이메일은 하나뿐이라, 같은 컨텍스트(같은 표)를 쓰는 다른 시험이 먼저 만들었으면 그 행을 쓴다
+        String email = "qa_demo1@users.noreply.babmuckdang";
+        MemberEntity demo = members.findByEmail(email).orElseGet(() -> members.save(
+                MemberEntity.builder().username("시연").role(Role.ROLE_MEMBER).email(email).build()));
         TokenDto t = jwtService.issueForMember(demo.getId());
+        int tokens = rows("refresh_token", demo.getId());
         mvc.perform(post("/api/v1/auth/logout-all").header("Authorization", bearer(t)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("REQUEST_016"));
-        assertEquals(1, rows("refresh_token", demo.getId()));
+        assertEquals(tokens, rows("refresh_token", demo.getId()), "시연 계정 refresh token 을 지우지 않는다");
         mvc.perform(get(PROTECTED).header("Authorization", bearer(t))).andExpect(status().isOk());
     }
 
