@@ -3,8 +3,6 @@ package com.example.timetoeat.domain.notification.service;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
-import com.example.timetoeat.domain.member.entity.MemberEntity;
-import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.*;
 import lombok.extern.slf4j.Slf4j;
@@ -35,16 +33,16 @@ public class NotificationTriggerRecorder {
     private static final int PREVIEW = 40;
 
     private final NotificationCommandService notifications;
-    private final MemberJpaRepository members;
+    private final MemberNames names;
     private final ArticleTagRepository tags;
     private final ArticleRepository articles;
     private final MeetingDirectory directory;
     private final Clock clock;
 
-    public NotificationTriggerRecorder(NotificationCommandService notifications, MemberJpaRepository members,
+    public NotificationTriggerRecorder(NotificationCommandService notifications, MemberNames names,
                                        ArticleTagRepository tags, ArticleRepository articles, JdbcTemplate jdbc, Clock clock) {
         this.notifications = notifications;
-        this.members = members;
+        this.names = names;
         this.tags = tags;
         this.articles = articles;
         this.directory = new MeetingDirectory(jdbc);
@@ -58,7 +56,7 @@ public class NotificationTriggerRecorder {
 
     // 1-1. 글 고치기에서 새로 태그됨(#423). 알림 키가 같아 글쓴이가 뺐다 다시 넣어도 한 번만 간다.
     public void onTagsAdded(Long articleId, Long authorId, Collection<Long> taggedIds) {
-        String author = nameOf(authorId);
+        String author = names.of(authorId);
         for (Long tagged : new LinkedHashSet<>(taggedIds)) {
             if (Objects.equals(tagged, authorId)) continue;
             notifications.notify(tagged, NotificationType.POST_TAGGED,
@@ -74,14 +72,14 @@ public class NotificationTriggerRecorder {
         if (Objects.equals(e.articleAuthorId(), e.likerId())) return;
         notifications.notify(e.articleAuthorId(), NotificationType.POST_LIKED,
                 "좋아요를 받았어요",
-                nameOf(e.likerId()) + "님이 내 식사 인증을 좋아해요.",
+                names.of(e.likerId()) + "님이 내 식사 인증을 좋아해요.",
                 "/post/" + e.articleId(),
                 "POST_LIKED:" + e.articleId() + ":" + e.likerId()); // 껐다 켜도 한 번만
     }
 
     // 3·4. 댓글 / 대댓글 등록
     public void onComment(CommentCreated e) {
-        String who = nameOf(e.commenterId());
+        String who = names.of(e.commenterId());
         String text = who + "님: " + preview(e.content());
         String url = "/post/" + e.articleId() + "?comment=" + e.commentId();
         boolean reply = e.parentCommentId() != null;
@@ -101,7 +99,7 @@ public class NotificationTriggerRecorder {
         if (Objects.equals(e.ownerId(), e.joinerId())) return;
         notifications.notify(e.ownerId(), NotificationType.ANNOUNCEMENT_JOINED,
                 "내 공고에 새 참여자가 있어요",
-                nameOf(e.joinerId()) + "님이 " + place(e.location()) + "공고에 참여했어요. ("
+                names.of(e.joinerId()) + "님이 " + place(e.location()) + "공고에 참여했어요. ("
                         + e.currentCount() + "/" + e.targetCount() + "명)",
                 "/matching?tab=announcement",
                 "ANNOUNCEMENT_JOINED:" + e.postId() + ":" + e.expiredAt() + ":" + e.joinerId());
@@ -109,7 +107,7 @@ public class NotificationTriggerRecorder {
 
     // 5-1. 참여한 공고의 시간·장소가 바뀜: 참여가 풀렸으니 다시 참여하라고 알린다(E2E-11)
     public void onAnnouncementUpdated(AnnouncementUpdated e) {
-        String owner = nameOf(e.ownerId());
+        String owner = names.of(e.ownerId());
         for (Long r : new LinkedHashSet<>(e.released())) {
             if (Objects.equals(r, e.ownerId())) continue;
             notifications.notify(r, NotificationType.ANNOUNCEMENT_UPDATED,
@@ -122,7 +120,7 @@ public class NotificationTriggerRecorder {
 
     // 5-2. 참여한 공고가 취소됨(E2E-11)
     public void onAnnouncementCanceled(AnnouncementCanceled e) {
-        String owner = nameOf(e.ownerId());
+        String owner = names.of(e.ownerId());
         for (Long r : new LinkedHashSet<>(e.participants())) {
             if (Objects.equals(r, e.ownerId())) continue;
             notifications.notify(r, NotificationType.ANNOUNCEMENT_CANCELED,
@@ -135,7 +133,7 @@ public class NotificationTriggerRecorder {
 
     // 9. 약속 조율 진행: 대기실에 누가 들어오면 같은 방의 다른 사람에게 회차당 한 번
     public void onRoomEntered(RoomEntered e) {
-        String who = nameOf(e.enteredBy());
+        String who = names.of(e.enteredBy());
         switch (e.kind()) {
             case ANNOUNCEMENT -> directory.announcementRoom(e.roomId()).ifPresent(room ->
                     tellRoom(directory.announcementMembers(e.roomId(), room.ownerId()), e.enteredBy(),
@@ -180,7 +178,7 @@ public class NotificationTriggerRecorder {
             String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
             String body = e.tooFewMembers()
                     ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
-                    : nameOf(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요."
+                    : names.of(e.cancelledBy()) + "님이 " + when + " 약속을 취소했어요."
                             + (e.note() == null ? "" : " 이유: " + e.note());
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.cancelledBy())) continue;
@@ -194,7 +192,7 @@ public class NotificationTriggerRecorder {
     // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
     public void onLeft(MeetingLeft e) {
         directory.meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
-            String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
+            String body = names.of(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
                     + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
             for (Long r : e.receivers()) {
                 if (Objects.equals(r, e.leftBy())) continue;
@@ -208,7 +206,7 @@ public class NotificationTriggerRecorder {
     // 10-3. 마감 뒤 대기실에서 참여자가 나감(N-B5). 확정 전이라 남은 사람이 모를 수 있어 알린다.
     // 남은 사람끼리 계속하면 대기실로, 작성자만 남아 다시 모집하거나 대기실이 닫히면 공고 탭으로 보낸다
     public void onRoomLeft(RoomLeft e) {
-        String who = nameOf(e.leftBy());
+        String who = names.of(e.leftBy());
         String where = place(e.location());
         String body;
         String url;
@@ -281,7 +279,7 @@ public class NotificationTriggerRecorder {
         if (Objects.equals(e.inviterId(), e.redeemerId())) return;
         notifications.notify(e.inviterId(), NotificationType.REFERRAL_ACTIVITY,
                 "추천한 친구가 밥먹댕에 왔어요",
-                nameOf(e.redeemerId()) + "님이 내 추천 코드로 가입했어요."
+                names.of(e.redeemerId()) + "님이 내 추천 코드로 가입했어요."
                         + (e.rewardEligible() ? " 첫 밥 인증을 하면 두 분 모두 쿠폰을 받아요." : ""),
                 "/profile",
                 "REFERRAL_ACTIVITY:" + e.referralCodeId());
@@ -291,7 +289,7 @@ public class NotificationTriggerRecorder {
     public void onFriendRequested(FriendRequested e) {
         notifications.notify(e.receiverId(), NotificationType.FRIEND_REQUEST_RECEIVED,
                 "친구 요청이 왔어요",
-                nameOf(e.requesterId()) + "님이 친구 요청을 보냈어요.",
+                names.of(e.requesterId()) + "님이 친구 요청을 보냈어요.",
                 "/friends/requests",
                 "FRIEND_REQUEST_RECEIVED:" + e.requesterId() + ":" + e.receiverId() + ":" + LocalDate.now(clock));
     }
@@ -300,7 +298,7 @@ public class NotificationTriggerRecorder {
     public void onFriendAccepted(FriendRequestAccepted e) {
         notifications.notify(e.requesterId(), NotificationType.FRIEND_REQUEST_ACCEPTED,
                 "친구가 됐어요",
-                nameOf(e.receiverId()) + "님이 친구 요청을 수락했어요.",
+                names.of(e.receiverId()) + "님이 친구 요청을 수락했어요.",
                 "/friend-profile?memberId=" + e.receiverId(),
                 "FRIEND_REQUEST_ACCEPTED:" + e.requestId());
     }
@@ -376,10 +374,5 @@ public class NotificationTriggerRecorder {
         if (content == null) return "";
         String flat = content.replaceAll("\\s+", " ").trim();
         return flat.length() <= PREVIEW ? flat : flat.substring(0, PREVIEW) + "…";
-    }
-
-    private String nameOf(Long memberId) {
-        if (memberId == null) return "친구";
-        return members.findById(memberId).map(MemberEntity::getUsername).filter(n -> !n.isBlank()).orElse("친구");
     }
 }
