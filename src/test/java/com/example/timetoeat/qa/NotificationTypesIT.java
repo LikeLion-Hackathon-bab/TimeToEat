@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @EnabledIfEnvironmentVariable(named = "QA_IT", matches = "1")
 @TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
-class NotificationTypesIT extends QaIntegrationSupport {
+class NotificationTypesIT extends QaQueueListenerSupport {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Autowired MockMvc mvc;

@@ -48,6 +48,7 @@ public class MealSuggestionService {
     private final MealLogRepository mealLogRepository;
     private final ArticleAiCommandService mealLogService;
     private final MenuCatalog menuCatalog;
+    private final ArticleAccess articleAccess;
 
     /**
      * 추론 결과를 한 트랜잭션에 저장한다: 후보 + 작업 상태 SUCCEEDED + decided 가 있으면 식사 기록.
@@ -154,8 +155,10 @@ public class MealSuggestionService {
         Optional<MealSuggestion> locked = suggestionRepository.lockByArticleId(articleId);
         // 그다음 글 행을 잠근다(후보 → 글 순서, 추론 저장과 같음). 태그 수락도 글 행을 잠가서
         // 메뉴 고르기와 수락이 겹쳐도 수락한 사람 기록이 옛 메뉴로 남지 않는다(#350).
-        articleRepository.findByIdForUpdate(articleId);
-        Article article = authoredArticle(articleId, meId);
+        Article article = articleRepository.findByIdForUpdate(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 숨긴 글은 글쓴이도 메뉴를 바꾸지 못한다(ARTICLE_HIDDEN). 글 행을 잠근 뒤라 그사이 숨긴 것도 본다
+        articleAccess.requireAuthorCanChange(meId, article);
         int revisionNow = locked.map(MealSuggestion::getRevision).orElse(0);
         if (expectedRevision != null && expectedRevision != revisionNow) {
             throw new CustomException(ArticleErrorCode.MEAL_SUGGESTION_CONFLICT);
@@ -231,9 +234,7 @@ public class MealSuggestionService {
     private Article authoredArticle(Long articleId, Long meId) {
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (!article.isAuthoredBy(meId)) {
-            throw new CustomException(ArticleErrorCode.NO_PERMISSION);
-        }
+        articleAccess.requireAuthor(meId, article); // 볼 수 없는 글(숨긴 글 포함)은 404, 보이는 남의 글은 403
         return article;
     }
 

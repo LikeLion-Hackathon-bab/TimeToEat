@@ -181,12 +181,11 @@ public class ArticleCommandService {
         return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
-    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글은 404, 보이지만 남의 글이면 403.
+    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글(숨긴 글 포함)은 404, 보이지만 남의 글이면 403.
     public void changeVisibility(Long articleId, Long requesterId, ArticleVisibility visibility) {
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        articleAccess.requireView(requesterId, article);
-        if (!article.isAuthoredBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+        articleAccess.requireAuthor(requesterId, article);
         if (article.getVisibility() == visibility) return;
         // 이미 단 태그는 남긴다. 태그된 친구의 식사 기록이 이 태그에 기대기 때문이다. 나만 보기면 그 친구도 글을 못 본다.
         articleRepository.updateVisibility(articleId, requesterId, visibility);
@@ -211,11 +210,11 @@ public class ArticleCommandService {
         int deleted = articleRepository.deleteByIdAndAuthorId(articleId, requesterId);
         if (deleted > 0) return;  // 바로 성공
 
-        // 아무 것도 안 지워졌으면 이유 판별(403 / 404)
-        if (articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.NO_PERMISSION);
-        }
-        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        // 아무 것도 안 지워졌으면 이유 판별. 볼 수 없는 글(숨긴 글 포함)은 없는 글과 같은 404, 보이는 남의 글은 403
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireAuthor(requesterId, article);
+        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 그사이 다른 요청이 먼저 지웠다
     }
 
     // '좋아요' 토글
@@ -357,6 +356,10 @@ public class ArticleCommandService {
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
+        // 숨긴 글의 댓글은 글쓴이만 지운다. 다른 회원에게는 글을 지웠을 때(댓글도 같이 지워짐)와 같은 404(#633)
+        if (articleAccess.isHiddenFrom(requesterId, comment.getArticle())) {
+            throw new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND);
+        }
 
         boolean isArticleOwner = comment.getArticle().isAuthoredBy(requesterId);
         boolean isCommentAuthor = comment.isWrittenBy(requesterId);

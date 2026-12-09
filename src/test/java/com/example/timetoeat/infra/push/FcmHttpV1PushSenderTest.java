@@ -247,6 +247,12 @@ class FcmHttpV1PushSenderTest {
         assertFalse(e.getMessage().contains("BEGIN"));
     }
 
+    /** 발송기는 늘 AsyncPushSender 로 감싼다(#566). 안쪽 발송기를 꺼낸다. */
+    private static PushSender delegateOf(PushSender bean) {
+        assertThat(bean).isInstanceOf(AsyncPushSender.class);
+        return ((AsyncPushSender) bean).delegate();
+    }
+
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner()
                 .withBean(PushTokenRepository.class, () -> mock(PushTokenRepository.class))
@@ -255,9 +261,9 @@ class FcmHttpV1PushSenderTest {
 
     @Test
     void loggingSenderSelectedWithoutCredentials() {
-        runner().run(ctx -> assertThat(ctx).getBean(PushSender.class).isInstanceOf(LoggingPushSender.class));
+        runner().run(ctx -> assertThat(delegateOf(ctx.getBean(PushSender.class))).isInstanceOf(LoggingPushSender.class));
         runner().withPropertyValues("push.fcm.service-account-json=")
-                .run(ctx -> assertThat(ctx).getBean(PushSender.class).isInstanceOf(LoggingPushSender.class));
+                .run(ctx -> assertThat(delegateOf(ctx.getBean(PushSender.class))).isInstanceOf(LoggingPushSender.class));
     }
 
     @Test
@@ -267,7 +273,7 @@ class FcmHttpV1PushSenderTest {
         runner().withPropertyValues("push.fcm.service-account-json=" + file, "push.fcm.token-uri=" + base + "/token",
                         "push.fcm.api-base-url=" + base)
                 .run(ctx -> {
-                    PushSender s = ctx.getBean(PushSender.class);
+                    PushSender s = delegateOf(ctx.getBean(PushSender.class));
                     assertThat(s).isInstanceOf(FcmHttpV1PushSender.class);
                     assertEquals(base + "/v1/projects/test-proj/messages:send", ReflectionTestUtils.getField(s, "sendUri"));
                 });
