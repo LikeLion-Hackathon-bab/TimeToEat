@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRe
 import com.example.timetoeat.domain.invitation.application.port.out.LoadInvitation;
 import com.example.timetoeat.domain.invitation.application.port.out.PublishEventPort;
 import com.example.timetoeat.domain.invitation.application.port.out.SaveInvitation;
+import com.example.timetoeat.domain.invitation.application.service.InvitationSendLimit;
 import com.example.timetoeat.domain.invitation.domain.Invitation;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
 import com.example.timetoeat.domain.invitation.exception.InvitationErrorCode;
@@ -22,14 +23,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
+import com.example.timetoeat.global.event.AfterCommit;
+import com.example.timetoeat.global.event.AfterCommit.NoTransaction;
 
 /**
  * 그룹 초대(#399). 친구 2~5명에게 한 번에 보내고, 수락한 사람끼리 대기실 하나에서 약속을 정한다.
@@ -121,14 +122,8 @@ public class GroupInvitationService {
         if (!mine.containsAll(targets)) throw new CustomException(InvitationErrorCode.NOT_FRIEND);
 
         LocalDateTime now = LocalDateTime.now(clock);
-        for (Long id : targets) {
-            loadInvitation.expireDuePair(inviter, new MemberId(id), now);
-            if (loadInvitation.existsPending(inviter, new MemberId(id)))
-                throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
-            // 1:1 과 같은 재전송 제한(같은 친구에게 24시간에 5번)
-            if (loadInvitation.countSentSince(inviter, new MemberId(id), now.minusHours(24)) >= 5)
-                throw new CustomException(InvitationErrorCode.TOO_MANY);
-        }
+        // 1:1 과 같은 확인(마감 지난 대기 초대 정리, 대기 중이면 409, 같은 친구 24시간 5번 넘으면 429)
+        for (Long id : targets) InvitationSendLimit.check(loadInvitation, inviter, new MemberId(id), now);
         long groupId = store.insert(inviter.getId(), message, key, now, now.plus(responseTime));
         for (Long id : targets) {
             Invitation saved = saveInvitation.save(Invitation.withoutId(inviter, new MemberId(id), message, now, responseTime));
@@ -277,7 +272,7 @@ public class GroupInvitationService {
         if (dissolve) store.setStatus(groupId, GroupInvitationStore.CLOSED, "DISSOLVED", null);
         if (group.confirmed()) {
             boolean d = dissolve;
-            afterCommit(() -> socket.leaveInvitationGroup(groupId, viewer, d));
+            AfterCommit.run(NoTransaction.RUN_NOW, () -> socket.leaveInvitationGroup(groupId, viewer, d));
         }
     }
 
@@ -312,7 +307,7 @@ public class GroupInvitationService {
         // 받은 사람에게 "대기실이 열렸다"를 알린다(보낸 사람이 연 것으로 본다, #399 리뷰 N4)
         events.publishEvent(new NotificationEvents.RoomEntered(NotificationEvents.RoomKind.INVITATION_GROUP, groupId, group.inviterId()));
         // 방 준비는 커밋 뒤에, 실패해도 확정은 그대로(입장할 때 다시 준비한다)
-        afterCommit(() -> {
+        AfterCommit.run(NoTransaction.RUN_NOW, () -> {
             try {
                 prepareRoom(groupId, roster);
             } catch (RuntimeException e) {
@@ -339,15 +334,5 @@ public class GroupInvitationService {
 
     private static ResponseStatusException notFound() {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "초대를 찾을 수 없습니다.");
-    }
-
-    private static void afterCommit(Runnable task) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            task.run();
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { task.run(); }
-        });
     }
 }

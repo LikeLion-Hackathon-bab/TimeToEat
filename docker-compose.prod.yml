@@ -2,6 +2,8 @@ services:
   application:
     image: choikang7157/timetoeat-server:latest
     container_name: timetoeat-application
+    # 종료 대기 시간 합(약 45초)보다 길게. 서버의 compose 와 같은 값(ShutdownBudgetTest, #579)
+    stop_grace_period: 60s
     env_file:
       - .env
     depends_on:
