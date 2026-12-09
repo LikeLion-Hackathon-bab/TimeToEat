@@ -93,12 +93,27 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
         assertThat(jdbc.queryForObject("select count(*) from refresh_token where member_id = ?", Integer.class, m.getId()))
                 .isEqualTo(1);
 
-        clock.advance(Duration.ofSeconds(31));
-        refresh(r0, 401);
-        // 지금 토큰은 그대로 쓴다
+        // 지금 토큰으로 회전하면 r0 은 두 번 전 토큰이 되어 거절된다
         String r2 = refresh(r1, 200);
         assertThat(r2).isNotEqualTo(r1);
-        refresh(r0, 401); // 두 번 전 토큰
+        refresh(r0, 401);
+        assertThat(jdbc.queryForObject("select count(*) from refresh_token where member_id = ?", Integer.class, m.getId()))
+                .isEqualTo(1);
+
+        clock.advance(Duration.ofSeconds(31));
+        refresh(r2, 200); // 지금 토큰은 그대로 쓴다
+    }
+
+    @Test
+    void replayedTokenAfterGraceEndsThatDeviceSession() throws Exception {
+        var m = member("재사용감지");
+        String r0 = new TransactionTemplate(txManager).execute(s -> jwtService.issueForMember(m.getId())).getRefreshToken();
+        String r1 = refresh(r0, 200);
+        clock.advance(Duration.ofSeconds(31));
+        refresh(r0, 401); // 회전된 토큰이 유예 뒤에 다시 왔다: 복사됐을 수 있다
+        assertThat(jdbc.queryForObject("select count(*) from refresh_token where member_id = ?", Integer.class, m.getId()))
+                .isZero();
+        refresh(r1, 401); // 먼저 회전한 쪽도 다시 로그인해야 한다
     }
 
     @Test
@@ -132,8 +147,8 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
     @Test
     void migrationMatchesEntityAndIsRepeatable() throws Exception {
         try {
-            run("db/refresh_token_previous_rollback.sql");
-            run("db/refresh_token_previous_rollback.sql");
+            run("db/rollback/refresh_token_previous.sql");
+            run("db/rollback/refresh_token_previous.sql");
             assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = database()"
                     + " and table_name = 'refresh_token' and column_name like 'previous%'", Integer.class)).isZero();
             assertThat(previousIndexCount()).isZero();

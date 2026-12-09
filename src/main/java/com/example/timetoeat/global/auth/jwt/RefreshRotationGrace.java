@@ -35,10 +35,22 @@ public class RefreshRotationGrace {
         return graceMillis > 0 ? new Date(now.getTime() + graceMillis) : null;
     }
 
-    /** 갱신·로그아웃용. 유예 중인 이전 토큰이면 그 기기 행을 잠가 찾는다. 회원이 다르면 없는 것으로 본다. */
-    public Optional<RefreshToken> lockSuccessor(Long memberId, String token, Date now) {
-        if (graceMillis <= 0) return Optional.empty();
-        return repository.findByPreviousTokenForUpdate(token, now).filter(rt -> memberId.equals(rt.getMemberId()));
+    /** 쿠키 토큰이 행의 바로 앞 토큰일 때 어떻게 볼지. */
+    public enum PreviousMatch {
+        /** 바로 앞 토큰이 아니거나 유예를 껐다. */
+        NONE,
+        /** 유예 안: 같은 기기로 본다. */
+        IN_GRACE,
+        /** 유예가 지난 뒤 다시 왔다: 재사용으로 본다. */
+        REPLAYED
+    }
+
+    /** 잠근 기기 행 기준으로 쿠키 토큰이 유예 중인 바로 앞 토큰인지, 유예가 지난 재사용인지 본다. */
+    public PreviousMatch matchPrevious(RefreshToken row, String token, Date now) {
+        Date until = row.getPreviousValidUntil();
+        if (token == null || until == null || !token.equals(row.getPreviousToken())) return PreviousMatch.NONE;
+        if (until.after(now)) return graceMillis > 0 ? PreviousMatch.IN_GRACE : PreviousMatch.NONE;
+        return PreviousMatch.REPLAYED;
     }
 
     /** 재인증 확인용(잠그지 않음). 유예 중인 이전 토큰이면 그 토큰이 회전되어 간 행 id. */

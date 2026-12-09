@@ -70,6 +70,10 @@ public class RefreshToken extends BaseTimeEntity {
 
     public Date getExpiredAt() { return expiredAt; }
 
+    public String getPreviousToken() { return previousToken; }
+
+    public Date getPreviousValidUntil() { return previousValidUntil; }
+
     /**
      * 새 토큰으로 바꾼다. 지금 토큰은 previousValidUntil 까지 유예로 남긴다.
      * previousValidUntil 이 null 이면(유예 끔) 이전 토큰을 남기지 않는다.

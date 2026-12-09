@@ -14,18 +14,25 @@ import java.util.Optional;
 
 /** refresh 토큰은 기기(로그인)마다 한 행이다. 회원 한 명이 여러 행을 가질 수 있다. */
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
-    /** 갱신·로그아웃은 쿠키의 토큰 행을 잠그고 처리한다(같은 기기의 동시 갱신 직렬화). */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select rt from RefreshToken rt where rt.token = :token")
-    Optional<RefreshToken> findByTokenForUpdate(@Param("token") String token);
+    /**
+     * 갱신·로그아웃은 먼저 잠그지 않고 쿠키 토큰의 행 id 를 찾은 뒤, 그 행을 PK 로만 잠근다(#630).
+     * token·previous_token 색인으로 잠금 조회하면 색인 항목(없으면 빈 구간)을 잡은 채 행을 기다린다.
+     * 그 사이 행을 잡은 회전이 그 색인 항목을 바꾸려 하면 서로 기다려 교착(1213)이 난다.
+     */
+    @Query("select rt.id from RefreshToken rt where rt.token = :token")
+    Optional<Long> findIdByToken(@Param("token") String token);
+
+    /** 잠그지 않고 이 토큰이 바로 앞 토큰인 행 id 를 찾는다. 유예 여부는 행을 잠근 뒤 다시 본다. */
+    @Query("select rt.id from RefreshToken rt where rt.previousToken = :token")
+    List<Long> findIdsByPreviousToken(@Param("token") String token);
 
     /**
-     * 방금 회전돼 응답을 못 받은 이전 토큰(유예 안)이면 그 토큰이 속한 기기 행을 잠가 찾는다.
-     * 같은 쿠키로 동시에 온 갱신은 findByTokenForUpdate 에서 앞 요청의 커밋을 기다린 뒤 여기로 온다.
+     * 기기 행 하나를 PK 로 잠근다. 잠금을 기다린 뒤에는 최신 커밋 값을 읽는다(잠금 읽기).
+     * 같은 행 객체가 이미 영속성 컨텍스트에 있으면 값을 새로 읽지 않으므로, 앞 단계는 id 만 읽는다.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
-    Optional<RefreshToken> findByPreviousTokenForUpdate(@Param("token") String token, @Param("now") Date now);
+    @Query("select rt from RefreshToken rt where rt.id = :id")
+    Optional<RefreshToken> findByIdForUpdate(@Param("id") Long id);
 
     /** 잠그지 않고 유예 중인 이전 토큰의 행을 찾는다(재인증 확인용). */
     @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
