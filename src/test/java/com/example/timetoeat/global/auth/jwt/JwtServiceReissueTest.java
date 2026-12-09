@@ -45,6 +45,8 @@ class JwtServiceReissueTest {
         when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> Optional.of(row).filter(r -> r.getToken().equals(i.getArgument(0))));
         when(repo.findByPreviousTokenForUpdate(anyString(), any()))
                 .thenAnswer(i -> RefreshRowFakes.byPreviousToken(List.of(row), i.getArgument(0), i.getArgument(1)));
+        when(repo.findReplayedForUpdate(anyString(), any()))
+                .thenAnswer(i -> RefreshRowFakes.byReplayed(List.of(row), i.getArgument(0), i.getArgument(1)));
         clock = new RefreshRowFakes.MutableClock(Instant.now());
     }
 
@@ -83,6 +85,28 @@ class JwtServiceReissueTest {
         svc.reissue(r0);
         clock.advance(Duration.ofSeconds(31));
         assertThrows(CustomException.class, () -> svc.reissue(r0));
+    }
+
+    @Test
+    void replayedTokenAfterGraceEndsThatDeviceSession() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        svc.reissue(r0); // 정상 사용자(또는 공격자)가 먼저 회전
+        clock.advance(Duration.ofSeconds(31));
+        assertThrows(JwtService.RefreshReuseDetectedException.class, () -> svc.reissue(r0)); // 복사된 옛 토큰
+        verify(repo).delete(row);
+    }
+
+    @Test
+    void unknownOrTwoStepsOldTokenDoesNotEndTheSession() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        svc.reissue(r1);
+        clock.advance(Duration.ofSeconds(31));
+        CustomException e = assertThrows(CustomException.class, () -> svc.reissue(r0));
+        assertFalse(e instanceof JwtService.RefreshReuseDetectedException);
+        verify(repo, never()).delete(any());
     }
 
     @Test
