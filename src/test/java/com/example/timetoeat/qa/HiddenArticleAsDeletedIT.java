@@ -177,7 +177,7 @@ class HiddenArticleAsDeletedIT extends QaIntegrationSupport {
         assertEquals("404 ARTICLE_HIDDEN", outcome(get("/api/v1/articles/" + hidden + "/comments"), author));
         assertEquals("200", outcome(get("/api/v1/articles/" + hidden + "/tags"), author).split(" ")[0]);
         assertEquals("400 CANNOT_HIDE_OWN_ARTICLE", outcome(post("/api/v1/articles/" + hidden + "/hide"), author));
-        assertEquals("404 ARTICLE_NOT_FOUND", outcome(put("/api/v1/articles/" + hidden + "/like"), author));
+        assertEquals("404 ARTICLE_HIDDEN", outcome(put("/api/v1/articles/" + hidden + "/like"), author));
         assertEquals("204", outcome(jsonBody(patch("/api/v1/articles/" + hidden + "/visibility"), "{\"visibility\":\"FRIENDS\"}"), author).split(" ")[0]);
         assertEquals("204", outcome(delete("/api/v1/articles/comments/" + taggedCommentH), author).split(" ")[0]);
         assertEquals("204", outcome(delete("/api/v1/article-tags/" + tagH), author).split(" ")[0]);
