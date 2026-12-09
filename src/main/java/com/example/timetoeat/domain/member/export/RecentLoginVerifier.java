@@ -32,8 +32,9 @@ public class RecentLoginVerifier {
     public boolean recentlyLoggedIn(Long memberId, String refreshToken) {
         if (memberId == null || refreshToken == null || refreshToken.isBlank()) return false;
         long nowMillis = clock.millis();
-        // 원문이 있는 행은 원문으로, 해시만 있는 행은 해시로 찾는다(#653)
-        Optional<Session> row = find("token = ? OR (token IS NULL AND token_hash = ?)", refreshToken, Sha256.hex(refreshToken))
+        // 원문이 있는 행은 원문으로, 해시만 있는 행은 해시로 찾는다(#653). OR 한 문장은 색인을 못 써 둘로 나눈다
+        Optional<Session> row = find("token = ?", refreshToken)
+                .or(() -> find("token_hash = ? AND token IS NULL", Sha256.hex(refreshToken)))
                 .or(() -> rotationGrace.successorRow(memberId, refreshToken, nowMillis).flatMap(id -> find("id = ?", id)));
         return row
                 .filter(s -> memberId.equals(s.memberId()))
