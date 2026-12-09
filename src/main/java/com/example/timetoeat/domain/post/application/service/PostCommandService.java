@@ -6,6 +6,7 @@ import com.example.timetoeat.domain.post.application.port.out.SavePost;
 import com.example.timetoeat.domain.post.application.port.out.PublishPostEvent;
 import com.example.timetoeat.domain.post.application.port.in.command.CreatePostCommand;
 import com.example.timetoeat.domain.post.application.port.in.usecase.PostUseCase;
+import com.example.timetoeat.domain.post.domain.CloseReason;
 import com.example.timetoeat.domain.post.domain.Post;
 import com.example.timetoeat.domain.post.domain.RecruitWindow;
 import com.example.timetoeat.domain.post.domain.Status;
@@ -59,7 +60,7 @@ public class PostCommandService implements PostUseCase {
         // 모집 중인 공고는 한 사람당 1개(#461). 나의 공고 시트·마감·취소가 1개 기준이고, 모집이 2시간뿐이라
         // 동시에 두 공고를 모으면 둘 다 지키기 어렵다. 같은 회원의 동시 요청은 회원 행 잠금으로 한 줄로 세운다.
         // 잠금이 이 트랜잭션의 첫 읽기여야 아래 일반 읽기가 먼저 커밋된 공고를 본다(MySQL 반복 읽기 스냅샷은 첫 일반 읽기에서 잡힌다).
-        // 여기서 공고 행을 잠그지 않아야 마감 공고 재오픈(RoomLeaveService: 공고 → 회원 순)과 교착하지 않는다.
+        // 잠금 순서는 회원 → 공고다(MealTimeOverlapGuard). 대기실 나가기·탈퇴도 작성자 회원 행을 먼저 잡는다.
         memberRepository.findByIdForUpdate(memberId.getId())
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.UNAUTHORIZED));
@@ -103,10 +104,11 @@ public class PostCommandService implements PostUseCase {
                 .filter(p -> !p.getMember().getId().equals(memberId.getId())).count();
         if (joined == 0) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.CONFLICT, "참여한 친구가 없어 마감할 수 없어요. 공고를 취소해 주세요.");
-        Post closedPost = post.close();
+        LocalDateTime now = LocalDateTime.now(clock);
+        Post closedPost = post.close(CloseReason.MANUAL, now);
         Post savedPost = savePost.save(closedPost);
         // 기다리던 승인제 신청은 더 받을 수 없으니 닫고, 신청자에게 마감됐다고 알린다(커밋 뒤 발송)
-        pendingRequests.closeAll(postId.getId(), post.getLocation(), false, LocalDateTime.now(clock));
+        pendingRequests.closeAll(postId.getId(), post.getLocation(), false, now);
         publishPostEvent.publish(new PostClosedEvent(savedPost));
         return String.valueOf(savedPost.getPostId().getId());
     }
@@ -117,10 +119,11 @@ public class PostCommandService implements PostUseCase {
         // 다른 스윕이 먼저 마감했으면 이벤트를 다시 내지 않는다(대기실 생성 중복 방지).
         Post post = loadPost.findForUpdate(postId);
         if (post.getStatus() != Status.OPEN) return false;
-        if (post.getExpiredAt().isAfter(LocalDateTime.now())) return false;
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (post.getExpiredAt().isAfter(now)) return false;
         Post savedPost = savePost.save(post.expire());
         // 직접 마감과 같이 기다리던 신청을 닫고 신청자에게 알린다(#501). 참여자가 없어도 닫는다
-        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, LocalDateTime.now(clock));
+        int closed = pendingRequests.closeAll(postId.getId(), post.getLocation(), true, now);
         publishPostEvent.publish(new PostExpiredEvent(savedPost, closed));
         return true;
     }

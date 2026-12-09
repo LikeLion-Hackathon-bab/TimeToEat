@@ -7,12 +7,10 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.*;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.sql.Timestamp;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -21,10 +19,10 @@ import java.util.*;
  * 기획 문서 §14.2 중 RabbitMQ 이벤트가 없던 11종을 알림으로 만든다(기존 4종은 NotificationEventRecorder).
  * 문구·이동 경로는 기획 문서 §14.2와 같아야 한다.
  * 모든 메서드는 커밋 뒤 알림 전용 스레드에서 불린다(트랜잭션 없음, 각 저장이 자기 트랜잭션).
+ * 약속·대기실 명단 조회는 {@link MeetingDirectory} 가 한다. 이 클래스는 받는 사람을 고르고 문구·이동 경로·dedup 키를 만든다.
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class NotificationTriggerRecorder {
 
     /** 당일 알림: 약속 1시간 전 안쪽. 출발 준비할 시간을 남긴다. */
@@ -40,8 +38,18 @@ public class NotificationTriggerRecorder {
     private final MemberJpaRepository members;
     private final ArticleTagRepository tags;
     private final ArticleRepository articles;
-    private final JdbcTemplate jdbc;
+    private final MeetingDirectory directory;
     private final Clock clock;
+
+    public NotificationTriggerRecorder(NotificationCommandService notifications, MemberJpaRepository members,
+                                       ArticleTagRepository tags, ArticleRepository articles, JdbcTemplate jdbc, Clock clock) {
+        this.notifications = notifications;
+        this.members = members;
+        this.tags = tags;
+        this.articles = articles;
+        this.directory = new MeetingDirectory(jdbc);
+        this.clock = clock;
+    }
 
     // 1. 식사 인증에 태그됨. 태그는 대기 상태라 받은 사람이 글에서 수락·거절한다.
     public void onArticleCreated(Long articleId, Long authorId) {
@@ -128,43 +136,34 @@ public class NotificationTriggerRecorder {
     // 9. 약속 조율 진행: 대기실에 누가 들어오면 같은 방의 다른 사람에게 회차당 한 번
     public void onRoomEntered(RoomEntered e) {
         String who = nameOf(e.enteredBy());
-        if (e.kind() == RoomKind.ANNOUNCEMENT) {
-            var post = jdbc.queryForList("select member_id, location, expired_at from post where id=?", e.roomId());
-            if (post.isEmpty()) return;
-            var row = post.get(0);
-            String round = String.valueOf(toLocal(row.get("expired_at")));
-            for (Long r : announcementMembers(e.roomId(), ((Number) row.get("member_id")).longValue())) {
-                if (Objects.equals(r, e.enteredBy())) continue;
-                notifications.notify(r, NotificationType.MEETING_COORDINATING,
-                        "약속 조율이 시작됐어요",
-                        who + "님이 " + place((String) row.get("location")) + "밥약 대기실에 들어왔어요.",
-                        "/announcement/waiting/" + e.roomId(),
-                        "MEETING_COORDINATING:A:" + e.roomId() + ":" + round + ":" + r);
-            }
-        } else if (e.kind() == RoomKind.INVITATION_GROUP) {
-            for (Long r : groupMembers(e.roomId())) {
-                if (Objects.equals(r, e.enteredBy())) continue;
-                notifications.notify(r, NotificationType.MEETING_COORDINATING,
-                        "약속 조율이 시작됐어요",
-                        who + "님이 그룹 초대 대기실에 들어왔어요.",
-                        "/invitation/waiting/g" + e.roomId(),
-                        "MEETING_COORDINATING:G:" + e.roomId() + ":" + r);
-            }
-        } else {
-            for (Long r : invitationMembers(e.roomId())) {
-                if (Objects.equals(r, e.enteredBy())) continue;
-                notifications.notify(r, NotificationType.MEETING_COORDINATING,
-                        "약속 조율이 시작됐어요",
-                        who + "님이 초대 대기실에 들어왔어요.",
-                        "/invitation/waiting/" + e.roomId(),
-                        "MEETING_COORDINATING:I:" + e.roomId() + ":" + r);
-            }
+        switch (e.kind()) {
+            case ANNOUNCEMENT -> directory.announcementRoom(e.roomId()).ifPresent(room ->
+                    tellRoom(directory.announcementMembers(e.roomId(), room.ownerId()), e.enteredBy(),
+                            who + "님이 " + place(room.location()) + "밥약 대기실에 들어왔어요.",
+                            "/announcement/waiting/" + e.roomId(),
+                            "MEETING_COORDINATING:A:" + e.roomId() + ":" + room.round() + ":"));
+            case INVITATION_GROUP -> tellRoom(directory.groupMembers(e.roomId()), e.enteredBy(),
+                    who + "님이 그룹 초대 대기실에 들어왔어요.",
+                    "/invitation/waiting/g" + e.roomId(),
+                    "MEETING_COORDINATING:G:" + e.roomId() + ":");
+            case INVITATION -> tellRoom(directory.invitationMembers(e.roomId()), e.enteredBy(),
+                    who + "님이 초대 대기실에 들어왔어요.",
+                    "/invitation/waiting/" + e.roomId(),
+                    "MEETING_COORDINATING:I:" + e.roomId() + ":");
+        }
+    }
+
+    /** 들어온 사람을 뺀 명단에게 조율 시작 알림. dedup 키는 keyPrefix + 받는 사람. */
+    private void tellRoom(List<Long> roster, Long enteredBy, String body, String url, String keyPrefix) {
+        for (Long r : roster) {
+            if (Objects.equals(r, enteredBy)) continue;
+            notifications.notify(r, NotificationType.MEETING_COORDINATING, "약속 조율이 시작됐어요", body, url, keyPrefix + r);
         }
     }
 
     // 10. 식사 약속 확정
     public void onConfirmed(MeetingConfirmed e) {
-        meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
+        directory.meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             for (Long r : m.receivers()) {
                 notifications.notify(r, NotificationType.MEETING_CONFIRMED,
                         "식사 약속이 확정됐어요",
@@ -177,7 +176,7 @@ public class NotificationTriggerRecorder {
 
     // 10-1. 확정된 밥약 취소(#331). 취소한 사람을 뺀 참가자에게. 사람마다 한 번.
     public void onCancelled(MeetingCancelled e) {
-        meeting(e.kind(), e.roomId(), true).ifPresent(m -> {
+        directory.meeting(e.kind(), e.roomId(), true).ifPresent(m -> {
             String when = m.meetingAt().format(WHEN) + " " + m.restaurant();
             String body = e.tooFewMembers()
                     ? "참여자가 모두 빠져 " + when + " 약속이 취소됐어요."
@@ -194,7 +193,7 @@ public class NotificationTriggerRecorder {
 
     // 10-2. 참가자가 확정된 밥약에서 빠짐(#331). 남은 참가자에게. 확정 뒤에는 다시 들어올 수 없어 빠진 사람마다 한 번.
     public void onLeft(MeetingLeft e) {
-        meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
+        directory.meeting(e.kind(), e.roomId(), false).ifPresent(m -> {
             String body = nameOf(e.leftBy()) + "님이 " + m.meetingAt().format(WHEN) + " " + m.restaurant()
                     + " 약속에서 빠졌어요. 지금 " + e.remaining() + "명이에요.";
             for (Long r : e.receivers()) {
@@ -208,7 +207,7 @@ public class NotificationTriggerRecorder {
 
     // 10-3. 마감 뒤 대기실에서 참여자가 나감(N-B5). 확정 전이라 남은 사람이 모를 수 있어 알린다.
     // 남은 사람끼리 계속하면 대기실로, 작성자만 남아 다시 모집하거나 대기실이 닫히면 공고 탭으로 보낸다
-    public void onRoomLeft(com.example.timetoeat.domain.notification.event.NotificationEvents.RoomLeft e) {
+    public void onRoomLeft(RoomLeft e) {
         String who = nameOf(e.leftBy());
         String where = place(e.location());
         String body;
@@ -240,7 +239,7 @@ public class NotificationTriggerRecorder {
     public int remindUpcoming() {
         LocalDateTime now = LocalDateTime.now(clock);
         int sent = 0;
-        for (var target : confirmedBetween(now, now.plus(REMINDER_BEFORE)))
+        for (var target : directory.confirmedBetween(now, now.plus(REMINDER_BEFORE)))
             sent += remind(target.kind(), target.id(), false);
         return sent;
     }
@@ -256,48 +255,24 @@ public class NotificationTriggerRecorder {
         if (t.isBefore(DAY_BEFORE_FROM) || !t.isBefore(DAY_BEFORE_UNTIL)) return 0;
         LocalDateTime tomorrow = now.toLocalDate().plusDays(1).atStartOfDay();
         int sent = 0;
-        for (var target : confirmedBetween(tomorrow.minusNanos(1000), tomorrow.plusDays(1).minusNanos(1000)))
+        for (var target : directory.confirmedBetween(tomorrow.minusNanos(1000), tomorrow.plusDays(1).minusNanos(1000)))
             sent += remind(target.kind(), target.id(), true);
         return sent;
     }
 
-    private record Target(RoomKind kind, Long id) {}
-
-    /** status=CONFIRMED 이고 from < meeting_at <= until 인 약속. */
-    private List<Target> confirmedBetween(LocalDateTime from, LocalDateTime until) {
-        var out = new ArrayList<Target>();
-        for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
-                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.ANNOUNCEMENT, id));
-        for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.INVITATION, id));
-        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.INVITATION_GROUP, id));
-        return out;
-    }
-
     private int remind(RoomKind kind, Long id, boolean dayBefore) {
-        var m = meeting(kind, id, false);
+        var m = directory.meeting(kind, id, false);
         if (m.isEmpty()) return 0;
         var meeting = m.get();
         String when = meeting.meetingAt().format(HHMM);
-        for (Long r : meeting.receivers()) {
-            if (dayBefore) {
-                notifications.notify(r, NotificationType.MEETING_REMINDER,
-                        "내일 식사 약속이 있어요",
-                        "내일 " + when + " " + meeting.restaurant() + " 약속이 있어요. 못 가게 되면 미리 알려 주세요.",
-                        meeting.url(),
-                        "MEETING_REMINDER_D1:" + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":" + r);
-            } else {
-                notifications.notify(r, NotificationType.MEETING_REMINDER,
-                        "곧 식사 약속이 있어요",
-                        when + " " + meeting.restaurant() + " 약속이 1시간 안에 시작돼요.",
-                        meeting.url(),
-                        "MEETING_REMINDER:" + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":" + r);
-            }
-        }
+        String title = dayBefore ? "내일 식사 약속이 있어요" : "곧 식사 약속이 있어요";
+        String body = dayBefore
+                ? "내일 " + when + " " + meeting.restaurant() + " 약속이 있어요. 못 가게 되면 미리 알려 주세요."
+                : when + " " + meeting.restaurant() + " 약속이 1시간 안에 시작돼요.";
+        String keyPrefix = (dayBefore ? "MEETING_REMINDER_D1:" : "MEETING_REMINDER:")
+                + meeting.code() + ":" + id + ":" + meeting.meetingAt() + ":";
+        for (Long r : meeting.receivers())
+            notifications.notify(r, NotificationType.MEETING_REMINDER, title, body, meeting.url(), keyPrefix + r);
         return meeting.receivers().size();
     }
 
@@ -392,67 +367,6 @@ public class NotificationTriggerRecorder {
     }
 
     // ---- helpers
-
-    private record Meeting(String code, LocalDateTime meetingAt, String restaurant, String url, List<Long> receivers) {}
-
-    /**
-     * 확정 약속 정보. includeCancelled=false 면 취소된 약속은 비어 있다(#331): 알림은 커밋 뒤 다른 스레드에서 만들어져
-     * 그 사이 취소될 수 있으니 확정·리마인더·빠짐 알림은 보낼 때 상태를 다시 본다. 취소 알림만 취소된 약속을 읽는다.
-     */
-    private Optional<Meeting> meeting(RoomKind kind, Long id, boolean includeCancelled) {
-        String onlyConfirmed = includeCancelled ? "" : " and status = 'CONFIRMED'";
-        if (kind == RoomKind.ANNOUNCEMENT) {
-            var rows = jdbc.queryForList("select p.member_id, p.meeting_at, cm.restaurant from confirmed_meeting cm "
-                    + "join post p on p.id = cm.post_id where cm.post_id=?" + onlyConfirmed.replace("status", "cm.status"), id);
-            if (rows.isEmpty()) return Optional.empty();
-            var row = rows.get(0);
-            return Optional.of(new Meeting("A", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
-                    "/meeting?type=ANNOUNCEMENT&id=" + id,
-                    announcementMembers(id, ((Number) row.get("member_id")).longValue())));
-        }
-        if (kind == RoomKind.INVITATION_GROUP) {
-            var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_group_meeting where group_id=?" + onlyConfirmed, id);
-            if (rows.isEmpty()) return Optional.empty();
-            var row = rows.get(0);
-            return Optional.of(new Meeting("G", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
-                    "/meeting?type=INVITATION_GROUP&id=" + id, groupMembers(id)));
-        }
-                var rows = jdbc.queryForList("select meeting_at, restaurant from confirmed_invitation_meeting where invitation_id=?" + onlyConfirmed, id);
-        if (rows.isEmpty()) return Optional.empty();
-        var row = rows.get(0);
-        return Optional.of(new Meeting("I", toLocal(row.get("meeting_at")), (String) row.get("restaurant"),
-                "/meeting?type=INVITATION&id=" + id, invitationMembers(id)));
-    }
-
-    private List<Long> announcementMembers(Long postId, Long ownerId) {
-        var set = new LinkedHashSet<Long>();
-        set.add(ownerId);
-        set.addAll(jdbc.queryForList("select member_id from participation where post_id=? order by id", Long.class, postId));
-        return List.copyOf(set);
-    }
-
-    private List<Long> invitationMembers(Long invitationId) {
-        var rows = jdbc.queryForList("select inviter_id, invitee_id from invitation where id=?", invitationId);
-        if (rows.isEmpty()) return List.of();
-        var row = rows.get(0);
-        return List.of(((Number) row.get("inviter_id")).longValue(), ((Number) row.get("invitee_id")).longValue());
-    }
-
-    /** 그룹 대기실 명단: 보낸 사람 + 수락한 사람(#399). */
-    private List<Long> groupMembers(Long groupId) {
-        var set = new LinkedHashSet<Long>();
-        set.addAll(jdbc.queryForList("select inviter_id from invitation_group where id=?", Long.class, groupId));
-        if (set.isEmpty()) return List.of();
-        set.addAll(jdbc.queryForList("select i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                + "where gm.group_id=? and i.status='APPROVED' order by i.id", Long.class, groupId));
-        return List.copyOf(set);
-    }
-
-    private static LocalDateTime toLocal(Object v) {
-        if (v instanceof LocalDateTime l) return l;
-        if (v instanceof Timestamp t) return t.toLocalDateTime();
-        return v == null ? null : LocalDateTime.parse(v.toString().replace(' ', 'T'));
-    }
 
     private static String place(String location) {
         return location == null || location.isBlank() ? "" : location + " ";

@@ -18,14 +18,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
+import com.example.timetoeat.global.event.AfterCommit;
+import com.example.timetoeat.global.event.AfterCommit.NoTransaction;
 
 /**
  * 공고 수정·취소(E2E-11).
@@ -137,7 +137,7 @@ public class PostEditService implements EditPostUseCase {
         if (hadRoom) {
             long id = postId.getId();
             long owner = memberId.getId();
-            afterCommit(() -> socket.closeCanceledAnnouncement(id, owner));
+            AfterCommit.run(NoTransaction.FAIL, () -> socket.closeCanceledAnnouncement(id, owner));
         }
         return getPost.getPost(postId, memberId.getId());
     }
@@ -149,11 +149,5 @@ public class PostEditService implements EditPostUseCase {
 
     private static ResponseStatusException error(HttpStatus status, String reason) {
         return new ResponseStatusException(status, reason);
-    }
-
-    private static void afterCommit(Runnable task) {
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { task.run(); }
-        });
     }
 }

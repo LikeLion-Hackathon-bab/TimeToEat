@@ -8,6 +8,7 @@ import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.service.NotificationCommandService;
 import com.example.timetoeat.domain.notification.service.NotificationEventRecorder;
+import com.example.timetoeat.domain.notification.service.NotificationTriggerRecorder;
 import com.example.timetoeat.domain.participation.application.port.out.LoadParticipation;
 import com.example.timetoeat.domain.post.domain.vo.member.MemberId;
 import org.junit.jupiter.api.Test;
@@ -37,7 +38,8 @@ class WithdrawalInvitationNoticeKeyTest {
 
     private static String recordedKey(long inviterId, long inviteeId) {
         var notifications = mock(NotificationCommandService.class);
-        var recorder = new NotificationEventRecorder(notifications, mock(MemberJpaRepository.class), mock(LoadParticipation.class));
+        var recorder = new NotificationEventRecorder(notifications, mock(MemberJpaRepository.class), mock(LoadParticipation.class),
+                mock(NotificationTriggerRecorder.class));
         recorder.record(new InvitationSentEvent(Invitation.withId(new InvitationId(500L), new MemberId(inviterId),
                 new MemberId(inviteeId), "밥", InvitationStatus.PENDING, LocalDateTime.of(2026, 12, 5, 12, 30))));
         var key = ArgumentCaptor.forClass(String.class);
