@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 확정된 밥약 취소와 참가 철회(#331, E2E-18 5단계). */
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
-class MeetingCancelIT extends QaIntegrationSupport {
+class MeetingCancelIT extends QaQueueListenerSupport {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
 

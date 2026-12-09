@@ -15,7 +15,8 @@ from fooddecide import decide, softmax_scores
 
 DATA = Path(os.environ.get("FOOD_CLIP_DATA", Path(__file__).parent / "data"))
 MODEL_DIR = os.environ.get("FOOD_CLIP_MODEL", "/models/vision")
-THRESHOLD = float(os.environ.get("FOOD_CLIP_THRESHOLD", "0.5"))
+# 1등 확률이 이 값 이상이면 식사 기록에 바로 저장한다. 실사진 dev 에서 0.5 는 저장의 17% 가 틀렸고 0.7 은 6% 였다.
+THRESHOLD = float(os.environ.get("FOOD_CLIP_THRESHOLD", "0.7"))
 TOP_K = int(os.environ.get("FOOD_CLIP_TOP_K", "3"))
 MAX_BYTES = int(os.environ.get("FOOD_CLIP_MAX_BYTES", str(15 * 1024 * 1024)))
 # Spring 은 25MP 까지만 보낸다. 그보다 큰 사진은 풀기 전에 막는다(88MP 를 풀면 1.9GB 를 쓴다).
