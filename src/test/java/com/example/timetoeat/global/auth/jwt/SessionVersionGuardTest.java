@@ -110,4 +110,19 @@ class SessionVersionGuardTest {
         guard.requireCurrent(7L, claims(0)); // 이 요청은 옛 값으로 통과(필터를 이미 지난 요청과 같음)
         assertEquals(GlobalErrorCode.SESSION_REVOKED, codeOf(() -> guard.requireCurrent(7L, claims(0))));
     }
+
+    @Test
+    void 모든_기기_로그아웃과_겹친_읽기가_옛_번호를_남기지_않는다() throws Exception {
+        guard = new SessionVersionGuard(repo, 60_000, now::get);
+        for (int round = 0; round < 1_000; round++) {
+            int before = dbVersion.get();
+            Thread reader = new Thread(() -> guard.requireCurrent(7L, claims(Integer.MAX_VALUE)));
+            reader.start();
+            dbVersion.incrementAndGet(); // 번호를 올리고
+            guard.evict(7L);             // 커밋 뒤 evict
+            reader.join();
+            assertEquals(GlobalErrorCode.SESSION_REVOKED, codeOf(() -> guard.requireCurrent(7L, claims(before))),
+                    "round " + round);
+        }
+    }
 }

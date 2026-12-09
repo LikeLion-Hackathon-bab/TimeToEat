@@ -89,11 +89,18 @@ public class GroupInvitationStore {
 
     /** 확정 명단: 보낸 사람 + 지금 수락 상태인 받은 사람. */
     public List<Long> roster(Group g) {
-        var ids = new ArrayList<Long>();
-        ids.add(g.inviterId());
-        ids.addAll(jdbc.queryForList("select i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                + "where gm.group_id = :gid and i.status = 'APPROVED' order by i.id", Map.of("gid", g.id()), Long.class));
-        return ids;
+        return rosters(List.of(g)).get(g.id());
+    }
+
+    /** 여러 그룹의 확정 명단을 쿼리 하나로(그룹 id → 보낸 사람 + 수락한 받은 사람, 초대 순). */
+    public Map<Long, List<Long>> rosters(Collection<Group> groups) {
+        var out = new LinkedHashMap<Long, List<Long>>();
+        for (Group g : groups) out.computeIfAbsent(g.id(), id -> new ArrayList<>()).add(g.inviterId());
+        if (out.isEmpty()) return out;
+        jdbc.query("select gm.group_id, i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                        + "where gm.group_id in (:ids) and i.status = 'APPROVED' order by i.id",
+                Map.of("ids", out.keySet()), rs -> { out.get(rs.getLong(1)).add(rs.getLong(2)); });
+        return out;
     }
 
     public int count(long groupId, String invitationStatus) {
@@ -149,9 +156,14 @@ public class GroupInvitationStore {
     }
 
     public boolean hasResult(long groupId) {
-        Integer n = jdbc.queryForObject("select count(*) from confirmed_invitation_group_meeting where group_id = :gid",
-                Map.of("gid", groupId), Integer.class);
-        return n != null && n > 0;
+        return !withResult(List.of(groupId)).isEmpty();
+    }
+
+    /** 결과(그룹 밥약)가 저장된 그룹 id. */
+    public Set<Long> withResult(Collection<Long> groupIds) {
+        if (groupIds.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.queryForList("select group_id from confirmed_invitation_group_meeting where group_id in (:ids)",
+                Map.of("ids", groupIds), Long.class));
     }
 
     /** 결과 저장. 이미 있으면 그대로 둔다(같은 값 재전송 안전). 저장된 값을 돌려준다. */
@@ -178,10 +190,9 @@ public class GroupInvitationStore {
 
     /** 마이페이지 통계: viewer 가 명단에 있는 취소되지 않은 그룹 밥약 중 만날 시각이 [from, to) 인 것. */
     public long countVisibleBetween(long viewer, LocalDateTime from, LocalDateTime to) {
-        Long n = jdbc.queryForObject("select count(*) from confirmed_invitation_group_meeting c join invitation_group g on g.id = c.group_id "
-                        + "where c.status = 'CONFIRMED' and c.meeting_at >= :from and c.meeting_at < :to and (g.inviter_id = :viewer or exists ("
-                        + "  select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                        + "  where gm.group_id = g.id and i.invitee_id = :viewer and i.status = 'APPROVED'))",
+        Long n = jdbc.queryForObject("select count(*) from (" + ROSTER_GROUPS + ") x "
+                        + "join confirmed_invitation_group_meeting c on c.group_id = x.id "
+                        + "where c.status = 'CONFIRMED' and c.meeting_at >= :from and c.meeting_at < :to",
                 new MapSqlParameterSource().addValue("viewer", viewer).addValue("from", from).addValue("to", to), Long.class);
         return n == null ? 0 : n;
     }
@@ -192,21 +203,38 @@ public class GroupInvitationStore {
                 Map.of("now", now, "limit", limit), Long.class);
     }
 
-    /** viewer 가 들어 있는(보낸 사람이거나 수락한) 결과 있는 그룹. groupId 가 있으면 그 그룹만. */
-    public List<Long> visibleResults(long viewer, Long groupId) {
-        return jdbc.queryForList("select c.group_id from confirmed_invitation_group_meeting c join invitation_group g on g.id = c.group_id "
-                        + "where (:gid is null or c.group_id = :gid) and (g.inviter_id = :viewer or exists ("
-                        + "  select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                        + "  where gm.group_id = g.id and i.invitee_id = :viewer and i.status = 'APPROVED')) order by c.group_id desc",
-                new MapSqlParameterSource().addValue("gid", groupId).addValue("viewer", viewer), Long.class);
+    /**
+     * viewer 가 보낸 그룹과 viewer 가 수락한 그룹의 id(열 이름 id, 파라미터 :viewer).
+     * 그룹·결과 표를 처음부터 훑지 않도록 회원 색인(invitation_group.inviter_id, invitation.invitee_id)에서 시작한다.
+     * OR + 상관 하위 쿼리로 쓰면 MySQL 이 결과 표 전체를 읽는다(Q-2). 공고 약속의 #410 과 같은 방식이다.
+     * IN (union) 은 semijoin 이 안 되어 행마다 다시 돌므로 FROM 의 파생 표로만 쓴다.
+     */
+    private static final String ROSTER_GROUPS = involved("viewer", "'APPROVED'");
+
+    /** member 가 보냈거나, member 가 받은 초대 상태가 invitationStatuses 인 그룹 id. */
+    private static String involved(String param, String invitationStatuses) {
+        return "select g.id from invitation_group g where g.inviter_id = :" + param
+                + " union select gm.group_id from invitation i join invitation_group_member gm on gm.invitation_id = i.id"
+                + " where i.invitee_id = :" + param + " and i.status in (" + invitationStatuses + ")";
+    }
+
+    /** 결과가 저장된 그룹 밥약 한 건. */
+    public record Meeting(Group group, Result result) {}
+
+    /** viewer 가 들어 있는(보낸 사람이거나 수락한) 그룹 밥약, 그룹 id 내림차순. groupId 가 있으면 그 그룹만. */
+    public List<Meeting> visibleMeetings(long viewer, Long groupId) {
+        return jdbc.query("select " + COLS + ", c.meeting_at, c.location, c.restaurant, c.status from (" + ROSTER_GROUPS + ") x "
+                        + "join invitation_group g on g.id = x.id join confirmed_invitation_group_meeting c on c.group_id = g.id "
+                        + "where (:gid is null or g.id = :gid) order by g.id desc",
+                new MapSqlParameterSource().addValue("gid", groupId).addValue("viewer", viewer),
+                (rs, n) -> new Meeting(group(rs, n), new Result(time(rs, 9), rs.getString(10), rs.getString(11), rs.getString(12))));
     }
 
     /** viewer 가 들어갈 수 있는(확정됐고 결과 전) 그룹 대기실. */
     public List<Long> openRooms(long viewer) {
-        return jdbc.queryForList("select g.id from invitation_group g where g.status = 'CONFIRMED' "
-                        + "and not exists (select 1 from confirmed_invitation_group_meeting c where c.group_id = g.id) "
-                        + "and (g.inviter_id = :viewer or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                        + "  where gm.group_id = g.id and i.invitee_id = :viewer and i.status = 'APPROVED')) order by g.id desc",
+        return jdbc.queryForList("select g.id from (" + ROSTER_GROUPS + ") x join invitation_group g on g.id = x.id "
+                        + "where g.status = 'CONFIRMED' "
+                        + "and not exists (select 1 from confirmed_invitation_group_meeting c where c.group_id = g.id) order by g.id desc",
                 Map.of("viewer", viewer), Long.class);
     }
 
@@ -216,22 +244,17 @@ public class GroupInvitationStore {
      * 보낸 사람과 받은 사람 사이는 1:1 초대 규칙(existsActiveBetween)이 이미 다룬다.
      */
     public boolean sameActiveGroup(long a, long b) {
-        Integer n = jdbc.queryForObject("""
-                select count(*) from invitation_group g
-                where g.status in ('OPEN','CONFIRMED')
-                  and (g.inviter_id = :a or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id
-                        where gm.group_id = g.id and i.invitee_id = :a and i.status = 'APPROVED'))
-                  and (g.inviter_id = :b or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id
-                        where gm.group_id = g.id and i.invitee_id = :b and i.status = 'APPROVED'))
-                """, Map.of("a", a, "b", b), Integer.class);
+        Integer n = jdbc.queryForObject("select count(*) from (" + involved("a", "'APPROVED'") + ") x "
+                        + "join (" + involved("b", "'APPROVED'") + ") y on y.id = x.id "
+                        + "join invitation_group g on g.id = x.id where g.status in ('OPEN','CONFIRMED')",
+                Map.of("a", a, "b", b), Integer.class);
         return n != null && n > 0;
     }
 
     public List<Long> activeGroupsOf(long member) {
-        return jdbc.queryForList("select g.id from invitation_group g where g.status in ('OPEN','CONFIRMED') "
-                        + "and not exists (select 1 from confirmed_invitation_group_meeting c where c.group_id = g.id) "
-                        + "and (g.inviter_id = :m or exists (select 1 from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
-                        + "  where gm.group_id = g.id and i.invitee_id = :m and i.status in ('PENDING','APPROVED'))) order by g.id",
+        return jdbc.queryForList("select g.id from (" + involved("m", "'PENDING','APPROVED'") + ") x "
+                        + "join invitation_group g on g.id = x.id where g.status in ('OPEN','CONFIRMED') "
+                        + "and not exists (select 1 from confirmed_invitation_group_meeting c where c.group_id = g.id) order by g.id",
                 Map.of("m", member), Long.class);
     }
 
