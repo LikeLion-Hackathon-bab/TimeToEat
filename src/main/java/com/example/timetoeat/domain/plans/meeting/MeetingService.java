@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.timetoeat.domain.invitation.group.GroupInvitationStore;
 import com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 
@@ -221,20 +222,29 @@ public class MeetingService {
     }
 
     private List<Map.Entry<LocalDateTime, View>> groupRows(long viewer, Long groupId) {
+        // 그룹 수와 상관없이 쿼리 4개: 그룹·결과, 참석 기록, 명단, 회원(Q-2)
         var out = new ArrayList<Map.Entry<LocalDateTime, View>>();
-        var ids = groups.visibleResults(viewer, groupId);
+        var rows = groups.visibleMeetings(viewer, groupId);
+        if (rows.isEmpty()) return out;
+        var ids = rows.stream().map(r -> r.group().id()).toList();
         var records = attendance.records(MeetingAttendanceService.INVITATION_GROUP, ids);
-        for (Long id : ids) {
-            var group = groups.find(id).orElse(null);
-            var result = groups.result(id).orElse(null);
-            if (group == null || result == null) continue;
-            var people = new ArrayList<Person>();
-            for (MemberEntity m : members.findAllById(groups.roster(group))) people.add(new Person(m));
-            people.sort(Comparator.comparing(p -> p.userId() == group.inviterId() ? 0 : 1)); // 보낸 사람 먼저
-            var now = LocalDateTime.now(clock);
+        var rosters = groups.rosters(rows.stream().map(GroupInvitationStore.Meeting::group).toList());
+        var byId = new HashMap<Long, MemberEntity>();
+        for (MemberEntity m : members.findAllById(rosters.values().stream().flatMap(List::stream).distinct().toList()))
+            byId.put(m.getId(), m);
+        var now = LocalDateTime.now(clock);
+        for (var row : rows) {
+            var group = row.group();
+            var result = row.result();
+            long id = group.id();
+            // 보낸 사람 먼저, 나머지는 회원 id 순. 탈퇴 등으로 없는 회원은 뺀다
+            var people = rosters.get(id).stream().distinct().map(byId::get).filter(Objects::nonNull)
+                    .sorted(Comparator.<MemberEntity>comparingInt(m -> m.getId() == group.inviterId() ? 0 : 1)
+                            .thenComparing(MemberEntity::getId))
+                    .map(Person::new).toList();
             boolean cancelled = result.cancelled();
             boolean open = !cancelled && result.meetingAt().isAfter(now);
-            var a = Attendance.of(List.copyOf(people), records.getOrDefault(id, Map.of()), viewer, cancelled, result.meetingAt(), now);
+            var a = Attendance.of(people, records.getOrDefault(id, Map.of()), viewer, cancelled, result.meetingAt(), now);
             // 취소는 보낸 사람, 빠지기는 수락한 친구(#441, 공고 밥약과 같은 나눔)
             boolean inviter = group.inviterId() == viewer;
             out.add(Map.entry(result.meetingAt(), new View(id, a.people(), result.location(),
