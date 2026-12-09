@@ -11,7 +11,9 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "invitation")
+// 1분마다 도는 만료 정리용 색인. 운영 DB 에는 db/invitation_expiry.sql 이 만든다. 시험 DB(ddl create)도 같은 모양이 되게 적는다.
+// 대기 중 쌍 유일 키(uk_invitation_pending_pair)는 식 인덱스라 여기 적을 수 없다(db/invitation_pending_unique.sql).
+@Table(name = "invitation", indexes = @Index(name = "idx_invitation_status_expires", columnList = "status, expires_at"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(onConstructor_ = @Default)
 @Getter

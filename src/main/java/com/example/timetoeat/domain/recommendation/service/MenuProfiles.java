@@ -17,7 +17,9 @@ import java.util.Map;
 
 /**
  * 메뉴 코드별 프로필(resources/menu/menu-profile.json). 추천 AI 메뉴 405개 기준.
- * Socket src/domain/menu/data/menu-profile.ts 와 같은 값이다. 한쪽을 고치면 다른 쪽도 고친다.
+ * 이 JSON 이 원본이다. Socket src/domain/menu/data/menu-profile.ts 는 Socket 저장소의 scripts/menu-profile.mjs 가
+ * 이 JSON 으로 만든다(`npm run menu:sync -- <TimeToEat 경로>`). 여기를 고치면 Socket 에서 다시 만들고, Socket PR CI 가 두 표를 비교한다.
+ * 새 메뉴 표(extra-meals.tsv)도 같다: Socket scripts/sync-extra-meals.mjs 가 extra-menu-profile.ts 를 만든다.
  * - m: 1 이면 한 끼 식사 메뉴, 0 이면 반찬·김치·떡·국 같은 곁들이
  * - c: 음식 종류 코드(온보딩 취향 90010001 한식 … 90010009 카페/디저트)
  * - a: 들어 있을 수 있는 재료 묶음 코드(온보딩 알레르기 90020001 계란 … 90020012 특이 식감)

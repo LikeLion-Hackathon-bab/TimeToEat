@@ -21,8 +21,9 @@ import static org.mockito.Mockito.doAnswer;
  * 처리할 수 없는 메시지는 5번 재시도한 뒤 dead-letter 큐에 보관한다. 이전에는 CompletedEventHandler 예외마다 즉시 재큐돼
  * 1분에 수백만 줄 로그가 쌓였다(실제 스택에서 재현).
  */
+// 소비자는 남은 메시지를 지운 뒤 purge() 에서 켠다. 뜰 때 켜면 앞 시험의 메시지를 먼저 받는다(#677)
 @DirtiesContext
-@TestPropertySource(properties = "spring.rabbitmq.listener.simple.auto-startup=true")
+@TestPropertySource(properties = "spring.rabbitmq.listener.simple.auto-startup=false")
 class PoisonMessageNoRequeueIT extends QaIntegrationSupport {
     @Autowired AmqpAdmin admin;
     @Autowired org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry listeners;
@@ -35,7 +36,8 @@ class PoisonMessageNoRequeueIT extends QaIntegrationSupport {
         admin.purgeQueue("matching-queue", false);
         admin.purgeQueue("notification-queue", false);
         admin.purgeQueue(com.example.timetoeat.global.config.RabbitDeadLetterConfig.DEAD_LETTER_QUEUE, false);
-        listeners.start();
+        // auto-startup=false 라 registry.start() 는 stop() 뒤에 소비자를 켜지 않는다. 하나씩 켠다
+        listeners.getListenerContainers().forEach(c -> c.start());
     }
 
     @Test
