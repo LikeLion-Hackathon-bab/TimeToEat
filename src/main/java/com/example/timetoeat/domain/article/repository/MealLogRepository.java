@@ -17,8 +17,12 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
     @Query("delete from MealLog m where m.article.id = :articleId and m.member.id = :memberId")
     int deleteByArticleIdAndMemberId(@Param("articleId") Long articleId, @Param("memberId") Long memberId);
 
-    // 글쓴이가 "다 아니에요"를 고르면 이 글의 기록(글쓴이·태그된 사용자)을 모두 지운다. 행은 몇 개뿐이다.
-    void deleteByArticle_Id(Long articleId);
+    // 글쓴이가 "다 아니에요"를 고르거나 사진을 바꾸면 이 글의 기록(글쓴이·태그된 사용자)을 모두 지운다.
+    // DELETE 한 문장(#648). 이름으로 만든 삭제는 행을 읽고 한 행씩 지워 태그 수만큼 SQL 이 늘었다.
+    // 부르는 쪽이 이미 잡아 둔 엔티티(후보 행 등)를 이어서 바꾸므로 영속성 문맥은 비우지 않는다(flush 만).
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query("delete from MealLog m where m.article.id = :articleId")
+    int deleteByArticle_Id(@Param("articleId") Long articleId);
 
     // 글쓴이가 끼니를 바꾸면 이 글로 남은 기록(글쓴이·태그된 사용자)의 식사 시각을 같이 바꾼다.
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
