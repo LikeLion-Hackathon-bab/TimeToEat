@@ -92,7 +92,7 @@ class DurableNoticeConsumerIT extends QaIntegrationSupport {
         for (var who : List.of(a, b)) assertEquals(1, count(who.getId(), "MEETING_CANCELLED"), "취소 알림은 사람마다 1건");
         assertEquals(0, count(owner.getId(), "MEETING_CANCELLED"), "취소한 사람에게는 가지 않는다");
         assertEquals(owner.getUsername() + "님이 " + at.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm"))
-                        + " 국밥집 약속을 취소했어요. 이유: 비가 와요",
+                        + " 국밥집 밥약을 취소했어요. 이유: 비가 와요",
                 jdbc.queryForObject("select body from notification where receiver_id=? and type='MEETING_CANCELLED'", String.class, a.getId()));
         assertEquals(0, deadLetters());
     }

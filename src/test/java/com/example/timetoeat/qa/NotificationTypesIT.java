@@ -213,7 +213,7 @@ class NotificationTypesIT extends QaQueueListenerSupport {
         mvc.perform(post("/api/v1/meetings/rooms/" + p.getId() + "/enter").with(as(friend.getId()))).andExpect(status().is2xxSuccessful());
         mvc.perform(post("/api/v1/meetings/rooms/" + p.getId() + "/enter").with(as(friend.getId()))).andExpect(status().is2xxSuccessful());
         var n = await(owner.getId(), "MEETING_COORDINATING", 1).get(0);
-        assertEquals("약속 조율이 시작됐어요", n.get("title"));
+        assertEquals("밥약 조율이 시작됐어요", n.get("title"));
         assertEquals("문가은님이 강남역 밥약 대기실에 들어왔어요.", n.get("body"));
         assertEquals("/announcement/waiting/" + p.getId(), n.get("url"));
         none(friend.getId(), "MEETING_COORDINATING");
@@ -238,7 +238,7 @@ class NotificationTypesIT extends QaQueueListenerSupport {
                     .contentType(MediaType.APPLICATION_JSON).content("{\"restaurant\":\"초밥집\"}")).andExpect(status().isNoContent());
         for (var who : List.of(owner, friend)) {
             var n = await(who.getId(), "MEETING_CONFIRMED", 1).get(0);
-            assertEquals("식사 약속이 확정됐어요", n.get("title"));
+            assertEquals("밥약이 확정됐어요", n.get("title"));
             assertEquals("12월 3일 12:30 초밥집에서 만나요.", n.get("body"));
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + p.getId(), n.get("url"));
         }
@@ -274,8 +274,8 @@ class NotificationTypesIT extends QaQueueListenerSupport {
         recorder.remindUpcoming();
         for (var who : List.of(owner, friend)) {
             var n = await(who.getId(), "MEETING_REMINDER", 1).get(0);
-            assertEquals("곧 식사 약속이 있어요", n.get("title"));
-            assertEquals(now.plusMinutes(20).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 덮밥집 약속이 1시간 안에 시작돼요.", n.get("body"));
+            assertEquals("곧 밥약이 있어요", n.get("title"));
+            assertEquals(now.plusMinutes(20).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " 덮밥집 밥약이 1시간 안에 시작돼요.", n.get("body"));
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + soon.getId(), n.get("url"));
         }
     }
@@ -302,8 +302,8 @@ class NotificationTypesIT extends QaQueueListenerSupport {
         recorder.remindDayBefore(today.atTime(21, 30)); // 재시작·여러 대여도 한 번
         for (var who : List.of(owner, friend)) {
             var n = await(who.getId(), "MEETING_REMINDER", 1).get(0);
-            assertEquals("내일 식사 약속이 있어요", n.get("title"));
-            assertEquals("내일 12:00 국밥집 약속이 있어요. 못 가게 되면 미리 알려 주세요.", n.get("body"));
+            assertEquals("내일 밥약이 있어요", n.get("title"));
+            assertEquals("내일 12:00 국밥집 밥약이 있어요. 못 가게 되면 미리 알려 주세요.", n.get("body"));
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + tomorrow.getId(), n.get("url"));
         }
         assertTrue(rows(other.getId(), "MEETING_REMINDER").isEmpty(), "모레 약속은 아직 안 보냄");
