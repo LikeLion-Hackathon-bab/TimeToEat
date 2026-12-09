@@ -44,6 +44,9 @@ import java.util.UUID;
         "app.coupon.expire-enabled=false",
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
+        // 약속 전 알림·오래된 알림 정리도 끈다. 다른 시험의 알림을 몰래 만들거나 지우지 않게(#627)
+        "notification.reminder.scheduler.enabled=false",
+        "notification.retention.enabled=false",
         "logging.level.org.hibernate.SQL=warn",
         // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY
