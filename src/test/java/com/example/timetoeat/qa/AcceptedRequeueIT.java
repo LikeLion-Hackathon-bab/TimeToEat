@@ -24,8 +24,9 @@ import static org.mockito.Mockito.*;
  * Socket이 내려가 있을 때 초대 수락 이벤트 소비가 실패하면 AcceptedEventHandler가 ResponseStatusException(503)을 던지고,
  * Spring AMQP 기본값(default-requeue-rejected=true)으로 메시지가 즉시 재전달되어 무한 반복된다.
  */
+// 소비자는 남은 메시지를 지운 뒤 purge() 에서 켠다. 뜰 때 켜면 앞 시험의 메시지를 먼저 받는다(#677)
 @DirtiesContext
-@org.springframework.test.context.TestPropertySource(properties = "spring.rabbitmq.listener.simple.auto-startup=true")
+@org.springframework.test.context.TestPropertySource(properties = "spring.rabbitmq.listener.simple.auto-startup=false")
 class AcceptedRequeueIT extends QaIntegrationSupport {
     @Autowired PublishEventPort publisher;
     @Autowired AmqpAdmin admin;
@@ -37,7 +38,8 @@ class AcceptedRequeueIT extends QaIntegrationSupport {
         listeners.stop();
         admin.purgeQueue("matching-queue", false);
         admin.purgeQueue("notification-queue", false);
-        listeners.start();
+        // auto-startup=false 라 registry.start() 는 stop() 뒤에 소비자를 켜지 않는다. 하나씩 켠다
+        listeners.getListenerContainers().forEach(c -> c.start());
     }
 
     @Test
