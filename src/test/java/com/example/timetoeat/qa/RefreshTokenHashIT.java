@@ -5,6 +5,7 @@ import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
 import com.example.timetoeat.global.auth.dto.TokenDto;
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
 import com.example.timetoeat.global.auth.jwt.JwtService;
+import com.example.timetoeat.global.auth.jwt.RefreshRawTokenCleaner;
 import com.example.timetoeat.global.auth.jwt.RefreshRotationGrace;
 import com.example.timetoeat.global.auth.service.MemberService;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -47,6 +48,7 @@ class RefreshTokenHashIT extends QaIntegrationSupport {
     @Autowired MemberService memberService;
     @Autowired PlatformTransactionManager txManager;
     @Autowired Clock clock;
+    @Autowired RefreshRawTokenCleaner cleaner;
 
     private <T> T tx(Supplier<T> work) {
         return new TransactionTemplate(txManager).execute(s -> work.get());
@@ -202,6 +204,54 @@ class RefreshTokenHashIT extends QaIntegrationSupport {
                 Integer.class)).isZero();
         assertThat(tx(() -> jwtService.reissue(r0)).getRefreshToken()).isEqualTo(r1);
         assertThat(tx(() -> jwtService.reissue(r1)).getRefreshToken()).isNotEqualTo(r1);
+    }
+
+    /**
+     * 겹치기 배포 중 1단계 서버가 쓴 원문은 배포 때 SQL 이 못 지운다. 2단계 앱이 주기 작업으로 지운다.
+     * 1단계 서버가 아직 떠 있어도 지운 뒤 그 행을 해시로 찾아 갱신·유예가 이어진다. 다시 돌리면 0행.
+     */
+    @Test
+    void cleanerClearsRawTokensWrittenByStepOneServerDuringOverlap() {
+        var m = member("원문정리");
+        JwtService step1 = stepOneServer();
+        String r0 = tx(() -> step1.issueForMember(m.getId())).getRefreshToken();
+        String r1 = tx(() -> step1.reissue(r0)).getRefreshToken();
+        assertThat(row(m.getId())).containsEntry("token", r1).containsEntry("previous_token", r0);
+        // 이전 버전 서버가 남긴 것처럼 해시가 옛 값이어도 원문 기준으로 고친다
+        jdbc.update("update refresh_token set token_hash = null where member_id = ?", m.getId());
+
+        assertThat(cleaner.clean()).isGreaterThanOrEqualTo(2);
+        assertThat(row(m.getId())).containsEntry("token", null).containsEntry("previous_token", null)
+                .containsEntry("token_hash", mysqlSha256(r1)).containsEntry("previous_token_hash", mysqlSha256(r0));
+        assertThat(cleaner.clean()).isZero();
+
+        // 아직 떠 있는 1단계 서버: 유예 중 앞 토큰엔 지금 토큰을, 지금 토큰은 해시로 찾아 회전한다
+        assertThat(tx(() -> step1.reissue(r0)).getRefreshToken()).isEqualTo(r1);
+        String r2 = tx(() -> step1.reissue(r1)).getRefreshToken();
+        assertThat(row(m.getId())).containsEntry("token", r2).containsEntry("token_hash", mysqlSha256(r2))
+                .containsEntry("previous_token_hash", mysqlSha256(r1));
+        assertThat(cleaner.clean()).isEqualTo(1);
+        assertThat(row(m.getId())).containsEntry("token", null).containsEntry("token_hash", mysqlSha256(r2));
+        assertThat(tx(() -> jwtService.reissue(r1)).getRefreshToken()).isEqualTo(r2);
+        assertThat(tx(() -> jwtService.reissue(r2)).getRefreshToken()).isNotEqualTo(r2);
+
+        // 원문을 남기는 설정이면 아무것도 하지 않는다
+        String k0 = tx(() -> step1.issueForMember(m.getId())).getRefreshToken();
+        assertThat(new RefreshRawTokenCleaner(sessions, true).clean()).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from refresh_token where token = ?", Integer.class, k0)).isEqualTo(1);
+    }
+
+    /** 정리 UPDATE 는 원문 열 색인만 탄다(표 전체를 읽고 잠그지 않음). */
+    @Test
+    void cleanerUpdatesUseRawColumnIndexes() {
+        for (String sql : new String[] {
+                "explain update refresh_token set token_hash = sha2(token, 256), token = null where token is not null",
+                "explain update refresh_token set previous_token_hash = sha2(previous_token, 256), previous_token = null"
+                        + " where previous_token is not null"}) {
+            Map<String, Object> plan = jdbc.queryForMap(sql);
+            assertThat(plan.get("type")).as(sql).isEqualTo("range");
+            assertThat(plan.get("key")).as(sql).isNotNull();
+        }
     }
 
     /** db/refresh_token_hash.sql 이 엔티티(ddl-auto=validate)와 같은 열을 만들고, 되돌리기·재실행이 안전하다. */

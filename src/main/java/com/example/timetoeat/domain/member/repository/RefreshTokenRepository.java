@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Date;
 import java.util.List;
@@ -112,6 +113,23 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("delete from RefreshToken rt where rt.memberId = :memberId")
     void deleteAllByMemberId(@Param("memberId") Long memberId);
+
+    /**
+     * 남은 원문을 지운다(#653 2단계). 해시는 원문에서 다시 구한 뒤 원문을 비운다(원문 우선 규칙과 같음).
+     * 1단계 서버는 원문이 없는 행도 해시로 찾으므로, 1단계 서버가 떠 있어도 안전하다.
+     * where 가 원문 열 색인(유일 키·idx_refresh_token_previous)만 타서, 지울 것이 없으면 빈 구간만 본다.
+     */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "update refresh_token set token_hash = sha2(token, 256), token = null where token is not null",
+            nativeQuery = true)
+    int clearRawTokens();
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "update refresh_token set previous_token_hash = sha2(previous_token, 256), previous_token = null"
+            + " where previous_token is not null", nativeQuery = true)
+    int clearRawPreviousTokens();
 
     /** 잠그지 않고 찾는다(탈퇴 재인증 확인용). */
     default Optional<RefreshToken> findByToken(String token) {
