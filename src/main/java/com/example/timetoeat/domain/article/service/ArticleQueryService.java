@@ -41,6 +41,17 @@ public class ArticleQueryService {
     private final ArticleFeedHideRepository feedHideRepository;
 
     // 로그인 필수
+    /**
+     * 운영자가 숨긴 글은 없는 글처럼 404 로 답한다.
+     * 글쓴이에게만 ARTICLE_HIDDEN 코드로 숨김 사실을 알려 이의 제기로 이어지게 한다.
+     * 다른 회원에게는 ARTICLE_NOT_FOUND 그대로 둔다(숨김 여부를 남에게 알리지 않는다).
+     */
+    private static void requireNotHidden(Article article, Long loginId) {
+        if (!article.isHidden()) return;
+        if (article.isAuthoredBy(loginId)) throw new CustomException(ArticleErrorCode.ARTICLE_HIDDEN);
+        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+    }
+
     private static Long requireLogin(Long meId) {
         if (meId == null) throw new CustomException(ArticleErrorCode.UNAUTHENTICATED);
         return meId;
@@ -137,9 +148,7 @@ public class ArticleQueryService {
 
         Article a = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (a.isHidden()) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
-        }
+        requireNotHidden(a, loginId);
         articleAccess.requireView(loginId, a); // 친구·태그 여부와 차단 관계를 함께 본다
 
         boolean likedByMe = likeRepository.existsByArticle_IdAndMember_Id(articleId, loginId);
@@ -156,9 +165,7 @@ public class ArticleQueryService {
         Long loginId = requireLogin(meId);
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (article.isHidden()) {
-            throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 숨긴 글은 없는 것처럼
-        }
+        requireNotHidden(article, loginId);
         articleAccess.requireView(loginId, article); // 친구·태그 여부와 차단 관계를 함께 본다
         Set<Long> blocked = blockQuery.blockedEitherWay(loginId);
 
