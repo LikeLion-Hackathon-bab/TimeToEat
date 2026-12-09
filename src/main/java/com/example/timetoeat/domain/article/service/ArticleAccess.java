@@ -53,9 +53,58 @@ public class ArticleAccess {
         if (!canView(viewerId, article)) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
     }
 
+    /**
+     * 관리자가 숨긴 글을 이 회원에게 지운 글처럼 다뤄야 하는지. 숨김 판정은 여기 한 곳에서만 한다.
+     * 글쓴이에게는 숨김을 알리고(#629), 다른 회원에게는 글이 있다는 것도 알리지 않는다(#633).
+     * 숨긴 글과 지운 글의 응답이 다르면 친구가 "운영자가 숨겼다"를 알아낼 수 있다.
+     */
+    public boolean isHiddenFrom(Long viewerId, Article article) {
+        return article.isHidden() && !article.isAuthoredBy(viewerId);
+    }
+
+    /** 글 번호로 확인한다. 없는 글이면 false(지운 글은 부르는 쪽이 따로 404 로 답한다). */
+    public boolean isHiddenFrom(Long viewerId, Long articleId) {
+        return articleRepository.findById(articleId).map(a -> isHiddenFrom(viewerId, a)).orElse(false);
+    }
+
+    /**
+     * 글 상세·댓글 목록용. 글쓴이에게는 숨긴 글을 ARTICLE_HIDDEN(404)으로 알려 이의 제기로 이어지게 한다(#629).
+     * 다른 회원에게는 requireView 와 같다(숨긴 글이면 없는 글과 같은 404).
+     */
+    public void requireViewNoticingHidden(Long viewerId, Article article) {
+        if (article.isHidden() && article.isAuthoredBy(viewerId)) {
+            throw new CustomException(ArticleErrorCode.ARTICLE_HIDDEN);
+        }
+        requireView(viewerId, article);
+    }
+
+    /**
+     * 글쓴이만 하는 일(지우기·공개 범위·메뉴 후보 보기). 볼 수 없는 글(숨긴 글 포함)은 없는 글과 같은 404,
+     * 보이지만 남의 글이면 403. 글쓴이는 숨긴 글도 지우거나 나만 보기로 돌릴 수 있다.
+     * 글 내용을 바꾸는 일은 requireAuthorCanChange 를 쓴다.
+     */
+    public void requireAuthor(Long viewerId, Article article) {
+        if (article.isAuthoredBy(viewerId)) return;
+        requireView(viewerId, article);
+        throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+    }
+
+    /**
+     * 글쓴이가 글 내용(사진·끼니·식당·태그·고른 메뉴)을 바꾸는 일. requireAuthor 에 더해, 숨긴 글이면
+     * 글쓴이에게도 ARTICLE_HIDDEN(404)으로 막는다. 숨긴 댓글 고치기를 막는 것과 같은 이유다:
+     * 숨긴 뒤 내용을 바꾸면 관리자가 보는 글이 숨길 때와 달라져 복구·이의 제기 판단이 흐려진다.
+     * 숨김을 풀면 다시 고칠 수 있다. 글 행을 잠근 뒤에 한 번 더 불러야 잠그는 사이 숨긴 경우도 막는다.
+     */
+    public void requireAuthorCanChange(Long viewerId, Article article) {
+        requireAuthor(viewerId, article);
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_HIDDEN);
+    }
+
     /** 글을 볼 수 있는지. 알림처럼 받는 사람이 글을 볼 수 있을 때만 보내야 하는 곳에서도 쓴다. */
     public boolean canView(Long viewerId, Article article) {
         if (viewerId == null) return false;
+        // 숨긴 글은 글쓴이만 본다. 친구·태그된 회원에게는 지운 글과 같다(#633).
+        if (isHiddenFrom(viewerId, article)) return false;
         Long authorId = article.getAuthor().getId();
         // 나만 보기 글은 글쓴이만 본다. 태그된 친구도 못 본다(#347).
         if (article.isPrivate()) return viewerId.equals(authorId);

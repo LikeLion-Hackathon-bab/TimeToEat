@@ -24,4 +24,14 @@ public class ReportTargetResolver {
         List<Long> rows = jdbc.queryForList(sql, Long.class, targetId);
         return rows.stream().findFirst();
     }
+
+    /** 신고 대상이 걸린 식사 인증 글 id. 글이면 그 글, 댓글이면 댓글이 달린 글. 나머지는 없음. */
+    public Optional<Long> articleOf(ReportTargetType type, Long targetId) {
+        return switch (type) {
+            case ARTICLE -> Optional.of(targetId);
+            case COMMENT -> jdbc.queryForList("select article_id from article_comment where id = ?", Long.class, targetId)
+                    .stream().findFirst();
+            case MEMBER, POST -> Optional.empty();
+        };
+    }
 }

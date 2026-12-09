@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** E2E-11 공고 수정(PATCH /posts/{id})·취소(POST /posts/{id}/cancel). */
 @AutoConfigureMockMvc
-class PostEditCancelIT extends QaIntegrationSupport {
+class PostEditCancelIT extends QaQueueListenerSupport {
     private static final DateTimeFormatter MIN = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm");
 
     @Autowired MockMvc mvc;

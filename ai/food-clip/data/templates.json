@@ -1,0 +1,33 @@
+{
+  "note": "메뉴 문장 틀. {label}=메뉴 이름, {ko}=문장용 한국어 이름, {en}=영어 이름, {rom}=로마자, {desc}=사진 묘사(labels.tsv 열). 묶음마다 문장별 임베딩을 정규화해 평균하고, 묶음 벡터를 weights 대로 더해 다시 정규화한다.",
+  "groups": {
+    "EN": [
+      "a photo of {en}.",
+      "a close-up photo of {en}.",
+      "{en}",
+      "a photo of {en}, a type of food.",
+      "a photo of a dish of {en}.",
+      "This is a photo of {en}.",
+      "a photo of {rom}, {en}.",
+      "a photo of {en}, a type of Korean food."
+    ],
+    "KO": [
+      "{ko} 음식 사진",
+      "{ko}",
+      "{ko} 사진",
+      "한국 음식 {ko}",
+      "맛있는 {ko}"
+    ],
+    "DESC": [
+      "a photo of {desc}.",
+      "{en}: {desc}.",
+      "a photo of {en}, {desc}.",
+      "{ko}: {desc}."
+    ]
+  },
+  "weights": {
+    "EN": 1,
+    "KO": 1,
+    "DESC": 1
+  }
+}
