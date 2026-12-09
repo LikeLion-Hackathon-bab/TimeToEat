@@ -59,6 +59,7 @@ public class ArticleEditService {
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
     private final ArticleCommandService articleCommandService;
+    private final ArticleAccess articleAccess;
     private final EntityManager em;
     private final ApplicationEventPublisher events;
     private final Clock clock;
@@ -68,13 +69,16 @@ public class ArticleEditService {
         // 잠그기 전에 글쓴이인지 본다. 남의 글 id 로 글 행을 잠가 좋아요·댓글을 막지 못하게 한다.
         Article peek = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (!peek.isAuthoredBy(meId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+        // 볼 수 없는 글(숨긴 글 포함)은 404, 보이는 남의 글은 403, 숨긴 내 글은 ARTICLE_HIDDEN(404)
+        articleAccess.requireAuthorCanChange(meId, peek);
         boolean photoWanted = !Objects.equals(peek.getImageUrl(), req.getImageUrl());
         em.detach(peek);
 
         Optional<MealSuggestion> suggestion = photoWanted ? suggestionRepository.lockByArticleId(articleId) : Optional.empty();
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        // 잠금을 기다리는 사이 관리자가 숨겼을 수 있다(숨기기도 글 행을 잠근다). 잠근 뒤 다시 본다
+        articleAccess.requireAuthorCanChange(meId, article);
         if (!Objects.equals(article.getVersion(), req.getVersion())) {
             throw new CustomException(ArticleErrorCode.ARTICLE_EDIT_CONFLICT);
         }

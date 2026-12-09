@@ -7,6 +7,9 @@ import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.AnnouncementCanceled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingCancelled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed;
 import com.example.timetoeat.domain.participation.application.port.out.LoadParticipation;
 import com.example.timetoeat.domain.post.domain.Post;
 import com.example.timetoeat.domain.post.domain.event.PostClosedEvent;
@@ -23,6 +26,7 @@ import java.util.Set;
 /**
  * notification-queue 로 들어온 도메인 이벤트를 알림(§14.2)으로 바꾼다.
  * 현재 이벤트가 있는 것만 다룬다: 초대 발송 / 초대 수락 / 초대 거절 / 밥약 매칭 완료(마감·인원 충족·만료) / 참여자 없이 만료(#501).
+ * 약속 확정·취소와 공고 취소(#564)는 문구를 만드는 {@link NotificationTriggerRecorder} 에 그대로 넘긴다(dedup 키도 같다).
  */
 @Component
 @RequiredArgsConstructor
@@ -31,6 +35,7 @@ public class NotificationEventRecorder {
     private final NotificationCommandService notifications;
     private final MemberJpaRepository members;
     private final LoadParticipation loadParticipation;
+    private final NotificationTriggerRecorder triggers;
 
     /**
      * 실패하면 예외를 그대로 올린다. 리스너 재시도(application-prod.yml, 5번)가 다시 부르고,
@@ -45,6 +50,9 @@ public class NotificationEventRecorder {
         else if (event instanceof PostClosedEvent e) onMatched(e.post());
         else if (event instanceof PostCompletedEvent e) onMatched(e.post());
         else if (event instanceof PostExpiredEvent e) onExpired(e.post(), e.closedRequestCount());
+        else if (event instanceof MeetingConfirmed e) triggers.onConfirmed(e);
+        else if (event instanceof MeetingCancelled e) triggers.onCancelled(e);
+        else if (event instanceof AnnouncementCanceled e) triggers.onAnnouncementCanceled(e);
     }
 
     private void onInvitationSent(Invitation inv) {
