@@ -18,7 +18,6 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /** 갱신 응답이 브라우저에 닿지 못해 쿠키에 이전 refresh 토큰이 남은 경우(새로고침과 갱신이 겹침). */
@@ -42,11 +41,7 @@ class JwtServiceReissueTest {
                 new Date(System.currentTimeMillis() + 604_800_000));
         ReflectionTestUtils.setField(row, "id", 11L);
         // 실제 DB처럼 현재 토큰으로만 행을 찾는다
-        when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> Optional.of(row).filter(r -> r.getToken().equals(i.getArgument(0))));
-        when(repo.findByPreviousTokenForUpdate(anyString(), any()))
-                .thenAnswer(i -> RefreshRowFakes.byPreviousToken(List.of(row), i.getArgument(0), i.getArgument(1)));
-        when(repo.findReplayedForUpdate(anyString(), any()))
-                .thenAnswer(i -> RefreshRowFakes.byReplayed(List.of(row), i.getArgument(0), i.getArgument(1)));
+        RefreshRowFakes.stubLookups(repo, () -> List.of(row));
         clock = new RefreshRowFakes.MutableClock(Instant.now());
     }
 
@@ -76,6 +71,50 @@ class JwtServiceReissueTest {
         assertEquals(r1, svc.reissue(r0).getRefreshToken());
         assertEquals(r1, svc.reissue(r0).getRefreshToken());
         assertNotEquals(r1, svc.reissue(r1).getRefreshToken(), "지금 토큰으로 오면 평소처럼 회전");
+    }
+
+    /** 다른 요청이 같은 행을 r1 → r2 로 회전하고 커밋한 직후에 잠금을 얻은 것처럼 만든다. */
+    private String rotateByOtherTabWhileWaiting() {
+        String r2 = provider.generateRefreshToken(members.getById(2L), new Date(clock.millis() + 1_000));
+        when(repo.findByIdForUpdate(11L)).thenAnswer(i -> {
+            if (!row.getToken().equals(r2)) {
+                row.rotate(r2, new Date(clock.millis() + 604_800_000), new Date(clock.millis() + 30_000));
+            }
+            return Optional.of(row);
+        });
+        return r2;
+    }
+
+    @Test
+    void currentTokenRotatedWhileWaitingForTheLockGetsTheNewToken() {
+        JwtService svc = service(30_000);
+        String r1 = svc.reissue(row.getToken()).getRefreshToken();
+        String r2 = rotateByOtherTabWhileWaiting();
+        // id 는 r1 로 찾았지만 잠근 행에서는 r1 이 유예 중인 앞 토큰이다: 다시 회전하지 않고 r2 를 준다
+        assertEquals(r2, svc.reissue(r1).getRefreshToken());
+        assertEquals(r2, row.getToken());
+    }
+
+    @Test
+    void previousTokenTwoStepsBackAfterWaitingIsRejectedWithoutEndingTheSession() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        svc.reissue(r0);
+        rotateByOtherTabWhileWaiting();
+        // id 는 r0(바로 앞 토큰)으로 찾았지만, 잠근 뒤에는 두 번 전 토큰이다: 401 만 하고 행은 그대로
+        CustomException e = assertThrows(CustomException.class, () -> svc.reissue(r0));
+        assertFalse(e instanceof JwtService.RefreshReuseDetectedException);
+        verify(repo, never()).delete(any());
+    }
+
+    @Test
+    void locksTheRowOnlyByPrimaryKey() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        svc.reissue(r0);
+        svc.reissue(r1);
+        verify(repo, times(3)).findByIdForUpdate(11L);
     }
 
     @Test
