@@ -28,7 +28,9 @@ class DemoMemberReissueTest {
         MemberEntity m = MemberEntity.builder().id(7L).username("김민준").email(email).role(Role.ROLE_MEMBER).build();
         when(members.getById(7L)).thenReturn(m);
         RefreshToken row = RefreshToken.create(7L, provider.generateRefreshToken(m, new Date()), new Date(System.currentTimeMillis() + 604_800_000));
-        when(repo.findByTokenForUpdate(row.getToken())).thenReturn(Optional.of(row));
+        ReflectionTestUtils.setField(row, "id", 70L);
+        when(repo.findIdByToken(row.getToken())).thenReturn(Optional.of(70L));
+        when(repo.findByIdForUpdate(70L)).thenReturn(Optional.of(row));
         when(repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(7L)).thenReturn(java.util.List.of(row));
         JwtService s = new JwtService(provider, repo, members, new RefreshRotationGrace(repo, 0),
                 java.time.Clock.systemDefaultZone());

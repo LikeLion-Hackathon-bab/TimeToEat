@@ -43,10 +43,7 @@ class JwtServiceMultiDeviceTest {
             rows.put(id, rt);
             return rt;
         });
-        when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> rows.values().stream()
-                .filter(r -> r.getToken().equals(i.getArgument(0))).findFirst());
-        when(repo.findByPreviousTokenForUpdate(anyString(), any()))
-                .thenAnswer(i -> RefreshRowFakes.byPreviousToken(rows.values(), i.getArgument(0), i.getArgument(1)));
+        RefreshRowFakes.stubLookups(repo, rows::values);
         when(repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(anyLong())).thenAnswer(i -> rows.values().stream()
                 .filter(r -> r.getMemberId().equals(i.getArgument(0)))
                 .sorted(Comparator.comparing(RefreshToken::getId).reversed()).toList());

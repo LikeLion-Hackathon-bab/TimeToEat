@@ -116,13 +116,12 @@ public class JwtService {
         Long memberId = jwtProvider.getId(refreshToken);
         Date now = Date.from(clock.instant());
         // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
-        Optional<LockedSession> locked = lockSession(memberId, refreshToken, now);
-        if (locked.isEmpty()) {
-            revokeIfReplayed(memberId, refreshToken, now);
-            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
-        }
-        LockedSession session = locked.get();
+        LockedSession session = lockSession(memberId, refreshToken, now)
+                .orElseThrow(() -> new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN));
         RefreshToken stored = session.row();
+        if (session.match() == SessionMatch.REPLAYED) {
+            revokeReplayed(memberId, stored);
+        }
 
         // 행의 created_at = 그 기기에서 로그인한 시각(회전해도 바뀌지 않음)
         if (stored.getCreatedAt() != null && absoluteLifetimeDays > 0
@@ -145,7 +144,7 @@ public class JwtService {
         // 세션 번호는 회원 엔티티 값을 그대로 쓴다. 회원 행을 잠그면 안 된다: 여기는 refresh 행을 먼저 잠그고,
         // 모든 기기 로그아웃은 회원 행 → refresh 행 순서로 잠가 순서가 엇갈려 교착된다. refresh 행 잠금만으로
         // 전체 로그아웃의 삭제를 기다리게 되어, 옛 번호로 나간 토큰은 그 행과 함께 지워진다.
-        if (session.viaPreviousToken()) {
+        if (session.match() == SessionMatch.PREVIOUS_IN_GRACE) {
             // 유예 중인 이전 토큰: 회전하지 않고 이 기기의 지금 토큰을 다시 준다. 같은 쿠키로 여러 탭이 동시에
             // 갱신해도 모두 같은 토큰으로 모인다. 여기서 또 회전하면 먼저 나간 새 토큰이 바로 죽는다.
             return TokenDto.builder()
@@ -174,6 +173,7 @@ public class JwtService {
 
         Long memberId = jwtProvider.getId(refreshToken);
         lockSession(memberId, refreshToken, Date.from(clock.instant()))
+                .filter(s -> s.match() != SessionMatch.REPLAYED)
                 .ifPresent(s -> refreshTokenRepository.delete(s.row()));
     }
 
@@ -196,27 +196,46 @@ public class JwtService {
      * 회전된 토큰을 두 곳이 갖고 있다는 뜻이라 어느 쪽이 정상 사용자인지 모른다. 행을 지워 양쪽 모두 다시 로그인하게 한다.
      * 정상 사용자가 유예 뒤에 옛 쿠키로 오는 경우(응답 유실 뒤 오래 있다가 재시도)는 이미 그 세션을 쓸 수 없어 잃는 것이 없다.
      */
-    private void revokeIfReplayed(Long memberId, String token, Date now) {
-        Optional<RefreshToken> replayed = refreshTokenRepository.findReplayedForUpdate(token, now)
-                .filter(rt -> memberId.equals(rt.getMemberId()));
-        if (replayed.isEmpty()) return;
-        log.warn("refresh 토큰 재사용 감지: 기기 세션을 끝냅니다. memberId={} sessionId={}", memberId, replayed.get().getId());
-        refreshTokenRepository.delete(replayed.get());
+    private void revokeReplayed(Long memberId, RefreshToken replayed) {
+        log.warn("refresh 토큰 재사용 감지: 기기 세션을 끝냅니다. memberId={} sessionId={}", memberId, replayed.getId());
+        refreshTokenRepository.delete(replayed);
         throw new RefreshReuseDetectedException();
     }
 
-    /** 잠근 기기 행. viaPreviousToken 이면 쿠키의 토큰이 지금 토큰이 아니라 유예 중인 바로 앞 토큰이다. */
-    private record LockedSession(RefreshToken row, boolean viaPreviousToken) {}
+    /** 쿠키 토큰이 잠근 행의 무엇과 맞았는지. */
+    private enum SessionMatch {
+        /** 지금 토큰 */
+        CURRENT,
+        /** 유예 중인 바로 앞 토큰 */
+        PREVIOUS_IN_GRACE,
+        /** 유예가 지난 바로 앞 토큰(재사용) */
+        REPLAYED
+    }
+
+    /** 잠근 기기 행과 쿠키 토큰이 그 행의 무엇과 맞았는지. */
+    private record LockedSession(RefreshToken row, SessionMatch match) {}
 
     /**
-     * 쿠키의 토큰으로 이 기기의 행을 잠가 찾는다. 방금 회전돼 응답을 못 받은 이전 토큰(유예 안)이면 그 행을 찾는다.
+     * 쿠키의 토큰으로 이 기기의 행을 잠가 찾는다(#630).
+     * 1) 잠그지 않고 행 id 를 찾는다(지금 토큰, 없으면 바로 앞 토큰). 2) 그 행을 PK 로만 잠근다.
+     * 3) 잠근 뒤 최신 값으로 다시 맞춰 본다. 기다리는 동안 다른 요청이 회전했으면 결과가 바뀐다
+     *    (지금 토큰이었다가 유예 중인 앞 토큰이 되거나, 앞 토큰이었다가 두 번 전 토큰이 되어 없음).
+     * 색인 잠금을 잡지 않으므로, 행을 잡고 회전하는 요청과 서로 기다리는 일이 없다.
      * 행의 회원이 토큰의 회원과 다르면 없는 것으로 본다.
      */
     private Optional<LockedSession> lockSession(Long memberId, String token, Date now) {
-        Optional<RefreshToken> current = refreshTokenRepository.findByTokenForUpdate(token)
-                .filter(rt -> memberId.equals(rt.getMemberId()));
-        if (current.isPresent()) return current.map(rt -> new LockedSession(rt, false));
-        return rotationGrace.lockSuccessor(memberId, token, now).map(rt -> new LockedSession(rt, true));
+        Optional<Long> id = refreshTokenRepository.findIdByToken(token);
+        if (id.isEmpty()) id = refreshTokenRepository.findIdsByPreviousToken(token).stream().findFirst();
+        return id.flatMap(refreshTokenRepository::findByIdForUpdate)
+                .filter(rt -> memberId.equals(rt.getMemberId()))
+                .flatMap(rt -> {
+                    if (token.equals(rt.getToken())) return Optional.of(new LockedSession(rt, SessionMatch.CURRENT));
+                    return switch (rotationGrace.matchPrevious(rt, token, now)) {
+                        case IN_GRACE -> Optional.of(new LockedSession(rt, SessionMatch.PREVIOUS_IN_GRACE));
+                        case REPLAYED -> Optional.of(new LockedSession(rt, SessionMatch.REPLAYED));
+                        case NONE -> Optional.empty();
+                    };
+                });
     }
 
     public String getTokenFromBearer(String bearerToken) {
