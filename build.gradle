@@ -118,3 +118,4 @@ tasks.named('jacocoTestReport') {
         html.required = true
     }
 }
+// CI 캐시 측정용 임시 줄 1 (#640)
