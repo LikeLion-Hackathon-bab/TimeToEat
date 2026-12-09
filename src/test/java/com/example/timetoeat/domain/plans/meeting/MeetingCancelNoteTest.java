@@ -4,6 +4,7 @@ import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.notification.service.MemberNames;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingCancelled;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind;
@@ -46,7 +47,7 @@ class MeetingCancelNoteTest {
         when(host.getUsername()).thenReturn("박서연");
         when(members.findById(1L)).thenReturn(Optional.of(host));
         var notifications = mock(NotificationCommandService.class);
-        var recorder = new NotificationTriggerRecorder(notifications, members, mock(ArticleTagRepository.class),
+        var recorder = new NotificationTriggerRecorder(notifications, new MemberNames(members), mock(ArticleTagRepository.class),
                 mock(ArticleRepository.class), jdbc, Clock.systemDefaultZone());
 
         recorder.onCancelled(new MeetingCancelled(RoomKind.INVITATION_GROUP, 5L, 1L, false, List.of(1L, 2L, 3L), note));

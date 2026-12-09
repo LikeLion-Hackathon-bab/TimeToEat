@@ -44,7 +44,7 @@ class NotificationTriggerRecorderMeetingTest {
         when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("가람").build()));
         // 11:30 KST: 12:30 약속의 1시간 안쪽
         Clock clock = Clock.fixed(AT.minusHours(1).atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
-        recorder = new NotificationTriggerRecorder(notifications, members, mock(ArticleTagRepository.class),
+        recorder = new NotificationTriggerRecorder(notifications, new MemberNames(members), mock(ArticleTagRepository.class),
                 mock(ArticleRepository.class), jdbc, clock);
 
         when(jdbc.queryForList(startsWith("select member_id, location, expired_at from post where id=?"), eq(9L)))
