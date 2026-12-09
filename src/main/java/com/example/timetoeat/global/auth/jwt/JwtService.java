@@ -14,8 +14,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 
 import static com.example.timetoeat.global.auth.jwt.JwtProvider.BEARER_PREFIX;
 
@@ -27,6 +30,7 @@ public class JwtService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final MemberService memberService;
     private final RefreshRotationGrace rotationGrace;
+    private final Clock clock;
     /** 시연 기간. 시연 회원의 refresh 는 시연이 닫히면 거절한다(리뷰 D1). 없으면 닫힘으로 본다. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.timetoeat.global.auth.demo.DemoLoginWindow demoWindow;
@@ -58,7 +62,7 @@ public class JwtService {
         Integer lockedVersion = refreshTokenRepository.lockSessionVersion(memberId);
         int sessionVersion = lockedVersion != null ? lockedVersion : memberEntity.getSessionVersion();
 
-        Date now = new Date();
+        Date now = Date.from(clock.instant());
         TokenDto tokenDto = jwtProvider.issueToken(memberEntity, now, sessionVersion);
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
@@ -66,9 +70,7 @@ public class JwtService {
         refreshTokenRepository.save(RefreshToken.create(memberId, tokenDto.getRefreshToken(), refreshExp));
         List<RefreshToken> sessions = refreshTokenRepository.findAllByMemberIdOrderByUpdatedAtDescIdDesc(memberId);
         if (sessions.size() > MAX_SESSIONS_PER_MEMBER) {
-            List<RefreshToken> stale = sessions.subList(MAX_SESSIONS_PER_MEMBER, sessions.size());
-            stale.forEach(rt -> rotationGrace.forgetRow(rt.getId()));
-            refreshTokenRepository.deleteAllInBatch(stale);
+            refreshTokenRepository.deleteAllInBatch(sessions.subList(MAX_SESSIONS_PER_MEMBER, sessions.size()));
         }
 
         return tokenDto;
@@ -106,15 +108,15 @@ public class JwtService {
         }
 
         Long memberId = jwtProvider.getId(refreshToken);
-        Date now = new Date();
+        Date now = Date.from(clock.instant());
         // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
-        RefreshToken stored = lockSession(memberId, refreshToken, now.getTime())
+        LockedSession session = lockSession(memberId, refreshToken, now)
                 .orElseThrow(() -> new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN));
+        RefreshToken stored = session.row();
 
         // 행의 created_at = 그 기기에서 로그인한 시각(회전해도 바뀌지 않음)
         if (stored.getCreatedAt() != null && absoluteLifetimeDays > 0
-                && stored.getCreatedAt().isBefore(java.time.LocalDateTime.now().minusDays(absoluteLifetimeDays))) {
-            rotationGrace.forgetRow(stored.getId());
+                && stored.getCreatedAt().isBefore(LocalDateTime.now(clock).minusDays(absoluteLifetimeDays))) {
             refreshTokenRepository.delete(stored);
             throw new SessionTooOldException();
         }
@@ -133,15 +135,18 @@ public class JwtService {
         // 세션 번호는 회원 엔티티 값을 그대로 쓴다. 회원 행을 잠그면 안 된다: 여기는 refresh 행을 먼저 잠그고,
         // 모든 기기 로그아웃은 회원 행 → refresh 행 순서로 잠가 순서가 엇갈려 교착된다. refresh 행 잠금만으로
         // 전체 로그아웃의 삭제를 기다리게 되어, 옛 번호로 나간 토큰은 그 행과 함께 지워진다.
-        TokenDto tokenDto = jwtProvider.issueToken(member, now);
-        Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
-
-        String previous = stored.getToken();
-        stored.refresh(tokenDto.getRefreshToken(), refreshExp);
-        if (!previous.equals(tokenDto.getRefreshToken())) {
-            rotationGrace.remember(memberId, stored.getId(), previous, now.getTime());
+        if (session.viaPreviousToken()) {
+            // 유예 중인 이전 토큰: 회전하지 않고 이 기기의 지금 토큰을 다시 준다. 같은 쿠키로 여러 탭이 동시에
+            // 갱신해도 모두 같은 토큰으로 모인다. 여기서 또 회전하면 먼저 나간 새 토큰이 바로 죽는다.
+            return TokenDto.builder()
+                    .accessToken(jwtProvider.generateAccessToken(member, now))
+                    .refreshToken(stored.getToken())
+                    .refreshTokenMaxAge((int) Math.max(0, stored.getExpiredAt().getTime() - now.getTime()))
+                    .build();
         }
-
+        TokenDto tokenDto = jwtProvider.issueToken(member, now);
+        stored.rotate(tokenDto.getRefreshToken(), jwtProvider.getRefreshTokenExpiration(now),
+                rotationGrace.previousValidUntil(now));
         return tokenDto;
     }
 
@@ -158,10 +163,8 @@ public class JwtService {
         }
 
         Long memberId = jwtProvider.getId(refreshToken);
-        lockSession(memberId, refreshToken, System.currentTimeMillis()).ifPresent(rt -> {
-            rotationGrace.forgetRow(rt.getId());
-            refreshTokenRepository.delete(rt);
-        });
+        lockSession(memberId, refreshToken, Date.from(clock.instant()))
+                .ifPresent(s -> refreshTokenRepository.delete(s.row()));
     }
 
     /**
@@ -178,17 +181,18 @@ public class JwtService {
         }
     }
 
+    /** 잠근 기기 행. viaPreviousToken 이면 쿠키의 토큰이 지금 토큰이 아니라 유예 중인 바로 앞 토큰이다. */
+    private record LockedSession(RefreshToken row, boolean viaPreviousToken) {}
+
     /**
      * 쿠키의 토큰으로 이 기기의 행을 잠가 찾는다. 방금 회전돼 응답을 못 받은 이전 토큰(유예 안)이면 그 행을 찾는다.
      * 행의 회원이 토큰의 회원과 다르면 없는 것으로 본다.
      */
-    private java.util.Optional<RefreshToken> lockSession(Long memberId, String token, long nowMillis) {
-        java.util.Optional<RefreshToken> row = refreshTokenRepository.findByTokenForUpdate(token);
-        if (row.isEmpty()) {
-            row = rotationGrace.successorRow(memberId, token, nowMillis)
-                    .flatMap(refreshTokenRepository::findByIdForUpdate);
-        }
-        return row.filter(rt -> memberId.equals(rt.getMemberId()));
+    private Optional<LockedSession> lockSession(Long memberId, String token, Date now) {
+        Optional<RefreshToken> current = refreshTokenRepository.findByTokenForUpdate(token)
+                .filter(rt -> memberId.equals(rt.getMemberId()));
+        if (current.isPresent()) return current.map(rt -> new LockedSession(rt, false));
+        return rotationGrace.lockSuccessor(memberId, token, now).map(rt -> new LockedSession(rt, true));
     }
 
     public String getTokenFromBearer(String bearerToken) {

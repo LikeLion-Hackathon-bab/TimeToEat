@@ -19,9 +19,17 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long
     @Query("select rt from RefreshToken rt where rt.token = :token")
     Optional<RefreshToken> findByTokenForUpdate(@Param("token") String token);
 
+    /**
+     * 방금 회전돼 응답을 못 받은 이전 토큰(유예 안)이면 그 토큰이 속한 기기 행을 잠가 찾는다.
+     * 같은 쿠키로 동시에 온 갱신은 findByTokenForUpdate 에서 앞 요청의 커밋을 기다린 뒤 여기로 온다.
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select rt from RefreshToken rt where rt.id = :id")
-    Optional<RefreshToken> findByIdForUpdate(@Param("id") Long id);
+    @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
+    Optional<RefreshToken> findByPreviousTokenForUpdate(@Param("token") String token, @Param("now") Date now);
+
+    /** 잠그지 않고 유예 중인 이전 토큰의 행을 찾는다(재인증 확인용). */
+    @Query("select rt from RefreshToken rt where rt.previousToken = :token and rt.previousValidUntil > :now")
+    Optional<RefreshToken> findByPreviousToken(@Param("token") String token, @Param("now") Date now);
 
     /**
      * 최근 사용 순. 기기 수 상한을 넘으면 뒤쪽(오래 안 쓴 기기)부터 지운다.
