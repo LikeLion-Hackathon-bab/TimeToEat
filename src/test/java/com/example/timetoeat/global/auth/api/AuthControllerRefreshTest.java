@@ -23,8 +23,9 @@ class AuthControllerRefreshTest {
     @BeforeEach
     void setUp() {
         JwtProvider provider = new JwtProvider("0123456789abcdef0123456789abcdef0123456789abcdef");
-        JwtService svc = new JwtService(provider, mock(RefreshTokenRepository.class), mock(MemberService.class),
-                new RefreshRotationGrace(0));
+        RefreshTokenRepository repo = mock(RefreshTokenRepository.class);
+        JwtService svc = new JwtService(provider, repo, mock(MemberService.class),
+                new RefreshRotationGrace(repo, 0), java.time.Clock.systemDefaultZone());
         mvc = MockMvcBuilders.standaloneSetup(new AuthController(svc))
                 .setControllerAdvice(new CustomExceptionHandler()).build();
     }

@@ -10,10 +10,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -23,6 +27,7 @@ class JwtServiceReissueTest {
     private RefreshTokenRepository repo;
     private MemberService members;
     private RefreshToken row;
+    private RefreshRowFakes.MutableClock clock;
 
     @BeforeEach
     void setUp() {
@@ -38,21 +43,63 @@ class JwtServiceReissueTest {
         ReflectionTestUtils.setField(row, "id", 11L);
         // 실제 DB처럼 현재 토큰으로만 행을 찾는다
         when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> Optional.of(row).filter(r -> r.getToken().equals(i.getArgument(0))));
-        when(repo.findByIdForUpdate(11L)).thenReturn(Optional.of(row));
+        when(repo.findByPreviousTokenForUpdate(anyString(), any()))
+                .thenAnswer(i -> RefreshRowFakes.byPreviousToken(List.of(row), i.getArgument(0), i.getArgument(1)));
+        clock = new RefreshRowFakes.MutableClock(Instant.now());
     }
 
     private JwtService service(long graceMs) {
-        return new JwtService(provider, repo, members, new RefreshRotationGrace(graceMs));
+        return new JwtService(provider, repo, members, new RefreshRotationGrace(repo, graceMs), clock);
     }
 
     @Test
-    void previousTokenIsAcceptedOnceWithinGrace() {
+    void previousTokenWithinGraceGetsTheCurrentToken() {
         JwtService svc = service(30_000);
         String r0 = row.getToken();
         String r1 = svc.reissue(r0).getRefreshToken(); // 응답 유실: 브라우저는 r1을 받지 못함
         assertNotEquals(r0, r1);
-        String r2 = svc.reissue(r0).getRefreshToken(); // 새로고침 후 쿠키의 r0로 재시도
-        assertEquals(r2, row.getToken());
+        var retried = svc.reissue(r0); // 새로고침 후 쿠키의 r0로 재시도
+        assertEquals(r1, retried.getRefreshToken(), "다시 회전하지 않고 지금 토큰을 준다");
+        assertEquals(r1, row.getToken());
+        assertNotNull(retried.getAccessToken());
+        assertTrue(retried.getRefreshTokenMaxAge() > 604_000_000, "쿠키 수명은 행의 남은 기간");
+    }
+
+    @Test
+    void manyTabsWithTheSameOldCookieAllGetTheSameToken() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        // 예전 메모리 방식은 재시도마다 다시 회전해서, 먼저 나간 r1 이 바로 죽을 수 있었다
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        assertNotEquals(r1, svc.reissue(r1).getRefreshToken(), "지금 토큰으로 오면 평소처럼 회전");
+    }
+
+    @Test
+    void previousTokenIsRejectedAfterGrace() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        svc.reissue(r0);
+        clock.advance(Duration.ofSeconds(31));
+        assertThrows(CustomException.class, () -> svc.reissue(r0));
+    }
+
+    @Test
+    void tokenTwoRotationsBackIsRejected() {
+        JwtService svc = service(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        svc.reissue(r1);
+        assertThrows(CustomException.class, () -> svc.reissue(r0));
+    }
+
+    @Test
+    void graceSurvivesANewServiceInstance() {
+        String r0 = row.getToken();
+        String r1 = service(30_000).reissue(r0).getRefreshToken();
+        // 서버 재시작: 새 인스턴스에는 메모리 상태가 없다. 유예는 행에 있다
+        assertEquals(r1, service(30_000).reissue(r0).getRefreshToken());
     }
 
     @Test

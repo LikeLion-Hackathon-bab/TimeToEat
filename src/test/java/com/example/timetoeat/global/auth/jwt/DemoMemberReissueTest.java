@@ -30,7 +30,8 @@ class DemoMemberReissueTest {
         RefreshToken row = RefreshToken.create(7L, provider.generateRefreshToken(m, new Date()), new Date(System.currentTimeMillis() + 604_800_000));
         when(repo.findByTokenForUpdate(row.getToken())).thenReturn(Optional.of(row));
         when(repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(7L)).thenReturn(java.util.List.of(row));
-        JwtService s = new JwtService(provider, repo, members, new RefreshRotationGrace(0));
+        JwtService s = new JwtService(provider, repo, members, new RefreshRotationGrace(repo, 0),
+                java.time.Clock.systemDefaultZone());
         ReflectionTestUtils.setField(s, "demoWindow", window);
         return s;
     }
