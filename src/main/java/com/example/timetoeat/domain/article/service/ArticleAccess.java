@@ -79,13 +79,25 @@ public class ArticleAccess {
     }
 
     /**
-     * 글쓴이만 하는 일(고치기·지우기·공개 범위·메뉴 고르기). 볼 수 없는 글(숨긴 글 포함)은 없는 글과 같은 404,
-     * 보이지만 남의 글이면 403. 글쓴이는 숨긴 글도 그대로 다룰 수 있다.
+     * 글쓴이만 하는 일(지우기·공개 범위·메뉴 후보 보기). 볼 수 없는 글(숨긴 글 포함)은 없는 글과 같은 404,
+     * 보이지만 남의 글이면 403. 글쓴이는 숨긴 글도 지우거나 나만 보기로 돌릴 수 있다.
+     * 글 내용을 바꾸는 일은 requireAuthorCanChange 를 쓴다.
      */
     public void requireAuthor(Long viewerId, Article article) {
         if (article.isAuthoredBy(viewerId)) return;
         requireView(viewerId, article);
         throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+    }
+
+    /**
+     * 글쓴이가 글 내용(사진·끼니·식당·태그·고른 메뉴)을 바꾸는 일. requireAuthor 에 더해, 숨긴 글이면
+     * 글쓴이에게도 ARTICLE_HIDDEN(404)으로 막는다. 숨긴 댓글 고치기를 막는 것과 같은 이유다:
+     * 숨긴 뒤 내용을 바꾸면 관리자가 보는 글이 숨길 때와 달라져 복구·이의 제기 판단이 흐려진다.
+     * 숨김을 풀면 다시 고칠 수 있다. 글 행을 잠근 뒤에 한 번 더 불러야 잠그는 사이 숨긴 경우도 막는다.
+     */
+    public void requireAuthorCanChange(Long viewerId, Article article) {
+        requireAuthor(viewerId, article);
+        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_HIDDEN);
     }
 
     /** 글을 볼 수 있는지. 알림처럼 받는 사람이 글을 볼 수 있을 때만 보내야 하는 곳에서도 쓴다. */

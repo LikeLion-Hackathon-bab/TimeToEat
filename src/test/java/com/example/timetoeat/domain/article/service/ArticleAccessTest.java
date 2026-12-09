@@ -130,6 +130,27 @@ class ArticleAccessTest {
     }
 
     @Test
+    void 숨긴_글은_글쓴이도_내용을_바꾸지_못한다() {
+        Article a = hidden();
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+        // 다른 회원에게는 지금처럼 없는 글과 같은 404
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+    }
+
+    @Test
+    void 보이는_내_글은_내용을_바꾸고_남의_글은_403() {
+        Article a = article();
+        when(a.isAuthoredBy(AUTHOR)).thenReturn(true);
+        assertDoesNotThrow(() -> access.requireAuthorCanChange(AUTHOR, a));
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(FRIEND, a));
+        assertEquals(ArticleErrorCode.NO_PERMISSION, e.getBaseError());
+    }
+
+    @Test
     void 글쓴이_전용_동작은_보이는_남의_글이면_403_볼_수_없으면_404() {
         Article a = article();
         CustomException e = assertThrows(CustomException.class, () -> access.requireAuthor(FRIEND, a));
