@@ -3,12 +3,12 @@ package com.example.timetoeat.global.auth.jwt;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.global.error.GlobalErrorCode;
 import com.example.timetoeat.global.error.exception.CustomException;
+import com.example.timetoeat.global.util.EvictableTtlCache;
 import io.jsonwebtoken.Claims;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
@@ -22,15 +22,10 @@ import java.util.function.LongSupplier;
  */
 @Component
 public class SessionVersionGuard {
-    private record Entry(int version, long at) {}
+    private static final int MAX_ENTRIES = 10_000;
 
     private final MemberJpaRepository memberRepo;
-    private final long ttlMs;
-    private final LongSupplier clock;
-    private final ConcurrentHashMap<Long, Entry> cache = new ConcurrentHashMap<>();
-    /** evict 할 때마다 오른다. DB 를 읽는 사이 evict 가 있었으면 읽은 값(옛 번호일 수 있음)을 담지 않는다. */
-    private final java.util.concurrent.atomic.AtomicLong evictions = new java.util.concurrent.atomic.AtomicLong();
-    private static final int MAX_ENTRIES = 10_000;
+    private final EvictableTtlCache<Long, Integer> cache;
 
     @Autowired
     public SessionVersionGuard(MemberJpaRepository memberRepo,
@@ -40,8 +35,7 @@ public class SessionVersionGuard {
 
     public SessionVersionGuard(MemberJpaRepository memberRepo, long ttlMs, LongSupplier clock) {
         this.memberRepo = memberRepo;
-        this.ttlMs = ttlMs;
-        this.clock = clock;
+        this.cache = new EvictableTtlCache<>(ttlMs, MAX_ENTRIES, clock);
     }
 
     /**
@@ -58,9 +52,7 @@ public class SessionVersionGuard {
 
     /** 번호를 올린 트랜잭션이 커밋된 뒤 부른다. 다음 요청부터 새 번호를 본다. */
     public void evict(Long memberId) {
-        if (memberId == null) return;
-        evictions.incrementAndGet();
-        cache.remove(memberId);
+        cache.evict(memberId);
     }
 
     static int tokenVersion(Claims claims) {
@@ -72,16 +64,6 @@ public class SessionVersionGuard {
     }
 
     Integer currentVersion(Long memberId) {
-        if (memberId == null) return null;
-        long now = clock.getAsLong();
-        Entry e = cache.get(memberId);
-        if (e != null && now - e.at() < ttlMs) return e.version();
-        long seen = evictions.get();
-        Integer version = memberRepo.findSessionVersionById(memberId).orElse(null);
-        if (version != null && ttlMs > 0 && evictions.get() == seen) {
-            if (cache.size() >= MAX_ENTRIES) cache.clear();
-            cache.put(memberId, new Entry(version, now));
-        }
-        return version;
+        return cache.get(memberId, memberRepo::findSessionVersionById);
     }
 }
