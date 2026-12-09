@@ -57,7 +57,7 @@ class JwtServiceReissueTest {
         assertNotEquals(r0, r1);
         var retried = svc.reissue(r0); // 새로고침 후 쿠키의 r0로 재시도
         assertEquals(r1, retried.getRefreshToken(), "다시 회전하지 않고 지금 토큰을 준다");
-        assertEquals(r1, row.getToken());
+        assertTrue(row.isCurrent(r1));
         assertNotNull(retried.getAccessToken());
         assertTrue(retried.getRefreshTokenMaxAge() > 604_000_000, "쿠키 수명은 행의 남은 기간");
     }
@@ -77,7 +77,7 @@ class JwtServiceReissueTest {
     private String rotateByOtherTabWhileWaiting() {
         String r2 = provider.generateRefreshToken(members.getById(2L), new Date(clock.millis() + 1_000));
         when(repo.findByIdForUpdate(11L)).thenAnswer(i -> {
-            if (!row.getToken().equals(r2)) {
+            if (!row.isCurrent(r2)) {
                 row.rotate(r2, new Date(clock.millis() + 604_800_000), new Date(clock.millis() + 30_000));
             }
             return Optional.of(row);
@@ -92,7 +92,7 @@ class JwtServiceReissueTest {
         String r2 = rotateByOtherTabWhileWaiting();
         // id 는 r1 로 찾았지만 잠근 행에서는 r1 이 유예 중인 앞 토큰이다: 다시 회전하지 않고 r2 를 준다
         assertEquals(r2, svc.reissue(r1).getRefreshToken());
-        assertEquals(r2, row.getToken());
+        assertTrue(row.isCurrent(r2));
     }
 
     @Test

@@ -37,7 +37,7 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
     private Login login(MemberEntity m, int minutesAgo) {
         var tokens = jwt.issueToken(m, new Date());
         sessions.save(RefreshToken.create(m.getId(), tokens.getRefreshToken(), new Date(System.currentTimeMillis() + 3_600_000)));
-        jdbc.update("update refresh_token set created_at = ? where token = ?",
+        jdbc.update("update refresh_token set created_at = ? where token_hash = sha2(?, 256)",
                 LocalDateTime.now().minusMinutes(minutesAgo), tokens.getRefreshToken());
         return new Login(tokens.getAccessToken(), tokens.getRefreshToken());
     }
