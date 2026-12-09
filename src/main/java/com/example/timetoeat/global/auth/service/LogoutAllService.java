@@ -12,8 +12,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.example.timetoeat.global.event.AfterCommit;
+import com.example.timetoeat.global.event.AfterCommit.NoTransaction;
 
 /**
  * 모든 기기에서 로그아웃한다. 휴대폰을 잃어버렸거나 남의 기기에 로그인을 두고 왔을 때 쓴다.
@@ -47,15 +47,6 @@ public class LogoutAllService {
         log.info("logout-all memberId={} pushTokens={}", memberId, pushTokens);
 
         // 커밋 전에 캐시를 비우면 그 사이 요청이 옛 번호를 다시 담을 수 있다
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    sessionVersionGuard.evict(memberId);
-                }
-            });
-        } else {
-            sessionVersionGuard.evict(memberId);
-        }
+        AfterCommit.run(NoTransaction.RUN_NOW, () -> sessionVersionGuard.evict(memberId));
     }
 }
