@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.invitation.group;
 
+import com.example.timetoeat.domain.block.service.BlockQueryService;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
 import com.example.timetoeat.domain.invitation.adap.out.persistence.InvitationRepository;
 import com.example.timetoeat.domain.invitation.application.port.out.LoadInvitation;
@@ -61,12 +62,14 @@ public class GroupInvitationService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final Duration responseTime;
+    private final BlockQueryService blocks;
 
     public GroupInvitationService(GroupInvitationStore store, InvitationRepository invitations, LoadInvitation loadInvitation,
                                   SaveInvitation saveInvitation, PublishEventPort publish, FriendDirectory friends,
                                   ParticipationInfoService profiles, RecentMenuService menus, MatchingPostService socket,
                                   ApplicationEventPublisher events, Clock clock,
-                                  @Value("${invitation.response-hours:24}") long responseHours) {
+                                  @Value("${invitation.response-hours:24}") long responseHours,
+                                  BlockQueryService blocks) {
         this.store = store;
         this.invitations = invitations;
         this.loadInvitation = loadInvitation;
@@ -79,6 +82,7 @@ public class GroupInvitationService {
         this.events = events;
         this.clock = clock;
         this.responseTime = Duration.ofHours(responseHours);
+        this.blocks = blocks;
     }
 
     // ---------- 보내기
@@ -138,6 +142,19 @@ public class GroupInvitationService {
     /** 초대가 그룹 소속이면 그룹 행을 잠근다. 수락·거절·취소 맨 앞에서 부른다(잠금 순서: 그룹 → 초대). */
     public Optional<Group> lockGroupOf(long invitationId) {
         return store.lockOfInvitation(invitationId);
+    }
+
+    /**
+     * 수락 직전에 부른다(그룹 행을 잠근 뒤). 이미 수락한 사람 중 나와 차단 관계(어느 쪽이든)인 사람이 있으면
+     * 409 INVITATION_GROUP_UNAVAILABLE. 공고 참여(참여자 중 차단 관계면 409)와 같은 원칙이다.
+     * 누구와, 어느 쪽이 차단했는지는 말하지 않는다. 보낸 사람에게는 아무것도 알리지 않는다(그 사람 초대는 대기 그대로).
+     * 보낼 때는 막지 않는다. 막으면 보낸 사람이 받는 사람끼리의 차단을 알게 된다.
+     */
+    public void requireNoBlockWithAccepted(Group group, long member) {
+        var blocked = blocks.blockedEitherWay(member);
+        if (blocked.isEmpty()) return;
+        if (store.approvedInviteesLocked(group.id()).stream().anyMatch(blocked::contains))
+            throw new CustomException(InvitationErrorCode.GROUP_UNAVAILABLE);
     }
 
     /**

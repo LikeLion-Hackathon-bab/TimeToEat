@@ -18,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.timetoeat.global.auth.LoginMemberId;
+import com.example.timetoeat.global.ratelimit.ActionLimiter;
+import com.example.timetoeat.global.ratelimit.ActionType;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -33,6 +35,7 @@ public class ArticleCommandController {
 
     private final ArticleCommandService articleCommandService;
     private final com.example.timetoeat.domain.article.service.ArticleEditService articleEditService;
+    private final ActionLimiter actionLimiter;
 
     // 게시글 업로드
     @PostMapping
@@ -150,10 +153,30 @@ public class ArticleCommandController {
     public ResponseEntity<Long> addComment(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody CreateCommentRequest createCommentRequest,
-            @LoginMemberId Long meId
+            @LoginMemberId Long meId,
+            // 선택. 글쓰기와 같은 형식. 응답을 못 받아 다시 보낼 때 같은 값을 보내면 댓글이 하나만 생긴다.
+            @RequestHeader(value = IDEMPOTENCY_KEY, required = false)
+            @Pattern(regexp = CreateArticleRequest.IDEMPOTENCY_KEY_PATTERN, message = "Idempotency-Key 형식이 올바르지 않습니다.")
+            String idempotencyKey
     ) {
 
-        Long id = articleCommandService.addComment(articleId, meId, createCommentRequest);
+        // 같은 키로 다시 보낸 요청은 횟수를 세지 않고 처음 댓글을 돌려준다(다른 글·부모면 422)
+        if (idempotencyKey != null) {
+            var replay = articleCommandService.findCommentReplay(meId, idempotencyKey, articleId,
+                    createCommentRequest.getParentCommentId());
+            if (replay.isPresent()) return ResponseEntity.status(HttpStatus.CREATED).body(replay.get());
+        }
+        // 댓글마다 글쓴이에게 알림이 간다. 회원마다 1분 20개·24시간 300개까지(429 COMMENT_TOO_MANY)
+        actionLimiter.check(ActionType.COMMENT, meId);
+        Long id;
+        try {
+            id = articleCommandService.addComment(articleId, meId, createCommentRequest, idempotencyKey);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 키의 요청이 동시에 와서 늦은 쪽이 유일 키에 걸렸다. 먼저 저장된 댓글을 돌려준다(다른 글·부모면 422).
+            if (idempotencyKey == null) throw e;
+            id = articleCommandService.findCommentReplay(meId, idempotencyKey, articleId,
+                    createCommentRequest.getParentCommentId()).orElseThrow(() -> e);
+        }
 
         return ResponseEntity.status(HttpStatus.CREATED).body(id);
     }

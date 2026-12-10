@@ -104,7 +104,10 @@ public class FoodInferenceRunner {
     private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
         try {
             mark(articleId, imageUrl, MealAnalysisStatus.PROCESSING);
-            inferAndSave(articleId, authorId, imageUrl, mealAtKst);
+            AiCallLog.withAttempt(tried + 1, () -> {
+                inferAndSave(articleId, authorId, imageUrl, mealAtKst);
+                return null;
+            });
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
@@ -123,7 +126,8 @@ public class FoodInferenceRunner {
         } catch (Exception ex) {
             if (tried < retryDelays.size()) {
                 long delay = retryDelays.get(tried);
-                log.warn("AI inference failed (try {}), retry in {}ms. articleId={} msg={}", tried + 1, delay, articleId, ex.toString());
+                // 예외 메시지에는 food-ai 내부 주소가 들어 있어 짧은 이유만 남긴다(AiFailureReason)
+                log.warn("AI inference failed (try {}), retry in {}ms. articleId={} reason={}", tried + 1, delay, articleId, AiFailureReason.of(ex));
                 try {
                     executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException shuttingDown) {
@@ -131,7 +135,8 @@ public class FoodInferenceRunner {
                     mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 }
             } else {
-                log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
+                log.warn("AI inference failed {} times, give up here. articleId={} reason={}", tried + 1, articleId, AiFailureReason.of(ex));
+                log.debug("AI inference last failure. articleId={}", articleId, ex);
                 // 재시도 큐가 있어도 지금은 실패로 보인다. 큐에서 성공하면 SUCCEEDED 로 바뀐다
                 mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));
@@ -172,6 +177,11 @@ public class FoodInferenceRunner {
                 log.debug("temp image delete failed: {}", image);
             }
         }
+    }
+
+    /** 재시도 큐에서 처음 다시 할 때의 시도 번호(ai_call attempt). 여기서 한 시도(1 + 재시도 수) 다음이다. */
+    public int firstQueueAttempt() {
+        return retryDelays.size() + 2;
     }
 
     /** 인식이 꺼져 있어 돌리지 않은 글. */

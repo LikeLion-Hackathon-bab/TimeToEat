@@ -3,8 +3,7 @@ package com.example.timetoeat.domain.plans.meeting;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.List;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import com.example.timetoeat.global.security.InternalKeys;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import com.example.timetoeat.global.auth.LoginMemberId;
@@ -16,17 +15,21 @@ import com.example.timetoeat.global.common.ApiResponse;
 @RequestMapping("/api/v1/meetings")
 class MeetingController {
     private final MeetingService service;
+    /** Socket → Spring 방향 키(SOCKET_TO_SPRING_KEY)와 옮기는 동안 함께 받는 예전 키(ROOM_RESULT_KEY). */
     private final String key;
+    private final String legacyKey;
     private final RoomEntryService roomEntry;
     private final MeetingCancelService cancels;
     private final MeetingAttendanceService attendance;
     MeetingController(MeetingService service, RoomEntryService roomEntry, MeetingCancelService cancels,
-                      MeetingAttendanceService attendance, @Value("${ROOM_RESULT_KEY:}") String key) {
+                      MeetingAttendanceService attendance, @Value("${SOCKET_TO_SPRING_KEY:}") String key,
+                      @Value("${ROOM_RESULT_KEY:}") String legacyKey) {
         this.service = service;
         this.roomEntry = roomEntry;
         this.cancels = cancels;
         this.attendance = attendance;
         this.key = key;
+        this.legacyKey = legacyKey;
     }
     /**
      * restaurant: 대체 글자(사람이 적은 식당 이름, 없으면 '{메뉴} 식당').
@@ -43,7 +46,7 @@ class MeetingController {
                 .body(ApiResponse.builder().code("HTTP_409").message(e.message).data(e.stored).build());
     }
     private void requireRoomKey(String provided) {
-        if (key.isBlank() || !MessageDigest.isEqual(key.getBytes(StandardCharsets.UTF_8), provided.getBytes(StandardCharsets.UTF_8)))
+        if (!InternalKeys.matches(provided, key, legacyKey))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
     @PostMapping("/{id}/result")
