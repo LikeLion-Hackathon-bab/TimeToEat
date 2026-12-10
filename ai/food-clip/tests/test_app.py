@@ -1,5 +1,7 @@
 import asyncio
+import hashlib
 import io
+import re
 import threading
 import time
 
@@ -51,7 +53,9 @@ def test_infer_matches_food_ai_contract():
         r = c.post("/v1/infer", data={"user_id": "7"}, files={"image": ("a.jpg", _png(), "image/jpeg")})
     assert r.status_code == 200
     j = r.json()
-    assert set(j) == {"request_id", "user_id", "decided", "candidates", "all_detections", "inference_time_ms"}
+    # 예전 필드는 그대로 두고 model_version·items 만 더한다
+    assert set(j) == {"request_id", "user_id", "decided", "candidates", "all_detections", "inference_time_ms",
+                      "model_version", "items"}
     assert j["user_id"] == "7"
     assert j["decided"]["code"] == appmod.CODES[0] and j["decided"]["label"] == "쌀밥"
     assert 1 <= len(j["candidates"]) <= 3
@@ -214,3 +218,125 @@ def test_default_threshold_is_0_7():
     assert decided is None and [c["code"] for c in cands] == ["a", "b", "c"]
     decided, _ = decide(np.array([0.72, 0.2, 0.08]), ["a", "b", "c"], ["A", "B", "C"])
     assert decided["code"] == "a"
+
+
+NOODLE = appmod.CODES.index("02011010")  # 라면(면 대분류, 쌀밥과 다름)
+
+
+class BatchEncoder:
+    """운영 SiglipEncoder 처럼 encode·batch 가 있는 가짜. 전체 사진 = 쌀밥, 창 = crop_emb, 밀집 = dense."""
+    def __init__(self, whole=0, crop=NOODLE, dense=None):
+        self.whole = appmod.TEXT[whole].copy() if isinstance(whole, int) else whole
+        self.crop = appmod.TEXT[crop].copy() if isinstance(crop, int) else crop
+        self.dense = dense
+        self.calls = []
+
+    def __call__(self, img):
+        self.calls.append("call")
+        return self.whole.copy()
+
+    def encode(self, img, dense=False):
+        self.calls.append("encode")
+        return self.whole.copy(), (self.dense if dense else None)
+
+    def batch(self, imgs):
+        self.calls.append(("batch", [i.size for i in imgs]))
+        return np.stack([self.crop] * len(imgs))
+
+
+def _infer(enc, img=None):
+    appmod.app.state.encoder = enc
+    b = io.BytesIO(); (img or Image.new("RGB", (400, 300), (200, 100, 50))).save(b, "PNG")
+    with TestClient(appmod.app) as c:
+        r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.png", b.getvalue(), "image/png")})
+    assert r.status_code == 200
+    return r.json()
+
+
+def test_model_version_format():
+    sha = hashlib.sha256((appmod.DATA / "text_emb.npy").read_bytes()).hexdigest()[:8]
+    assert appmod.MODEL_VERSION == f"siglip-base-patch16-256-multilingual@8952a4e+labels.{sha}+rules.2"
+    assert re.fullmatch(r"[\w.-]+@[0-9a-f]{7}\+labels\.[0-9a-f]{8}\+rules\.\w+", appmod.MODEL_VERSION)
+    assert len(appmod.MODEL_VERSION) <= 120  # Spring meal_suggestion.model_version VARCHAR(120)
+    j = _infer(BatchEncoder())
+    assert j["model_version"] == appmod.MODEL_VERSION
+    with client() as c:
+        assert c.get("/healthz").json()["model_version"] == appmod.MODEL_VERSION
+
+
+def test_items_main_first_then_other_menus():
+    enc = BatchEncoder()
+    j = _infer(enc)
+    assert j["decided"]["code"] == appmod.CODES[0]
+    assert [i["code"] for i in j["items"]] == [appmod.CODES[0], appmod.CODES[NOODLE]]
+    main, other = j["items"]
+    assert main["main"] is True and main["bbox"] == [0, 0, 400, 300] and main["label"] == "쌀밥"
+    assert other["main"] is False and other["confidence"] >= 0.8
+    x, y, w, h = other["bbox"]  # 창 상자, 원본 픽셀 [x, y, w, h]
+    assert 0 <= x and 0 <= y and x + w <= 400 and y + h <= 300 and (w, h) == (240, 180)
+    assert set(main) == set(other) == {"code", "label", "confidence", "bbox", "main"}
+    # 전체 1장은 encode, 창 4장은 한 배치
+    assert enc.calls[0] == "encode" and enc.calls[1][0] == "batch" and len(enc.calls[1][1]) == 4 and len(enc.calls) == 2
+
+
+def test_items_bbox_is_original_pixels():
+    enc = BatchEncoder()
+    j = _infer(enc, Image.new("RGB", (2000, 1000), (200, 100, 50)))  # 1024 안으로 줄여 인코딩
+    assert j["items"][0]["bbox"] == [0, 0, 2000, 1000]
+    w, h = j["items"][1]["bbox"][2:]
+    assert abs(w - 1200) <= 2 and abs(h - 600) <= 2  # 줄인 사진에서 잘라 원본으로 늘리니 1~2픽셀 차이는 난다
+
+
+def test_decided_and_candidates_do_not_change_with_items():
+    on = _infer(BatchEncoder())
+    off = _infer(FakeEncoder())  # batch 가 없으면 예전처럼 1장만
+    assert off["items"] == []
+    for k in ("decided", "candidates", "all_detections"):
+        assert on[k] == off[k]
+
+
+def test_multi_off_switch(monkeypatch):
+    monkeypatch.setattr(appmod, "MULTI", False)
+    enc = BatchEncoder()
+    j = _infer(enc)
+    assert j["items"] == [] and j["decided"]["code"] == appmod.CODES[0]
+    assert enc.calls == ["call"]  # 1장만 인코딩
+
+
+def test_not_food_has_no_items_and_skips_crops():
+    enc = BatchEncoder(whole=appmod.NEG[0].copy())
+    j = _infer(enc)
+    assert j["decided"] is None and j["candidates"] == [] and j["items"] == []
+    assert enc.calls == ["encode"]
+
+
+def test_same_major_is_kept_once_and_low_scores_are_dropped():
+    # 창이 쌀밥과 같은 밥 대분류(01)를 보면 넣지 않는다
+    rice2 = next(i for i, c in enumerate(appmod.CODES) if c[:2] == "01" and i != 0)
+    j = _infer(BatchEncoder(crop=rice2))
+    assert [i["code"] for i in j["items"]] == [appmod.CODES[0]]
+    # 창이 어중간하면(두 메뉴 평균) 문턱을 못 넘는다
+    mix = appmod.TEXT[NOODLE] + appmod.TEXT[NOODLE + 1]
+    j = _infer(BatchEncoder(crop=mix))
+    assert [i["code"] for i in j["items"]] == [appmod.CODES[0]]
+
+
+def test_dense_patches_add_menu():
+    soup = next(i for i, c in enumerate(appmod.CODES) if c[:2] == "04")
+    mix = appmod.TEXT[NOODLE] + appmod.TEXT[NOODLE + 1]
+    dense = np.stack([appmod.TEXT[soup]] * 256)  # 16x16 패치
+    j = _infer(BatchEncoder(crop=mix, dense=dense))
+    assert [i["code"] for i in j["items"]] == [appmod.CODES[0], appmod.CODES[soup]]
+    assert j["items"][1]["main"] is False
+
+
+def test_items_at_most_4_and_main_flag_without_decided():
+    mf = appmod.MF
+    codes = [next(i for i, c in enumerate(appmod.CODES) if c[:2] == m) for m in ("02", "04", "06", "08", "10")]
+    crops = np.stack([appmod.TEXT[i] for i in codes[:4]])
+    boxes = mf.windows(100, 100)
+    whole = appmod.TEXT[codes[4]]
+    items = mf.items(whole, crops, boxes, None, (100, 100), (100, 100), None, appmod.CODES[codes[4]])
+    assert len(items) == 4
+    assert [i["main"] for i in items].count(True) <= 1
+    assert all(i["main"] == (i["code"] == appmod.CODES[codes[4]]) for i in items)
