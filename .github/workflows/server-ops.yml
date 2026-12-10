@@ -167,7 +167,7 @@ jobs:
             echo "categories.json 올림 md5 $(md5sum "$D/categories.json" | cut -c1-8)"
           fi
           f=$(cd "$D" && find menu -type f -name "*.avif" | sort | head -n1)
-          aws s3api head-object --bucket "$B" --key "$f" --query "[ContentType,CacheControl,ContentLength]" --output text
+          aws s3api head-object --bucket "$B" --key "$f" --query "[ContentType,CacheControl,ContentLength]" --output text || echo "head-object 확인 못 함(읽기 권한 없음일 수 있음), 업로드는 끝남"
           ' ;;
             backup-stop)
               body='
