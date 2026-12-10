@@ -48,14 +48,13 @@ public class JwtVerificationFilter extends OncePerRequestFilter {
             Long memberId = Long.valueOf(claims.getSubject());
             // 모든 기기 로그아웃 전에 나간 토큰이면 401(SESSION_REVOKED). 만료 전이어도 막는다.
             if (sessionVersionGuard != null) sessionVersionGuard.requireCurrent(memberId, claims);
-            String email = claims.get("email", String.class);
             String role = claims.get("role", String.class);
             String username = claims.get("username", String.class);
 
             // 탈퇴(401)·정지(403) 회원은 토큰이 아직 살아 있어도 막는다
             memberStatusGuard.requireActive(memberId);
 
-            Oauth2UserInfo userInfo = Oauth2UserInfo.fromJwt(memberId, username, email, Role.valueOf(role));
+            Oauth2UserInfo userInfo = Oauth2UserInfo.fromJwt(memberId, username, null, Role.valueOf(role)); // 토큰에 email 없음(SA-4)
             CustomOauth2User customOauth2User = new CustomOauth2User(userInfo);
 
             Authentication authentication = new UsernamePasswordAuthenticationToken(
