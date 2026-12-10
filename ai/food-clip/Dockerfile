@@ -14,7 +14,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -r -u 10001 app
 COPY --from=model /models /models
-COPY app.py fooddecide.py NOTICE LICENSE-MODEL-APACHE-2.0.txt ./
+COPY app.py fooddecide.py multifood.py NOTICE LICENSE-MODEL-APACHE-2.0.txt ./
 COPY data ./data
 USER app
 EXPOSE 8000

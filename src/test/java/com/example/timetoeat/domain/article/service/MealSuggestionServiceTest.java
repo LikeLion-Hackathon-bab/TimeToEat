@@ -10,7 +10,10 @@ import com.example.timetoeat.domain.article.entity.MealSuggestionStatus;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.article.repository.MealExtraRepository;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
+import com.example.timetoeat.domain.recommendation.service.MenuProfiles;
+import tools.jackson.databind.ObjectMapper;
 import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -43,7 +46,9 @@ class MealSuggestionServiceTest {
     private final ArticleAiCommandService mealLogService =
             new ArticleAiCommandService(articles, logs, tags, em, Clock.fixed(NOW.toInstant(), KST));
     private final ArticleAccess access = mock(ArticleAccess.class);
-    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService, new MenuCatalog(), access);
+    private final MealExtraRepository extras = mock(MealExtraRepository.class);
+    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService,
+            new MenuCatalog(), access, extras, new MealExtraKinds(new MenuProfiles(new ObjectMapper())));
 
     private final List<FoodCandidate> cands = List.of(
             new FoodCandidate("04017001", "된장찌개", 0.45),

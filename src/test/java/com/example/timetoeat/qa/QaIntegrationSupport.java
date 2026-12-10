@@ -54,6 +54,17 @@ import java.util.UUID;
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY
 })
 public abstract class QaIntegrationSupport {
+    /**
+     * 회원별 쓰기 횟수 제한(ActionLimiter)은 시험에서도 켠 채로 둔다(정상 흐름이 한도에 걸리지 않는지 같이 본다).
+     * 컨텍스트마다 표를 새로 만들어 회원 id 가 1부터 다시 시작하므로, Redis 키 앞부분을 컨텍스트마다 다르게 한다.
+     * 그러지 않으면 앞 실행의 "회원 1" 칸을 이어서 세어 엉뚱한 429 가 난다.
+     */
+    @org.springframework.test.context.DynamicPropertySource
+    static void actionLimitKeys(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        String prefix = "rl:qa:" + UUID.randomUUID() + ":";
+        registry.add("app.action-limit.key-prefix", () -> prefix);
+    }
+
     /** 시험용 X-Room-Key. 운영 값이 아니다. */
     protected static final String ROOM_KEY = "qa-room-key";
     @Autowired protected MemberJpaRepository members;
