@@ -3,10 +3,12 @@ package com.example.timetoeat.qa;
 import com.example.timetoeat.domain.coupon.service.CouponQueryService;
 import com.example.timetoeat.domain.referral.exception.ReferralErrorCode;
 import com.example.timetoeat.domain.referral.service.ReferralCommandService;
+import com.example.timetoeat.domain.referral.service.ReferralIdentityGuard;
 import com.example.timetoeat.global.error.exception.CustomException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.*;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ReferralRedeemOnceIT extends QaIntegrationSupport {
     @Autowired ReferralCommandService referrals;
     @Autowired CouponQueryService coupons;
+    @Autowired ReferralIdentityGuard identities;
 
     private long inviteCoupons(long memberId) {
         return coupons.getMyCoupons(memberId, null).stream().filter(c -> c.getTitle().equals("친구 초대 리워드")).count();
@@ -56,5 +59,17 @@ class ReferralRedeemOnceIT extends QaIntegrationSupport {
         assertEquals(1, jdbc.queryForObject("select count(*) from referral_code where used_by_id=? and reward_status='PENDING'",
                 Integer.class, me.getId()));
         assertEquals(0, inviteCoupons(me.getId()), "등록만으로는 쿠폰 없음(#354)");
+    }
+
+    /** 카카오 계정 기록은 1년(365일) 지난 것만 지운다. 하루 한 번 정리가 created_at 색인으로 그 범위만 읽는다. */
+    @Test
+    void identityPurgeDeletesOnlyRowsOlderThanAYear() {
+        jdbc.update("delete from referral_identity");
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("insert into referral_identity(identity_hash, created_at) values ('old', ?), ('edge', ?), ('new', ?)",
+                now.minusDays(400), now.minusDays(364), now.minusDays(10));
+        assertEquals(1, identities.purgeBefore(now));
+        assertEquals(List.of("edge", "new"),
+                jdbc.queryForList("select identity_hash from referral_identity order by identity_hash", String.class));
     }
 }

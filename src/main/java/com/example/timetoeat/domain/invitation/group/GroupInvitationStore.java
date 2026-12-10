@@ -103,6 +103,15 @@ public class GroupInvitationStore {
         return out;
     }
 
+    /**
+     * 지금 수락 상태인 받은 사람 id. 그룹 행을 잠근 뒤 부른다. 공유 잠금 읽기라 잠금 전에 잡힌 스냅숏이 아니라
+     * 마지막으로 커밋된 수락까지 본다(잠금 순서 그룹 → 초대 그대로).
+     */
+    public List<Long> approvedInviteesLocked(long groupId) {
+        return jdbc.queryForList("select i.invitee_id from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
+                + "where gm.group_id = :gid and i.status = 'APPROVED' order by i.id for share", Map.of("gid", groupId), Long.class);
+    }
+
     public int count(long groupId, String invitationStatus) {
         Integer n = jdbc.queryForObject("select count(*) from invitation_group_member gm join invitation i on i.id = gm.invitation_id "
                 + "where gm.group_id = :gid and i.status = :status", Map.of("gid", groupId, "status", invitationStatus), Integer.class);
