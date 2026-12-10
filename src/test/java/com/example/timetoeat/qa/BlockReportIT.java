@@ -355,4 +355,25 @@ class BlockReportIT extends QaIntegrationSupport {
         assertEquals(0, participationRows(p));
         assertEquals("PENDING", jdbc.queryForObject("select status from participation_request where id=?", String.class, req));
     }
+
+    /** 차단 전에 켠 빈자리 알림: 차단 뒤에는 그 공고의 빈자리 알림이 가지 않는다(관계없는 구독자에게는 간다). */
+    @Test
+    void blockStopsSeatAlertsFromEarlierSubscription() throws Exception {
+        var owner = onboarded(member("빈자리주인"));
+        var leaver = member("나갈사람");
+        var blocker = onboarded(member("구독후차단"));
+        var other = onboarded(member("그냥구독"));
+        long p = postIdOf(owner, false);
+        joined(p, leaver);
+        mvc.perform(post("/api/v1/subscribe/" + p).with(as(blocker))).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/subscribe/" + p).with(as(other))).andExpect(status().isOk());
+        mvc.perform(put("/api/v1/blocks/" + owner.getId()).with(as(blocker))).andExpect(status().isNoContent());
+
+        mvc.perform(delete("/api/v1/participate/" + p).with(as(leaver))).andExpect(status().isNoContent());
+        String count = "select count(*) from notification where receiver_id=? and type='SEAT_OPENED'";
+        for (int i = 0; i < 50 && jdbc.queryForObject(count, Integer.class, other.getId()) < 1; i++) Thread.sleep(100);
+        assertEquals(1, jdbc.queryForObject(count, Integer.class, other.getId()));
+        Thread.sleep(300);
+        assertEquals(0, jdbc.queryForObject(count, Integer.class, blocker.getId()));
+    }
 }
