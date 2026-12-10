@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class QueryCountIT extends QaIntegrationSupport {
     @Autowired MockMvc mvc;
 
-    record World(int n, long me, List<Long> friends, long article, long post, long friendPost) {}
+    record World(int n, long me, List<Long> friends, long article, long post, long friendPost, long group) {}
 
     private RequestPostProcessor as(long memberId) {
         var user = new CustomOauth2User(Oauth2UserInfo.fromJwt(memberId, "qa", "qa@qa.test", Role.ROLE_MEMBER));
@@ -90,6 +90,15 @@ class QueryCountIT extends QaIntegrationSupport {
                 jdbc.update("insert into notification(receiver_id,category,type,title,body,is_read,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "ALARM", "POST_LIKED", "좋아요", "좋아요를 눌렀어요", false, now(), now());
             jdbc.update("insert into member_coupon(member_id,type,shop_name,title,condition_text,expires_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)", me, "DISCOUNT", "가게", "천원", "만원 이상", LocalDate.now().plusDays(7), now(), now());
         }
+        // 그룹 밥약: 내가 보낸 그룹 n개, 친구가 보내 내가 수락한 그룹 n개(친구 2명 수락, 결과 있음). 그리고 결과 전 대기실 그룹 n개.
+        // 약속 목록·요약·대기실 목록이 그룹마다 쿼리를 더 쓰는지 본다(Q-2)
+        long group = 0;
+        for (int i = 0; i < n; i++) {
+            long other = friends.get(i), third = friends.get((i + 1) % n);
+            group = groupMeeting(me, List.of(other, third), true);
+            groupMeeting(other, List.of(me, third), true);
+            groupMeeting(i % 2 == 0 ? me : other, i % 2 == 0 ? List.of(other) : List.of(me), false);
+        }
         // 받은 친구 요청: 모르는 회원 n명이 나에게 요청. 각자 내 친구 한 명과 친구라 함께 아는 친구가 1명(요청함·검색·추천 N+1 확인)
         for (int i = 0; i < n; i++) {
             var s = onboarded(member("요청자" + n + "_" + i));
@@ -97,7 +106,23 @@ class QueryCountIT extends QaIntegrationSupport {
             jdbc.update("insert into friend_request (requester_id, receiver_id, status, pending_key, created_at) values (?, ?, 'PENDING', ?, now())",
                     s.getId(), me, Math.min(s.getId(), me) + ":" + Math.max(s.getId(), me));
         }
-        return new World(n, me, friends, myArticle, myPost, friendPost);
+        return new World(n, me, friends, myArticle, myPost, friendPost, group);
+    }
+
+    /** 확정된 그룹 초대. withResult 면 결과(만날 시각·장소)까지 저장된 그룹 밥약, 아니면 결과 전 대기실. */
+    private long groupMeeting(long inviter, List<Long> invitees, boolean withResult) {
+        jdbc.update("insert into invitation_group(inviter_id, message, status, created_at, expires_at, confirmed_at) values (?,?,?,?,?,?)",
+                inviter, "밥", "CONFIRMED", now(), Timestamp.valueOf(LocalDateTime.now().plusHours(3)), now());
+        long g = id();
+        for (long who : invitees) {
+            jdbc.update("insert into invitation(inviter_id,invitee_id,status,message,created_at,expires_at) values (?,?,?,?,?,?)",
+                    inviter, who, "APPROVED", "밥", now(), Timestamp.valueOf(LocalDateTime.now().plusHours(3)));
+            jdbc.update("insert into invitation_group_member(invitation_id, group_id) values (?, ?)", id(), g);
+        }
+        if (withResult)
+            jdbc.update("insert into confirmed_invitation_group_meeting(group_id, meeting_at, location, restaurant) values (?,?,?,?)",
+                    g, Timestamp.valueOf(LocalDateTime.now().plusDays(2)), "강남", "{}");
+        return g;
     }
 
     record Ep(String name, Function<World, String> url) {}
@@ -124,6 +149,9 @@ class QueryCountIT extends QaIntegrationSupport {
                 new Ep("수락한 초대", w -> "/api/v1/invitations/accepted"),
                 new Ep("약속 목록", w -> "/api/v1/meetings"),
                 new Ep("대기실 목록", w -> "/api/v1/meetings/rooms"),
+                new Ep("그룹 밥약 상세", w -> "/api/v1/meetings/invitation-groups/" + w.group()),
+                new Ep("그룹 대기실 목록", w -> "/api/v1/invitations/groups/rooms"),
+                new Ep("보낸 초대", w -> "/api/v1/invitations/sent"),
                 new Ep("쿠폰", w -> "/api/v1/coupons/me"),
                 new Ep("추천 코드", w -> "/api/v1/referrals/me"),
                 new Ep("챌린지", w -> "/api/v1/challenges/me"),

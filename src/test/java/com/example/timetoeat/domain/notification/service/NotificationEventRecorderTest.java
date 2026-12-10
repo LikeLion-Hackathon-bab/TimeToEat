@@ -49,7 +49,7 @@ class NotificationEventRecorderTest {
         members = mock(MemberJpaRepository.class);
         participation = mock(LoadParticipation.class);
         triggers = mock(NotificationTriggerRecorder.class);
-        recorder = new NotificationEventRecorder(notifications, members, participation, triggers);
+        recorder = new NotificationEventRecorder(notifications, new MemberNames(members), participation, triggers);
         when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("가람").build()));
         when(members.findById(2L)).thenReturn(Optional.of(MemberEntity.builder().id(2L).username("나래").build()));
     }

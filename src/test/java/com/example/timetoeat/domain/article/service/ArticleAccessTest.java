@@ -94,4 +94,94 @@ class ArticleAccessTest {
         assertDoesNotThrow(() -> access.requireViewAuthor(FRIEND, AUTHOR));
         assertDoesNotThrow(() -> access.requireViewAuthor(AUTHOR, AUTHOR));
     }
+
+    private Article hidden() {
+        Article a = article();
+        when(a.isHidden()).thenReturn(true);
+        when(a.isAuthoredBy(AUTHOR)).thenReturn(true);
+        return a;
+    }
+
+    @Test
+    void 숨긴_글은_글쓴이_말고는_없는_글과_같다() {
+        Article a = hidden();
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            assertTrue(access.isHiddenFrom(who, a));
+            CustomException e = assertThrows(CustomException.class, () -> access.requireView(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+            e = assertThrows(CustomException.class, () -> access.requireViewNoticingHidden(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+            // 보이는 글이면 403 이던 글쓴이 전용 동작도 숨긴 글이면 404
+            e = assertThrows(CustomException.class, () -> access.requireAuthor(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+        assertTrue(access.isHiddenFrom(FRIEND, 10L));
+        assertFalse(access.isHiddenFrom(FRIEND, 99L)); // 없는 글은 부르는 쪽이 404
+    }
+
+    @Test
+    void 숨긴_글도_글쓴이는_그대로_다루고_상세에서만_숨김을_안다() {
+        Article a = hidden();
+        assertFalse(access.isHiddenFrom(AUTHOR, a));
+        assertDoesNotThrow(() -> access.requireView(AUTHOR, a));
+        assertDoesNotThrow(() -> access.requireAuthor(AUTHOR, a));
+        CustomException e = assertThrows(CustomException.class, () -> access.requireViewNoticingHidden(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+    }
+
+    @Test
+    void 숨긴_글은_글쓴이도_내용을_바꾸지_못한다() {
+        Article a = hidden();
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+        // 다른 회원에게는 지금처럼 없는 글과 같은 404
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+    }
+
+    @Test
+    void 보이는_내_글은_내용을_바꾸고_남의_글은_403() {
+        Article a = article();
+        when(a.isAuthoredBy(AUTHOR)).thenReturn(true);
+        assertDoesNotThrow(() -> access.requireAuthorCanChange(AUTHOR, a));
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthorCanChange(FRIEND, a));
+        assertEquals(ArticleErrorCode.NO_PERMISSION, e.getBaseError());
+    }
+
+    @Test
+    void 글쓴이_전용_동작은_보이는_남의_글이면_403_볼_수_없으면_404() {
+        Article a = article();
+        CustomException e = assertThrows(CustomException.class, () -> access.requireAuthor(FRIEND, a));
+        assertEquals(ArticleErrorCode.NO_PERMISSION, e.getBaseError());
+        e = assertThrows(CustomException.class, () -> access.requireAuthor(STRANGER, a));
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
+    @Test
+    void 숨긴_글에는_글쓴이도_반응하지_못한다() {
+        Article a = hidden();
+        CustomException e = assertThrows(CustomException.class, () -> access.requireCanReact(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+        e = assertThrows(CustomException.class, () -> access.requireNotHiddenAfterLock(AUTHOR, a));
+        assertEquals(ArticleErrorCode.ARTICLE_HIDDEN, e.getBaseError());
+        for (long who : new long[]{FRIEND, TAGGED, STRANGER}) {
+            e = assertThrows(CustomException.class, () -> access.requireCanReact(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+            e = assertThrows(CustomException.class, () -> access.requireNotHiddenAfterLock(who, a));
+            assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+        }
+    }
+
+    @Test
+    void 보이는_글에는_볼_수_있는_회원만_반응한다() {
+        Article a = article();
+        when(a.isAuthoredBy(AUTHOR)).thenReturn(true);
+        for (long who : new long[]{AUTHOR, FRIEND, TAGGED}) {
+            assertDoesNotThrow(() -> access.requireCanReact(who, a));
+            assertDoesNotThrow(() -> access.requireNotHiddenAfterLock(who, a));
+        }
+        CustomException e = assertThrows(CustomException.class, () -> access.requireCanReact(STRANGER, a));
+        assertEquals(ArticleErrorCode.ARTICLE_NOT_FOUND, e.getBaseError());
+    }
 }
