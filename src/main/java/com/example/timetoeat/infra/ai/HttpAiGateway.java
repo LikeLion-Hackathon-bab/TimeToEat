@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.MultipartBodyBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.BodyInserters;
@@ -55,39 +56,66 @@ public class HttpAiGateway implements AiGateway {
         mb.part("user_id", String.valueOf(authorId));
         mb.part("image", new FileSystemResource(imagePath));
 
-        JsonNode root = aiWebClient.post()
-                .uri(props.getFoodBaseUrl() + "/v1/infer")
-                .header("X-AI-KEY", props.getOutboundKey())
-                .contentType(MediaType.MULTIPART_FORM_DATA)
-                .accept(MediaType.APPLICATION_JSON)
-                .body(BodyInserters.fromMultipartData(mb.build()))
-                .retrieve()
-                .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
-                        resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
-                            log.warn("AI infer failed: status={} url={} articleId={} authorId={} msg={}",
-                                    resp.statusCode(), props.getFoodBaseUrl() + "/v1/infer", articleId, authorId, msg);
-                            // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
-                            // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
-                            int code = resp.statusCode().value();
-                            boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
-                            return reactor.core.publisher.Mono.error(sameAgain
-                                    ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
-                                    : new RuntimeException("AI infer failed: " + msg));
-                        })
-                )
-                .bodyToMono(JsonNode.class)
-                .block();
+        long started = System.nanoTime();
+        int[] failedStatus = {0};
+        JsonNode root;
+        int http;
+        try {
+            ResponseEntity<JsonNode> res = aiWebClient.post()
+                    .uri(props.getFoodBaseUrl() + "/v1/infer")
+                    .header("X-AI-KEY", props.getOutboundKey())
+                    .contentType(MediaType.MULTIPART_FORM_DATA)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .body(BodyInserters.fromMultipartData(mb.build()))
+                    .retrieve()
+                    .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
+                            resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
+                                // 실패 줄은 ai_call 로그가 남긴다(주소·회원 id 없이). 본문은 예외 메시지로 호출부 로그에 간다.
+                                // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
+                                // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
+                                int code = resp.statusCode().value();
+                                failedStatus[0] = code;
+                                boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
+                                return reactor.core.publisher.Mono.error(sameAgain
+                                        ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
+                                        : new RuntimeException("AI infer failed: " + code + " " + msg));
+                            })
+                    )
+                    .toEntity(JsonNode.class)
+                    .block();
+            root = res == null ? null : res.getBody();
+            http = res == null ? 0 : res.getStatusCode().value();
+        } catch (RuntimeException e) {
+            AiCallLog.failed("food", "infer", e, failedStatus[0], AiCallLog.msSince(started), articleId);
+            throw e;
+        }
 
         var pick = selectBestDetection(root);
+        List<FoodCandidate> candidates = topCandidates(root);
+        String modelVersion = modelVersion(root);
+        AiCallLog.ok("food", "infer", http, AiCallLog.msSince(started), modelVersion, articleId,
+                InferenceResultDto.UNKNOWN_CODE.equals(pick.code) ? null : pick.code,
+                candidates.size(), arraySize(root, "items"));
 
         // DTO로 변환 (timestamp=mealAtOffset)
-        return InferenceResultDto.of(
-                pick.code,
-                pick.label,
-                pick.confidence,
-                mealAtOffset,
-                topCandidates(root)
-        );
+        return InferenceResultDto.builder()
+                .code(pick.code).label(pick.label).confidence(pick.confidence).timestamp(mealAtOffset)
+                .candidates(candidates)
+                .modelVersion(modelVersion)
+                .build();
+    }
+
+    /** food-clip 이 돌려준 model_version. 없거나 비었거나 너무 길면(열 120자) null. 예전 food-ai 는 이 필드가 없다. */
+    static String modelVersion(JsonNode root) {
+        JsonNode v = root == null ? null : root.get("model_version");
+        if (v == null || !v.isString()) return null;
+        String s = v.asString().trim();
+        return s.isEmpty() || s.length() > InferenceResultDto.MAX_MODEL_VERSION ? null : s;
+    }
+
+    private static Integer arraySize(JsonNode root, String field) {
+        JsonNode a = root == null ? null : root.get(field);
+        return a != null && a.isArray() ? a.size() : 0;
     }
 
     static class Det {
