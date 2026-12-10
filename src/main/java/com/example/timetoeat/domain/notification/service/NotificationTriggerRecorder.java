@@ -38,6 +38,15 @@ public class NotificationTriggerRecorder {
     private final ArticleRepository articles;
     private final MeetingDirectory directory;
     private final Clock clock;
+    /**
+     * 받는 사람 모두에게 리마인더를 확인한 대상. 다음 실행부터 명단·dedup 확인을 건너뛴다(1분마다 같은 확인을 되풀이하던 것).
+     * 정확성은 지금처럼 dedup_key 유니크가 지킨다. 이 집합은 줄이기만 한다: 서버를 다시 띄우거나 여러 대면
+     * 서버마다 대상당 한 번 더 확인할 뿐이다. 만날 시각이 키에 있어 시간이 바뀐 약속은 다시 확인한다.
+     * 확정된 약속의 명단은 빠지기만 하고 늘지 않는다(확정 뒤 공고는 다시 열리지 않음). 만날 시각이 지나면 지운다.
+     */
+    private final Set<Reminded> reminded = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private record Reminded(RoomKind kind, Long id, LocalDateTime meetingAt, boolean dayBefore) {}
 
     public NotificationTriggerRecorder(NotificationCommandService notifications, MemberNames names,
                                        ArticleTagRepository tags, ArticleRepository articles, JdbcTemplate jdbc, Clock clock) {
@@ -236,9 +245,10 @@ public class NotificationTriggerRecorder {
     // 키에 약속 시각이 들어가 시간이 바뀐 약속은 새로 알리고, 같은 약속은 서버가 여러 번 돌아도 한 번만 간다.
     public int remindUpcoming() {
         LocalDateTime now = LocalDateTime.now(clock);
+        forgetPast(now);
         int sent = 0;
         for (var target : directory.confirmedBetween(now, now.plus(REMINDER_BEFORE)))
-            sent += remind(target.kind(), target.id(), false);
+            sent += remindOnce(target, false);
         return sent;
     }
 
@@ -252,10 +262,24 @@ public class NotificationTriggerRecorder {
         LocalTime t = now.toLocalTime();
         if (t.isBefore(DAY_BEFORE_FROM) || !t.isBefore(DAY_BEFORE_UNTIL)) return 0;
         LocalDateTime tomorrow = now.toLocalDate().plusDays(1).atStartOfDay();
+        forgetPast(now);
         int sent = 0;
         for (var target : directory.confirmedBetween(tomorrow.minusNanos(1000), tomorrow.plusDays(1).minusNanos(1000)))
-            sent += remind(target.kind(), target.id(), true);
+            sent += remindOnce(target, true);
         return sent;
+    }
+
+    /** 이미 모두 확인한 대상은 건너뛴다. 확인 중 예외가 나면 기억하지 않아 다음 실행에서 다시 본다. */
+    private int remindOnce(MeetingDirectory.Target target, boolean dayBefore) {
+        var key = new Reminded(target.kind(), target.id(), target.meetingAt(), dayBefore);
+        if (reminded.contains(key)) return 0;
+        int n = remind(target.kind(), target.id(), dayBefore);
+        reminded.add(key);
+        return n;
+    }
+
+    private void forgetPast(LocalDateTime now) {
+        reminded.removeIf(r -> r.meetingAt() == null || !r.meetingAt().isAfter(now));
     }
 
     private int remind(RoomKind kind, Long id, boolean dayBefore) {

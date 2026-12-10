@@ -30,11 +30,13 @@ on:
         type: string
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
   ops:
+    permissions:
+      id-token: write   # GitHub OIDC -> AWS IAM role. 이 job 에만 준다
+      contents: read
     if: github.ref == 'refs/heads/main'
     concurrency:
       group: deploy-prod-application
