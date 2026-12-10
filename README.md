@@ -92,4 +92,4 @@
 -------
 ## ⚙️ 배포 설정
 
-운영 환경 변수(사진 주소 허용 호스트, Socket 서버 키, 로그인 쿠키·CORS)와 DB 반영 방법은 [docs/DEPLOY.md](docs/DEPLOY.md)에 있어요.
+운영 환경 변수(사진 주소 허용 호스트, Socket 서버 키, 로그인 쿠키·CORS)와 DB 반영 방법은 [docs/DEPLOY.md](docs/DEPLOY.md)에 있어요. AI 호출 로그 보는 법은 [docs/ai-call-log.md](docs/ai-call-log.md)에 있어요.

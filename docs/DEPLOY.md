@@ -26,7 +26,7 @@
 
 - 방향별 키는 두 서버에 같은 값으로 넣어요.
 - 웹 클라이언트에는 넣지 않아요.
-- 예전 `ROOM_RESULT_KEY` 에서 방향별 키로 옮기는 순서는 아래 3장에 있어요.
+- 예전 `ROOM_RESULT_KEY` 에서 방향별 키로 옮기는 순서는 아래 4장에 있어요.
 
 ### 로그인 쿠키·CORS
 
@@ -45,9 +45,14 @@
 - 운영 프로필은 시작할 때 스키마를 검증해요(`ddl-auto=validate`). 스키마가 안 맞으면 서버가 뜨지 않아요.
 - `db/*.sql` 은 배포할 때 서버의 `deploy.sh` 가 `migrate.sh` 로 적용해요. 적용 순서는 `migrate.sh` 옆 `ORDER` 파일이 정해요. 이미 적용된 파일은 상태를 보고 건너뛰어요.
 - 새 `db/*.sql` 을 만들면 GitHub Actions **Server ops** 의 `order-add` 로 파일 이름을 `ORDER` 맨 아래에 더해요. 빠지면 `migrate.sh` 가 멈춰요.
+- 예: 사진 인식 모델 버전(`model_version`)이 들어간 버전은 `db/meal_suggestion_model_version.sql` 이 `meal_suggestion_manual.sql` 뒤에 있어야 해요(열이 있으면 건너뜀).
 - 빈 검증용 DB에서만 `SPRING_JPA_HIBERNATE_DDL_AUTO=create` 로 초기화해요. 운영에서는 쓰지 않아요.
 
-## 3. 서버 간 키 옮기기 (한 번만 하는 일)
+## 3. AI 호출 로그
+
+AI 서버 호출마다 `ai_call` 한 줄이 남아요. 보는 법과 하루 요약 명령은 [ai-call-log.md](ai-call-log.md)에 있어요.
+
+## 4. 서버 간 키 옮기기 (한 번만 하는 일)
 
 `ROOM_RESULT_KEY` 하나를 쓰던 서버에 방향별 키를 넣는 순서예요. 새 키는 받는 쪽이 먼저 알아야 해요. 두 컨테이너가 같은 `.env` 를 읽으므로 이 순서로 넣어요.
 
