@@ -524,7 +524,9 @@ async function run() {
     expect(!/찾고 있어요|오래 걸려요|사진을 확인하지 못했어요|아직 기록하지 않았어요/.test(title), '인식이 끝남(후보 또는 직접 고르기)', title);
     if (!n) {
       // 시험 사진은 직접 만든 그림이라 후보가 없을 수 있다. 그때는 사람처럼 메뉴 이름으로 찾아 고른다
-      await card.getByRole('button', { name: /^(찾는 메뉴가 없어요|직접 고르기)$/ }).click();
+      // 후보가 없으면 찾기 칸이 처음부터 열려 있다. 닫혀 있을 때만 연다
+      const search = card.getByPlaceholder('예: 된장찌개, ㄷㅈㅉㄱ');
+      if (!(await appears(search, 3000))) await card.getByRole('button', { name: /^(찾는 메뉴가 없어요|직접 고르기)$/ }).click();
       await card.getByPlaceholder('예: 된장찌개, ㄷㅈㅉㄱ').fill('김밥');
       await card.getByRole('list', { name: '찾은 메뉴' }).getByRole('button').first().click();
       await B.getByRole('heading', { name: /기록했어요|기록한 메뉴/ }).first().waitFor({ timeout: 15000 });
