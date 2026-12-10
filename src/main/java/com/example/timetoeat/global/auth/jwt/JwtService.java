@@ -113,14 +113,7 @@ public class JwtService {
             throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
         }
 
-        jwtProvider.validate(refreshToken);
-
-        String typ = jwtProvider.getPayload(refreshToken).get("typ", String.class);
-        if (!"refresh".equals(typ)) {
-            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
-        }
-
-        Long memberId = jwtProvider.getId(refreshToken);
+        Long memberId = jwtProvider.validateRefresh(refreshToken);
         Date now = Date.from(clock.instant());
         // 이 기기의 행을 잠근 뒤 회전한다. 같은 쿠키로 동시에 온 갱신은 여기서 줄을 선다.
         LockedSession session = lockSession(memberId, refreshToken, now)
@@ -175,14 +168,7 @@ public class JwtService {
     public void logout(String refreshToken) {
         if (!StringUtils.hasText(refreshToken)) return;
 
-        jwtProvider.validate(refreshToken);
-
-        String typ = jwtProvider.getPayload(refreshToken).get("typ", String.class);
-        if (!"refresh".equals(typ)) {
-            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
-        }
-
-        Long memberId = jwtProvider.getId(refreshToken);
+        Long memberId = jwtProvider.validateRefresh(refreshToken);
         lockSession(memberId, refreshToken, Date.from(clock.instant()))
                 .filter(s -> s.match() != SessionMatch.REPLAYED)
                 .ifPresent(s -> refreshTokenRepository.delete(s.row()));

@@ -14,7 +14,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -40,13 +40,13 @@ public class NotificationController {
     private final NotificationSettingService settingService;
 
     @GetMapping("/settings")
-    public ApiResponse<NotificationSettingResponse> settings(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<NotificationSettingResponse> settings(@LoginMemberId Long meId) {
         return ApiResponse.success(settingService.get(meId));
     }
 
     @PatchMapping("/settings")
     public ApiResponse<NotificationSettingResponse> updateSettings(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @Valid @RequestBody NotificationSettingUpdateRequest req
     ) {
         return ApiResponse.success(settingService.update(meId, req));
@@ -54,7 +54,7 @@ public class NotificationController {
 
     @GetMapping
     public ApiResponse<List<NotificationResponse>> list(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(defaultValue = "ALARM") NotificationCategory category,
             @RequestParam(name = "newsType", required = false) List<NotificationType> newsTypes,
             @RequestParam(defaultValue = "50") int size
@@ -63,26 +63,26 @@ public class NotificationController {
     }
 
     @GetMapping("/unread-count")
-    public ApiResponse<UnreadCountResponse> unreadCount(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<UnreadCountResponse> unreadCount(@LoginMemberId Long meId) {
         return ApiResponse.success(new UnreadCountResponse(queryService.unreadAlarmCount(meId)));
     }
 
     @PatchMapping("/read-all")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void readAll(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public void readAll(@LoginMemberId Long meId,
                         @RequestParam(required = false) Long upToId) {
         commandService.markAllRead(meId, upToId);
     }
 
     @PatchMapping("/{id}/read")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void read(@AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id) {
+    public void read(@LoginMemberId Long meId, @PathVariable Long id) {
         commandService.markRead(meId, id);
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id) {
+    public void delete(@LoginMemberId Long meId, @PathVariable Long id) {
         commandService.delete(meId, id);
     }
 }

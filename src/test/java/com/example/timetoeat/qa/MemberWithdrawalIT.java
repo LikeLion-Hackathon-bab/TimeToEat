@@ -238,6 +238,27 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void reauthRejectsOtherMembersTokenAndExpiredRow() throws Exception {
+        // 판정은 내 정보 내려받기와 같은 RecentLoginVerifier 가 한다(#638). 탈퇴 쪽에서도 두 경우를 막는지 본다
+        var a = member("남의토큰");
+        var b = member("토큰주인");
+        var la = login(a, 1);
+        var lb = login(b, 1);
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + la.access())
+                        .cookie(new Cookie("refreshToken", lb.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(true));
+        withdraw(new Login(la.access(), lb.refresh()), "{\"confirmed\":true}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
+
+        jdbc.update("update refresh_token set expired_at = ? where token = ?",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)), la.refresh());
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + la.access())
+                        .cookie(new Cookie("refreshToken", la.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(true));
+        assertThat(jdbc.queryForObject("select status from member where id=?", String.class, a.getId())).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void sweeperRetriesUnfinishedCleanup() throws Exception {
         var a = member("정리재시도");
         var b = member("공고주인");

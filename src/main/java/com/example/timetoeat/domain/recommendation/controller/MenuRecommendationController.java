@@ -13,7 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -30,7 +30,7 @@ public class MenuRecommendationController {
 
     @GetMapping("/me")
     public ApiResponse<RecommendationResponse> me(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(defaultValue = "5") int topK,
             @RequestParam(defaultValue = "EXCLUDE") RecentMode recentMode,
             @RequestParam(defaultValue = "false") boolean refresh
@@ -40,7 +40,7 @@ public class MenuRecommendationController {
 
     @GetMapping("/me/history")
     public ApiResponse<Page<RecommendationHistoryItem>> history(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
@@ -49,27 +49,27 @@ public class MenuRecommendationController {
 
     @GetMapping("/{id}")
     public ApiResponse<RecommendationDetailResponse> detail(
-            @AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id) {
+            @LoginMemberId Long meId, @PathVariable Long id) {
         return ApiResponse.success(service.detail(meId, id));
     }
 
     @PostMapping("/{id}/selection")
     public ApiResponse<RecommendationDetailResponse> select(
-            @AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id,
+            @LoginMemberId Long meId, @PathVariable Long id,
             @Valid @RequestBody RecommendationSelectionRequest req) {
         return ApiResponse.success(service.select(meId, id, req.code()));
     }
 
     @PostMapping("/{id}/feedback")
     public ApiResponse<RecommendationDetailResponse> feedback(
-            @AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id,
+            @LoginMemberId Long meId, @PathVariable Long id,
             @Valid @RequestBody RecommendationFeedbackRequest req) {
         return ApiResponse.success(service.addFeedback(meId, id, req.type(), req.code()));
     }
 
     @DeleteMapping("/{id}/feedback")
     public ApiResponse<RecommendationDetailResponse> undoFeedback(
-            @AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long id,
+            @LoginMemberId Long meId, @PathVariable Long id,
             @RequestParam FeedbackType type, @RequestParam(required = false) String code) {
         return ApiResponse.success(service.removeFeedback(meId, id, type, code));
     }

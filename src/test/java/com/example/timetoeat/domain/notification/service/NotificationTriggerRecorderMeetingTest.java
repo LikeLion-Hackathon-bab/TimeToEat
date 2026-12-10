@@ -44,7 +44,7 @@ class NotificationTriggerRecorderMeetingTest {
         when(members.findById(1L)).thenReturn(Optional.of(MemberEntity.builder().id(1L).username("가람").build()));
         // 11:30 KST: 12:30 약속의 1시간 안쪽
         Clock clock = Clock.fixed(AT.minusHours(1).atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
-        recorder = new NotificationTriggerRecorder(notifications, members, mock(ArticleTagRepository.class),
+        recorder = new NotificationTriggerRecorder(notifications, new MemberNames(members), mock(ArticleTagRepository.class),
                 mock(ArticleRepository.class), jdbc, clock);
 
         when(jdbc.queryForList(startsWith("select member_id, location, expired_at from post where id=?"), eq(9L)))
@@ -70,13 +70,13 @@ class NotificationTriggerRecorderMeetingTest {
         recorder.onRoomEntered(new RoomEntered(RoomKind.INVITATION_GROUP, 7L, 1L));
 
         for (long r : new long[]{1L, 3L})
-            verify(notifications).notify(r, NotificationType.MEETING_COORDINATING, "약속 조율이 시작됐어요",
+            verify(notifications).notify(r, NotificationType.MEETING_COORDINATING, "밥약 조율이 시작됐어요",
                     "친구님이 강남역 밥약 대기실에 들어왔어요.", "/announcement/waiting/9",
                     "MEETING_COORDINATING:A:9:" + ROUND + ":" + r);
-        verify(notifications).notify(1L, NotificationType.MEETING_COORDINATING, "약속 조율이 시작됐어요",
+        verify(notifications).notify(1L, NotificationType.MEETING_COORDINATING, "밥약 조율이 시작됐어요",
                 "친구님이 초대 대기실에 들어왔어요.", "/invitation/waiting/5", "MEETING_COORDINATING:I:5:1");
         for (long r : new long[]{2L, 4L})
-            verify(notifications).notify(r, NotificationType.MEETING_COORDINATING, "약속 조율이 시작됐어요",
+            verify(notifications).notify(r, NotificationType.MEETING_COORDINATING, "밥약 조율이 시작됐어요",
                     "가람님이 그룹 초대 대기실에 들어왔어요.", "/invitation/waiting/g7", "MEETING_COORDINATING:G:7:" + r);
         verifyNoMoreInteractions(notifications);
     }
@@ -87,10 +87,10 @@ class NotificationTriggerRecorderMeetingTest {
         recorder.onConfirmed(new MeetingConfirmed(RoomKind.INVITATION, 5L));
         recorder.onConfirmed(new MeetingConfirmed(RoomKind.INVITATION_GROUP, 7L)); // 결과 행 없음: 알림 없음
         for (long r : new long[]{1L, 2L, 3L})
-            verify(notifications).notify(r, NotificationType.MEETING_CONFIRMED, "식사 약속이 확정됐어요",
+            verify(notifications).notify(r, NotificationType.MEETING_CONFIRMED, "밥약이 확정됐어요",
                     "12월 10일 12:30 국밥집에서 만나요.", "/meeting?type=ANNOUNCEMENT&id=9", "MEETING_CONFIRMED:A:9:" + r);
         for (long r : new long[]{1L, 2L})
-            verify(notifications).notify(r, NotificationType.MEETING_CONFIRMED, "식사 약속이 확정됐어요",
+            verify(notifications).notify(r, NotificationType.MEETING_CONFIRMED, "밥약이 확정됐어요",
                     "12월 10일 12:30 초밥집에서 만나요.", "/meeting?type=INVITATION&id=5", "MEETING_CONFIRMED:I:5:" + r);
         verifyNoMoreInteractions(notifications);
     }
@@ -106,14 +106,14 @@ class NotificationTriggerRecorderMeetingTest {
 
         org.junit.jupiter.api.Assertions.assertEquals(5, recorder.remindUpcoming());
         for (long r : new long[]{1L, 2L, 3L})
-            verify(notifications).notify(r, NotificationType.MEETING_REMINDER, "곧 식사 약속이 있어요",
-                    "12:30 국밥집 약속이 1시간 안에 시작돼요.", "/meeting?type=ANNOUNCEMENT&id=9",
+            verify(notifications).notify(r, NotificationType.MEETING_REMINDER, "곧 밥약이 있어요",
+                    "12:30 국밥집 밥약이 1시간 안에 시작돼요.", "/meeting?type=ANNOUNCEMENT&id=9",
                     "MEETING_REMINDER:A:9:" + AT + ":" + r);
 
         org.junit.jupiter.api.Assertions.assertEquals(5, recorder.remindDayBefore(AT.minusDays(1).withHour(20).withMinute(0)));
         for (long r : new long[]{1L, 2L})
-            verify(notifications).notify(r, NotificationType.MEETING_REMINDER, "내일 식사 약속이 있어요",
-                    "내일 12:30 초밥집 약속이 있어요. 못 가게 되면 미리 알려 주세요.", "/meeting?type=INVITATION&id=5",
+            verify(notifications).notify(r, NotificationType.MEETING_REMINDER, "내일 밥약이 있어요",
+                    "내일 12:30 초밥집 밥약이 있어요. 못 가게 되면 미리 알려 주세요.", "/meeting?type=INVITATION&id=5",
                     "MEETING_REMINDER_D1:I:5:" + AT + ":" + r);
     }
 }

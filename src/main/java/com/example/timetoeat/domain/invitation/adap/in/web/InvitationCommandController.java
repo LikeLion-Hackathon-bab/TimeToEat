@@ -9,7 +9,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 
@@ -23,13 +23,13 @@ public class InvitationCommandController {
 
     @PostMapping("/{id}/enter")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void enter(@AuthenticationPrincipal(expression = "memberId") Long viewer, @PathVariable long id) {
+    public void enter(@LoginMemberId Long viewer, @PathVariable long id) {
         rooms.enter(viewer, id);
     }
 
     @PostMapping("/send")
     public ApiResponse<Object> sendInvitation(
-        @AuthenticationPrincipal(expression = "memberId") Long memberId,
+        @LoginMemberId Long memberId,
         @RequestBody @Valid InvitationRequest request)
     {
         if (memberId == null) {
@@ -45,7 +45,7 @@ public class InvitationCommandController {
 
     @PostMapping("/{invitationId}/accept")
     public ApiResponse<Object> acceptInvitation(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long invitationId) {
         if (memberId == null) {
             throw new IllegalStateException("로그인이 필요한 서비스입니다.");
@@ -56,7 +56,7 @@ public class InvitationCommandController {
 
     @PostMapping("/{invitationId}/reject")
     public ApiResponse<Object> rejectInvitation(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long invitationId) {
         if (memberId == null) {
             throw new IllegalStateException("로그인이 필요한 서비스입니다.");
@@ -71,7 +71,7 @@ public class InvitationCommandController {
      */
     @PostMapping("/{invitationId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@AuthenticationPrincipal(expression = "memberId") Long memberId, @PathVariable long invitationId) {
+    public void cancel(@LoginMemberId Long memberId, @PathVariable long invitationId) {
         invitationUseCase.cancelInvitation(memberId == null ? null : new MemberId(memberId), new InvitationId(invitationId));
     }
 }

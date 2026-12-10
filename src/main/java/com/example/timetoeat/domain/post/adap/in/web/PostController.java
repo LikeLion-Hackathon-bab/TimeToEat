@@ -16,7 +16,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -35,7 +35,7 @@ public class PostController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "공지 작성 API")
     public ApiResponse<Object> createPost(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @Valid @RequestBody PostReq postReq
     ) {
         if (memberId == null) {
@@ -59,7 +59,7 @@ public class PostController {
     @PostMapping("/{postId}/close")
     @Operation(summary = "공지 마감 API")
     public ApiResponse<Object> closePost(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long postId
     ) {
         if (memberId == null) {
@@ -73,7 +73,7 @@ public class PostController {
     @PatchMapping("/{postId}")
     @Operation(summary = "공지 수정 API (작성자, 모집 중일 때. 바꿀 칸과 version 을 보낸다)")
     public ApiResponse<PostRes> updatePost(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long postId,
             @Valid @RequestBody PostUpdateReq req
     ) {
@@ -87,7 +87,7 @@ public class PostController {
     @PostMapping("/{postId}/cancel")
     @Operation(summary = "공지 취소 API (작성자, 확정 전. 참여자에게 알리고 대기실을 닫는다)")
     public ApiResponse<PostRes> cancelPost(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long postId
     ) {
         if (memberId == null) {
@@ -100,7 +100,7 @@ public class PostController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "공지 삭제 API (작성자, 모집 중이고 참여자 없을 때)")
     public void deletePost(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long postId
     ) {
         if (memberId == null) {
@@ -113,14 +113,14 @@ public class PostController {
     @Operation(summary = "공지 단건 조회 API (마감·만료 포함, status·closeReason 로 사유 구분)")
     public ApiResponse<PostRes> getPost(
             @PathVariable Long postId,
-            @AuthenticationPrincipal(expression = "memberId") Long memberId) {
+            @LoginMemberId Long memberId) {
         return ApiResponse.success(getPostUseCase.getPost(new PostId(postId), memberId));
     }
 
     @GetMapping
     @Operation(summary = "공지 전체 조회 API")
     public ApiResponse<List<PostRes>> getPosts(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             // true 면 다시 열릴 수 있는 마감 공고도 뒤에 붙인다(빈자리 알림, #404). 없으면 예전처럼 모집 중만
             @RequestParam(name = "includeFull", defaultValue = "false") boolean includeFull)
     {
