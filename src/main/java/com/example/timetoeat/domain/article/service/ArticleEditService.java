@@ -7,6 +7,7 @@ import com.example.timetoeat.domain.article.event.ArticleEditedEvent;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.article.repository.MealExtraRepository;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
 import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
@@ -55,6 +56,7 @@ public class ArticleEditService {
     private final ArticleRepository articleRepository;
     private final ArticleTagRepository tagRepository;
     private final MealLogRepository mealLogRepository;
+    private final MealExtraRepository mealExtraRepository;
     private final MealSuggestionRepository suggestionRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
@@ -132,6 +134,7 @@ public class ArticleEditService {
         }
         if (photoChanged) {
             mealLogRepository.deleteByArticle_Id(articleId);
+            mealExtraRepository.deleteByArticleId(articleId); // 옛 사진으로 정한 같이 먹은 메뉴도 버린다
         } else if (mealTimeChanged) {
             mealLogRepository.updateTsByArticleId(articleId, mealAtKst.atZone(KST).toInstant());
         }
