@@ -126,7 +126,8 @@ public class FoodInferenceRunner {
         } catch (Exception ex) {
             if (tried < retryDelays.size()) {
                 long delay = retryDelays.get(tried);
-                log.warn("AI inference failed (try {}), retry in {}ms. articleId={} msg={}", tried + 1, delay, articleId, ex.toString());
+                // 예외 메시지에는 food-ai 내부 주소가 들어 있어 짧은 이유만 남긴다(AiFailureReason)
+                log.warn("AI inference failed (try {}), retry in {}ms. articleId={} reason={}", tried + 1, delay, articleId, AiFailureReason.of(ex));
                 try {
                     executor.schedule(() -> attempt(articleId, authorId, imageUrl, mealAtKst, tried + 1), delay, TimeUnit.MILLISECONDS);
                 } catch (RejectedExecutionException shuttingDown) {
@@ -134,7 +135,8 @@ public class FoodInferenceRunner {
                     mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 }
             } else {
-                log.warn("AI inference failed {} times, give up here. articleId={}", tried + 1, articleId, ex);
+                log.warn("AI inference failed {} times, give up here. articleId={} reason={}", tried + 1, articleId, AiFailureReason.of(ex));
+                log.debug("AI inference last failure. articleId={}", articleId, ex);
                 // 재시도 큐가 있어도 지금은 실패로 보인다. 큐에서 성공하면 SUCCEEDED 로 바뀐다
                 mark(articleId, imageUrl, MealAnalysisStatus.FAILED);
                 aiRetryProducer.ifPresent(p -> p.sendInfer(articleId, authorId, imageUrl, mealAtKst));

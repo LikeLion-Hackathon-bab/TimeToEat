@@ -20,8 +20,14 @@ public class WithdrawnPhotoClient {
     private final String socketBaseUrl;
     private final String roomKey;
 
+    /** Spring → Socket 방향 키(SPRING_TO_SOCKET_KEY), 없으면 예전 ROOM_RESULT_KEY(RX-6). */
+    @org.springframework.beans.factory.annotation.Autowired
     public WithdrawnPhotoClient(WebClient webClient, @Value("${matching.socket-base-url}") String socketBaseUrl,
-                                @Value("${ROOM_RESULT_KEY:}") String roomKey) {
+                                @Value("${SPRING_TO_SOCKET_KEY:}") String roomKey, @Value("${ROOM_RESULT_KEY:}") String legacyKey) {
+        this(webClient, socketBaseUrl, com.example.timetoeat.global.security.InternalKeys.outgoing(roomKey, legacyKey));
+    }
+
+    public WithdrawnPhotoClient(WebClient webClient, String socketBaseUrl, String roomKey) {
         this.webClient = webClient;
         this.socketBaseUrl = socketBaseUrl.replaceFirst("/+$", "");
         this.roomKey = roomKey;

@@ -27,9 +27,11 @@ jobs:
       run:
         working-directory: ai/food-clip
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
 
@@ -49,7 +51,7 @@ jobs:
           for i in $(seq 1 60); do curl -sf localhost:8000/healthz && break; sleep 3; done
           python -c "from PIL import Image; Image.new('RGB',(320,240),(240,240,230)).save('/tmp/a.jpg')"
           curl -sf -F user_id=1 -F image=@/tmp/a.jpg localhost:8000/v1/infer | tee /tmp/r.json
-          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1', j"
+          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1' and j['model_version'] and len(j['items'])<=4, j"
           # 운영 mem_limit 1g 안에서 큰 사진(약 25MP)도 버티는지 본다
           python -c "from PIL import Image; import os; Image.frombytes('RGB',(578,434),os.urandom(578*434*3)).resize((5776,4336),Image.BICUBIC).save('/tmp/big.jpg',quality=90)"
           curl -sf -F user_id=1 -F image=@/tmp/big.jpg localhost:8000/v1/infer > /dev/null
@@ -63,14 +65,16 @@ jobs:
       - name: Check dependency change
         id: deps
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
           LABEL_FILES="data/labels.tsv data/text_emb.npy data/templates.json data/negatives.txt data/neg_emb.npy"
           model_same=$(python -c "import json,subprocess; k=('model','revision','logit_scale'); old=json.loads(subprocess.run(['git','show','FETCH_HEAD:ai/food-clip/data/meta.json'],capture_output=True,text=True).stdout or '{}'); new=json.load(open('data/meta.json')); print(all(old.get(x)==new.get(x) for x in k))")
           EXCL=""
           for f in $LABEL_FILES; do EXCL="$EXCL :(exclude)$f"; done
           if [ "$model_same" = "True" ]; then EXCL="$EXCL :(exclude)data/meta.json"; fi
-          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ $EXCL; then
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py multifood.py data/ $EXCL; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode= >> "$GITHUB_OUTPUT"
           elif ! git diff --quiet FETCH_HEAD -- $LABEL_FILES data/meta.json; then

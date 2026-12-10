@@ -25,12 +25,14 @@ on:
         default: '3'
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
   e2e:
     if: github.ref == 'refs/heads/main'
+    permissions:
+      id-token: write   # GitHub OIDC -> AWS IAM role. 이 job 에만 준다
+      contents: read
     # 배포(CD)와 같은 그룹에 넣으면 기다리던 배포가 취소될 수 있어 따로 둔다. 서버 쪽은 배포 잠금(flock)으로 겹치지 않는다
     concurrency:
       group: prod-e2e
@@ -41,10 +43,21 @@ jobs:
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
       BASE_URL: https://babmuckdang.vercel.app
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
+
+      # 외부 패키지 설치는 AWS 인증·시연 코드보다 먼저 한다. lockfile 대로만 받고 설치 스크립트는 돌리지 않는다
+      - name: Install Playwright
+        if: inputs.run_suite
+        working-directory: qa/prod-e2e
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npx --no-install playwright install --with-deps chromium
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
@@ -108,13 +121,6 @@ jobs:
           done
           echo "demo-login 확인 응답 $code (403 이면 열림)"; [ "$code" = 403 ]
 
-      - name: Install Playwright
-        if: inputs.run_suite
-        working-directory: qa/prod-e2e
-        run: |
-          npm install --no-audit --no-fund --ignore-scripts
-          npx playwright install --with-deps chromium
-
       - name: Run suite
         if: inputs.run_suite
         timeout-minutes: 30
@@ -146,15 +152,23 @@ jobs:
 
       - name: Cleanup
         if: always() && inputs.cleanup != 'skip'
+        env:
+          CLEANUP: ${{ inputs.cleanup }}
         run: |
           . "$RUNNER_TEMP/ssm.sh"
-          mode=cleanup-dry; [ "${{ inputs.cleanup }}" = apply ] && mode=cleanup
+          mode=cleanup-dry; [ "$CLEANUP" = apply ] && mode=cleanup
           rc=0; ssm $mode || rc=$?
           cat "$RUNNER_TEMP/ssm.out" 2>/dev/null; exit $rc
 
       - name: Upload results
         if: always() && inputs.run_suite
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # 올리기에는 AWS 자격 증명과 시연 코드가 필요 없다
+        env:
+          AWS_ACCESS_KEY_ID: ''
+          AWS_SECRET_ACCESS_KEY: ''
+          AWS_SESSION_TOKEN: ''
+          DEMO_SECRET: ''
         with:
           name: prod-e2e-${{ github.run_id }}
           path: qa/prod-e2e/out/

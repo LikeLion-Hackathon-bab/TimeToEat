@@ -2,6 +2,7 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.dto.ai.FoodItem;
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
@@ -70,15 +71,17 @@ public class HttpAiGateway implements AiGateway {
                     .retrieve()
                     .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
                             resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
-                                // 실패 줄은 ai_call 로그가 남긴다(주소·회원 id 없이). 본문은 예외 메시지로 호출부 로그에 간다.
-                                // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
-                                // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
+                                // 실패 줄은 ai_call 로그가 남긴다(주소·회원 id 없이). 본문은 원인을 볼 때만(DEBUG, 앞 200자)
                                 int code = resp.statusCode().value();
                                 failedStatus[0] = code;
+                                log.debug("AI infer error body articleId={}: {}", articleId,
+                                        msg.length() > 200 ? msg.substring(0, 200) : msg);
+                                // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
+                                // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
                                 boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
                                 return reactor.core.publisher.Mono.error(sameAgain
-                                        ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
-                                        : new RuntimeException("AI infer failed: " + code + " " + msg));
+                                        ? new AiRequestRejectedException("http " + code)
+                                        : new AiHttpFailureException(code));
                             })
                     )
                     .toEntity(JsonNode.class)
@@ -102,6 +105,7 @@ public class HttpAiGateway implements AiGateway {
                 .code(pick.code).label(pick.label).confidence(pick.confidence).timestamp(mealAtOffset)
                 .candidates(candidates)
                 .modelVersion(modelVersion)
+                .items(foodItems(root))
                 .build();
     }
 
@@ -169,6 +173,27 @@ public class HttpAiGateway implements AiGateway {
             top.add(0, decided);
         }
         return List.copyOf(top);
+    }
+
+    /** 사진 속 메뉴 여러 개로 받을 수 있는 수. food-clip 은 최대 4개를 준다. 더 와도 앞에서부터 이만큼만 쓴다. */
+    static final int MAX_ITEMS = 5;
+
+    /**
+     * items[](사진에서 찾은 메뉴 여러 개)를 꺼낸다. 옛 인식 서버처럼 없거나 배열이 아니면 빈 목록.
+     * 음식 코드(8자리, 식별불가 아님)만 남기고, 같은 코드는 신뢰도가 높은 쪽만 둔다. bbox 는 쓰지 않는다.
+     */
+    static List<FoodItem> foodItems(JsonNode root) {
+        JsonNode arr = root == null ? null : root.get("items");
+        if (arr == null || !arr.isArray()) return List.of();
+        Map<String, FoodItem> byCode = new LinkedHashMap<>();
+        for (JsonNode n : arr) {
+            FoodCandidate c = toCandidate(n);
+            if (c == null || !InferenceResultDto.isFoodCode(c.code())) continue;
+            FoodItem item = new FoodItem(c.code(), c.label(), c.confidence(), n.path("main").asBoolean(false));
+            byCode.merge(item.code(), item, (a, b) -> a.confidence() >= b.confidence() ? a : b);
+            if (byCode.size() >= MAX_ITEMS) break;
+        }
+        return List.copyOf(byCode.values());
     }
 
     private static FoodCandidate toCandidate(JsonNode n) {
