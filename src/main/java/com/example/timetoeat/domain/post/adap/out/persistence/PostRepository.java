@@ -55,17 +55,23 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
         return countOpenByMemberLocked(memberId, now) > 0;
     }
 
-    /** 신청 가능한 공고만(OPEN이고 만료 전), 최신순. 지연 만료로 OPEN에 남은 공고도 제외한다. */
-    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
-           "AND p.expiredAt > :now ORDER BY p.createdAt DESC, p.id DESC")
+    /**
+     * 신청 가능한 공고만(OPEN이고 만료 전), 최신순. 지연 만료로 OPEN에 남은 공고도 제외한다.
+     * 작성자가 정지·탈퇴(ACTIVE 아님)면 뺀다. 정지를 풀면 공고를 고치지 않아도 다시 보인다.
+     */
+    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member w WHERE p.status = com.example.timetoeat.domain.post.domain.Status.OPEN " +
+           "AND p.expiredAt > :now AND w.status = com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE " +
+           "ORDER BY p.createdAt DESC, p.id DESC")
     List<PostEntity> findOpenWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 
     /**
      * 다시 열릴 수 있는 마감 공고: 인원이 차서 마감(FULL), 약속 확정 전, 만날 시간 전. 최신순.
      * 참여자가 모두 나가면 다시 모집하므로(RoomLeaveService) 빈자리 알림을 켤 수 있게 목록에 보여 준다.
+     * 작성자가 정지·탈퇴면 뺀다(findOpenWithMember 와 같음).
      */
-    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member WHERE p.status = com.example.timetoeat.domain.post.domain.Status.CLOSED " +
+    @Query("SELECT p FROM PostEntity p JOIN FETCH p.member w WHERE p.status = com.example.timetoeat.domain.post.domain.Status.CLOSED " +
            "AND p.closeReason = com.example.timetoeat.domain.post.domain.CloseReason.FULL AND p.meetingAt > :now " +
+           "AND w.status = com.example.timetoeat.domain.member.entity.MemberStatus.ACTIVE " +
            "AND NOT EXISTS (SELECT m.postId FROM ConfirmedMeeting m WHERE m.postId = p.id) ORDER BY p.createdAt DESC, p.id DESC")
     List<PostEntity> findReopenableFullWithMember(@org.springframework.data.repository.query.Param("now") java.time.LocalDateTime now);
 

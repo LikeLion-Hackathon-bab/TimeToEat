@@ -21,9 +21,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 가맹점 직원 쪽 쿠폰 확인·승인(#355).
@@ -110,13 +113,19 @@ public class MerchantRedemptionService {
         var rows = redemptions.findApprovedByMerchantBetween(s.getMerchant().getId(), day.atStartOfDay(), day.plusDays(1).atStartOfDay());
         Map<Long, MemberCoupon> byId = coupons.findAllById(rows.stream().map(CouponRedemption::getCouponId).toList())
                 .stream().collect(Collectors.toMap(MemberCoupon::getId, Function.identity()));
-        Map<Long, String> staffNames = members.findAllById(rows.stream().map(CouponRedemption::getApprovedById).distinct().toList())
+        // 승인한 직원과 쿠폰 주인 이름을 한 번에 읽는다. c.getMember().getId() 는 프록시 id 라 SQL 이 나가지 않는다.
+        // 쿠폰 주인을 c.getMember().getUsername() 으로 하나씩 읽으면 승인 건수만큼 SQL 이 늘었다.
+        List<Long> memberIds = Stream.concat(rows.stream().map(CouponRedemption::getApprovedById),
+                        byId.values().stream().map(c -> c.getMember().getId()))
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> names = members.findAllById(memberIds)
                 .stream().collect(Collectors.toMap(MemberEntity::getId, MemberEntity::getUsername, (a, b) -> a));
         var items = rows.stream().map(r -> {
             MemberCoupon c = byId.get(r.getCouponId());
+            String owner = c == null ? null : names.get(c.getMember().getId());
             return new HistoryItem(r.getId(), c == null ? "쿠폰" : c.getTitle(),
-                    c == null ? "회원" : CouponRules.maskName(c.getMember().getUsername()),
-                    staffNames.getOrDefault(r.getApprovedById(), "직원"), r.getApprovedAt());
+                    CouponRules.maskName(owner),
+                    names.getOrDefault(r.getApprovedById(), "직원"), r.getApprovedAt());
         }).toList();
         return new HistoryResponse(s.getMerchant().getName(), day, items.size(), items);
     }
