@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.article.controller;
 
+import com.example.timetoeat.domain.article.dto.request.MealExtrasRequest;
 import com.example.timetoeat.domain.article.dto.request.MealSuggestionChooseRequest;
 import com.example.timetoeat.domain.article.dto.response.MealSuggestionResponse;
 import com.example.timetoeat.domain.article.service.MealSuggestionService;
@@ -48,6 +49,21 @@ public class MealSuggestionController {
             // 후보 행이 없는 예전 글에 두 요청이 동시에 첫 행을 넣었다. MySQL 은 없는 행의 FOR UPDATE 가 간격 잠금이라
             // 유일 키 위반보다 교착(CannotAcquireLockException)으로 끝나는 일이 많다. 이제 행이 있으니 한 번 더 한다
             return mealSuggestionService.choose(articleId, meId, request.code(), request.customName(), request.revision());
+        }
+    }
+
+    // {"codes":["10014001","12011008"],"revision":3} 같이 먹은 메뉴 목록 전체 바꾸기(최대 5개). 대표 메뉴가 없으면 409
+    @PutMapping("/extras")
+    public MealSuggestionResponse setExtras(
+            @PathVariable @Positive Long articleId,
+            @Valid @RequestBody MealExtrasRequest request,
+            @LoginMemberId Long meId
+    ) {
+        try {
+            return mealSuggestionService.setExtras(articleId, meId, request.codes(), request.revision());
+        } catch (DataIntegrityViolationException | CannotAcquireLockException firstRowRace) {
+            // choose 와 같다. 후보 행이 없는 예전 글에 두 요청이 겹쳐 첫 행을 동시에 넣었거나, 같은 코드를 동시에 넣었다
+            return mealSuggestionService.setExtras(articleId, meId, request.codes(), request.revision());
         }
     }
 }

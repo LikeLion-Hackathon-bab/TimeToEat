@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * menu-profile.json 을 메뉴 이름(menus.tsv)으로 확인한다(#512).
@@ -36,6 +37,18 @@ class MenuProfilesTest {
     private static final Set<String> NOT_JAPANESE = Set.of("02011005", "02011016");
 
     private final MenuProfiles profiles = new MenuProfiles(new ObjectMapper());
+
+    @Test
+    void isMealUsesProfileThenNewMealTable() {
+        assertTrue(profiles.isMeal("02011027"));   // 자장면 m 1
+        assertTrue(profiles.isMeal("10012008"));   // 탕수육 m 1
+        assertFalse(profiles.isMeal("11011002"));  // 단무지무침 m 0
+        assertFalse(profiles.isMeal("12011008"));  // 배추김치 m 0
+        assertTrue(profiles.isMeal("91010005"));   // 토스트: extra-meals.tsv 의 새 식사 메뉴
+        assertFalse(profiles.isMeal("U1a2b3c4d")); // 직접 적은 메뉴
+        assertFalse(profiles.isMeal("99999999"));
+        assertFalse(profiles.isMeal(null));
+    }
 
     @Test
     void mealMenusWithDairyInTheNameHaveDairy() throws IOException {

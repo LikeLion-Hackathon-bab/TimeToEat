@@ -88,6 +88,12 @@ class TxAuditReproTest {
 
     @TestConfiguration
     static class Hooks {
+        /** 글쓰기 횟수 제한은 이 시험의 대상이 아니다. 아무것도 막지 않는 대역. */
+        @Bean
+        com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter() {
+            return org.mockito.Mockito.mock(com.example.timetoeat.global.ratelimit.ActionLimiter.class);
+        }
+
         @Bean
         com.example.timetoeat.global.image.ImageUrlPolicy imageUrlPolicy() {
             return new com.example.timetoeat.global.image.ImageUrlPolicy("");
