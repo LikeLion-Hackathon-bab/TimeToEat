@@ -382,7 +382,10 @@ async function run() {
       // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어가 그대로 든 결과를 고른다
       // (앞 두 글자만 보면 강남역의 지번 주소 '역삼동'이 '역삼'에 걸려 강남역을 또 누른다)
       const hit = list.getByRole('button').filter({ hasText: q });
-      if (!(await hit.count())) throw new Error(q + ' 이(가) 든 검색 결과 없음');
+      if (!(await hit.count())) {
+        const top = (await list.getByRole('button').allInnerTexts()).slice(0, 5).map(t => t.split('\n')[0].trim());
+        throw new Error(q + ' 이(가) 든 검색 결과 없음(앞 5개: ' + top.join(', ') + ')');
+      }
       await hit.first().click(); await sleep(1500);
     }
     await sleep(1500); await ev.shot(C, 'candidates');
