@@ -33,7 +33,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @DirtiesContext
 @TestPropertySource(properties = {
-        "spring.rabbitmq.listener.simple.auto-startup=true",
+        // 소비자는 남은 메시지를 지운 뒤 purge() 에서 켠다. 뜰 때 켜면 앞 시험의 메시지를 먼저 받는다(#677)
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "notification.reminder.scheduler.enabled=false"
 })
 class DurableNoticeConsumerIT extends QaIntegrationSupport {
@@ -47,7 +48,8 @@ class DurableNoticeConsumerIT extends QaIntegrationSupport {
         listeners.stop();
         admin.purgeQueue("notification-queue", false);
         admin.purgeQueue(RabbitDeadLetterConfig.DEAD_LETTER_QUEUE, false);
-        listeners.start();
+        // auto-startup=false 라 registry.start() 는 stop() 뒤에 소비자를 켜지 않는다. 하나씩 켠다
+        listeners.getListenerContainers().forEach(c -> c.start());
     }
 
     private void sendTwice(DurableNotice event) {
@@ -90,7 +92,7 @@ class DurableNoticeConsumerIT extends QaIntegrationSupport {
         for (var who : List.of(a, b)) assertEquals(1, count(who.getId(), "MEETING_CANCELLED"), "취소 알림은 사람마다 1건");
         assertEquals(0, count(owner.getId(), "MEETING_CANCELLED"), "취소한 사람에게는 가지 않는다");
         assertEquals(owner.getUsername() + "님이 " + at.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm"))
-                        + " 국밥집 약속을 취소했어요. 이유: 비가 와요",
+                        + " 국밥집 밥약을 취소했어요. 이유: 비가 와요",
                 jdbc.queryForObject("select body from notification where receiver_id=? and type='MEETING_CANCELLED'", String.class, a.getId()));
         assertEquals(0, deadLetters());
     }

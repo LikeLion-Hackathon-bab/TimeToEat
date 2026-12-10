@@ -5,7 +5,7 @@ import com.example.timetoeat.domain.preference.dto.response.PreferenceSummaryRes
 import com.example.timetoeat.domain.preference.service.PreferenceQueryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 @RequiredArgsConstructor
@@ -18,14 +18,14 @@ public class PreferenceQueryController {
 
     @GetMapping("/me")
     public PreferenceSummaryResponse myPreferences(
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return queryService.getMySummary(meId);
     }
 
     @GetMapping("/me/meta")
     public PreferenceMetaResponse myPreferenceMeta(
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return queryService.getMyMeta(meId);
     }

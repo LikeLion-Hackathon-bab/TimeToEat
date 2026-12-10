@@ -26,6 +26,7 @@ spring:
   rabbitmq:
     # 리스너 예외는 1초·3초·9초·10초 간격으로 다시 시도한다(5번, 약 23초). Socket 재시작 정도는 견딘다.
     # 그래도 실패하면 재큐하지 않고 dead-letter 큐(domain-events-dead-letter)에 보관한다(RabbitDeadLetterConfig).
+    # 다시 해도 같은 실패(Socket 4xx 거절, 메시지 형식 오류)는 다시 하지 않고 바로 dead-letter 큐로 보낸다(RabbitListenerRetryConfig).
     # 기본값(default-requeue-rejected=true)은 처리할 수 없는 메시지를 즉시 무한 재전달해 CPU와 로그를 태웠다.
     listener:
       simple:

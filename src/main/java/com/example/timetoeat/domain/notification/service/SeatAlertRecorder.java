@@ -1,7 +1,5 @@
 package com.example.timetoeat.domain.notification.service;
 
-import com.example.timetoeat.domain.member.entity.MemberEntity;
-import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinClosed;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.JoinDecided;
@@ -41,7 +39,7 @@ public class SeatAlertRecorder {
 
     private final NotificationCommandService notifications;
     private final SubscriptionRepository subscriptions;
-    private final MemberJpaRepository members;
+    private final MemberNames names;
     private final JdbcTemplate jdbc;
     private final Clock clock;
 
@@ -87,7 +85,7 @@ public class SeatAlertRecorder {
         if (recent != null && recent > 0) return;
         notifications.notify(e.ownerId(), NotificationType.JOIN_REQUESTED,
                 "참가 신청이 왔어요",
-                nameOf(e.requesterId()) + "님이 " + place(e.location()) + "공고에 참가를 신청했어요.",
+                names.of(e.requesterId()) + "님이 " + place(e.location()) + "공고에 참가를 신청했어요.",
                 "/matching?tab=announcement&requests=" + e.postId(),
                 "JOIN_REQUESTED:" + e.postId() + ":" + e.requesterId() + ":" + e.requestId());
     }
@@ -144,10 +142,5 @@ public class SeatAlertRecorder {
         if (v instanceof LocalDateTime l) return l;
         if (v instanceof Timestamp t) return t.toLocalDateTime();
         return v == null ? null : LocalDateTime.parse(v.toString().replace(' ', 'T'));
-    }
-
-    private String nameOf(Long memberId) {
-        if (memberId == null) return "친구";
-        return members.findById(memberId).map(MemberEntity::getUsername).filter(n -> n != null && !n.isBlank()).orElse("친구");
     }
 }

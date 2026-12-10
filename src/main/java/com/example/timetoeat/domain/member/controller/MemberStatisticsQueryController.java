@@ -5,7 +5,7 @@ import com.example.timetoeat.domain.member.service.MemberStatisticsQueryService;
 import com.example.timetoeat.global.common.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -19,7 +19,7 @@ public class MemberStatisticsQueryController {
     // 내 식사 통계. from/to 생략 = 오늘 포함 최근 30일(한국 날짜)
     @GetMapping("/me/statistics")
     public ApiResponse<MemberStatisticsResponse> getMyStatistics(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to
     ) {
