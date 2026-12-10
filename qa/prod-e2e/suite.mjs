@@ -433,7 +433,8 @@ async function run() {
     if (!friended) skip('P02 친구 맺기 실패');
     await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
     const s = A.getByPlaceholder('친구 검색하기'); await s.fill(nameOf(B)); await s.press('Enter');
-    await A.locator('a[href^="/send-invitation/"]').filter({ hasText: nameOf(B) }).first().click();
+    // 초대장 링크는 아이콘만 있고 이름은 aria-label("QA서연에게 초대장 보내기")에 있다
+    await A.getByRole('link', { name: new RegExp(nameOf(B) + '.*초대장 보내기') }).first().click();
     await A.waitForURL(/send-invitation/);
     { const d = A.getByRole('button', { name: /^초대장 디자인 \d+(로 바꾸기)?$/ }); if (await appears(d, 5000)) await d.first().click(); }
     await A.getByText('메시지 문구 수정하기').click(); const inp = A.locator('input[type=text]').last(); await inp.fill(TAG + ' 밥 먹을래요?'); await inp.press('Enter');
