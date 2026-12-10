@@ -108,6 +108,7 @@ async function newPage(label) {
   p.on('requestfailed', rq => { let u; try { u = new URL(rq.url()); } catch { return; }
     console.log('NET FAIL', label, rq.method(), kind(u) ? where(u) : u.pathname, (rq.failure() || {}).errorText || ''); });
   p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/[?#][^\s'"]*/g, '?…').slice(0, 200)); });
+  p.on('framenavigated', fr => { if (fr === p.mainFrame()) { try { console.log('NAV', label, new URL(fr.url()).pathname); } catch {} } });
   p.on('websocket', ws => ws.on('framereceived', ev => { const raw = String(ev.payload); if (raw.startsWith('44')) console.log('WS refused', label, raw.slice(0, 160)); }));
   p.setDefaultTimeout(20000);
   const goto0 = p.goto.bind(p);
@@ -151,7 +152,22 @@ async function onboard(p, name) {
   await nextBtn(p).click(); await p.waitForURL(BASE + '/allergic-menu');
   step('알레르기');
   await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await nextBtn(p).click(); await p.waitForURL(BASE + '/finish-register');
+  // 저장 직전 상태(이름은 길이만): 이름이 비면 앱은 저장하지 않고 /onboarding 으로 돌려보낸다
+  step('저장 전', await p.evaluate(() => {
+    let d = null; try { d = JSON.parse(sessionStorage.getItem('register-draft') || 'null'); } catch {}
+    let tok = false; try { tok = !!JSON.parse(localStorage.getItem('auth-storage') || '{}').state?.accessToken; } catch {}
+    const v = d && (d.value || d);
+    return JSON.stringify({ draft: !!d, nameLen: v && typeof v.userName === 'string' ? v.userName.length : null, liked: v && v.likedCodes ? v.likedCodes.length : null, photo: v ? !!v.hadPhoto : null, token: tok });
+  }).catch(e => 'read fail ' + String(e).slice(0, 80)));
+  await nextBtn(p).click();
+  // 눌린 뒤 5초 동안 뜨는 안내 문구를 모은다(토스트는 3초 뒤 사라진다)
+  const seen = new Set();
+  for (let i = 0; i < 10 && new URL(p.url()).pathname === '/allergic-menu'; i++) {
+    const live = await p.locator('[role=alert],[role=status],[aria-live]').evaluateAll(els => els.map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean)).catch(() => []);
+    live.forEach(t => seen.add(t.slice(0, 80))); await sleep(500);
+  }
+  if (seen.size) step('누른 뒤 안내', [...seen].join(' · '));
+  await p.waitForURL(BASE + '/finish-register');
   step('가입 완료');
   await shot(p, 'onboard-finish-' + p.label);
   await p.getByText(/^(먼저 둘러볼게요|친구 추가하러 가기)$/).first().click();
