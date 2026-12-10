@@ -84,11 +84,14 @@ public class MealSuggestionService {
                 .toList();
         if (existing.isPresent()) {
             existing.get().refreshCandidates(candidates);
+            existing.get().recordModelVersion(result.getModelVersion());
             existing.get().moveAnalysis(MealAnalysisStatus.SUCCEEDED);
         } else {
             Article article = articleRepository.findById(articleId)
                     .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-            suggestionRepository.saveAndFlush(MealSuggestion.pending(article, candidates));
+            MealSuggestion created = MealSuggestion.pending(article, candidates);
+            created.recordModelVersion(result.getModelVersion());
+            suggestionRepository.saveAndFlush(created);
         }
         boolean saved = !candidates.isEmpty();
         if (result.isFood()) {

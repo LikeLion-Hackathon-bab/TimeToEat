@@ -34,14 +34,21 @@ public class InferenceResultDto {
     /** 글쓴이가 고를 상위 후보(최대 3개, 식별불가 제외). decided 가 비어도 채워질 수 있다. */
     private List<FoodCandidate> candidates = List.of();
 
+    /** meal_suggestion.model_version 열 길이. */
+    public static final int MAX_MODEL_VERSION = 120;
+
+    /** food-clip 응답의 model_version(모델·라벨·규칙 버전). 예전 food-ai 는 없어 null. 버전별 채택률을 볼 때 쓴다(내부용). */
+    private String modelVersion;
+
     @Builder
     private InferenceResultDto(String code, String label, double confidence, OffsetDateTime timestamp,
-                               List<FoodCandidate> candidates) {
+                               List<FoodCandidate> candidates, String modelVersion) {
         this.code = code;
         this.label = label;
         this.confidence = confidence;
         this.timestamp = timestamp;
         this.candidates = candidates == null ? List.of() : List.copyOf(candidates);
+        this.modelVersion = modelVersion;
     }
 
     public static InferenceResultDto of(String code, String label, double confidence, OffsetDateTime ts) {

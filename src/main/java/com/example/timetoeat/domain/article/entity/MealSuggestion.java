@@ -60,6 +60,10 @@ public class MealSuggestion extends BaseTimeEntity {
     @Column(name = "revision", nullable = false)
     private int revision;
 
+    /** 후보를 만든 food-clip 의 model_version. 예전 food-ai·직접 고른 글은 null. 응답에는 내보내지 않는다(버전별 채택률 집계용). */
+    @Column(name = "model_version", length = 120)
+    private String modelVersion;
+
     // 행 잠금(MealSuggestionRepository.lockByArticleId)을 거치지 않은 쓰기가 남의 선택을 덮지 못하게 한다
     @Version
     @Column(name = "version", nullable = false)
@@ -105,6 +109,12 @@ public class MealSuggestion extends BaseTimeEntity {
         this.candidates = List.copyOf(newCandidates);
     }
 
+    /** 후보를 만든 모델 버전을 남긴다. 글쓴이가 처리한 뒤에는 그때 본 후보의 버전을 그대로 둔다. */
+    public void recordModelVersion(String version) {
+        if (isSettledByAuthor()) return;
+        this.modelVersion = version;
+    }
+
     public Optional<FoodCandidate> findCandidate(String code) {
         return candidates.stream().filter(c -> c.code().equals(code)).findFirst();
     }
@@ -122,6 +132,7 @@ public class MealSuggestion extends BaseTimeEntity {
      */
     public void resetForNewPhoto() {
         this.candidates = List.of();
+        this.modelVersion = null;
         this.status = MealSuggestionStatus.PENDING;
         this.chosenCode = null;
         this.analysisStatus = MealAnalysisStatus.PENDING;
