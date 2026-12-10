@@ -78,7 +78,8 @@ public class JwtProvider {
                 .issuedAt(now)
                 .expiration(new Date(now.getTime() + accessTockenExpiration))
                 .claim("username", memberEntity.getUsername())
-                .claim("email", memberEntity.getEmail())
+                // email 은 넣지 않는다. 페이로드는 서명만 되고 암호화되지 않아 토큰을 가진 쪽(브라우저 저장소·Socket·로그) 누구나
+                // 읽었고, 쓰는 곳도 없었다(SA-4). 회원 이메일이 필요하면 DB 에서 읽는다.
                 .claim("role", roleKey)
                 // 세션 번호. 모든 기기 로그아웃 뒤에는 회원의 번호가 올라가 이 토큰이 막힌다.
                 .claim(SESSION_VERSION_CLAIM, sessionVersion)
@@ -172,6 +173,7 @@ public class JwtProvider {
             Long.valueOf(claims.getSubject());
             Role.valueOf(claims.get("role", String.class));
             claims.get("username", String.class);
+            // 예전에 나간 토큰(만료 전)에는 email 이 있다. 있으면 문자열이어야 한다. 새 토큰에는 없다(null).
             claims.get("email", String.class);
         } catch (CustomException e) {
             throw e;
@@ -193,10 +195,6 @@ public class JwtProvider {
 
     public String getUsername(String token) {
         return getPayload(token).get("username", String.class);
-    }
-
-    public String getEmail(String token) {
-        return getPayload(token).get("email", String.class);
     }
 
     public String getRole(String token) {

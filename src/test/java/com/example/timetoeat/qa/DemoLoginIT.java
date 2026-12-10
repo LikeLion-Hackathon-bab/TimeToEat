@@ -60,6 +60,7 @@ class DemoLoginIT {
         @Autowired MockMvc mvc;
 
         @Autowired com.example.timetoeat.global.auth.demo.DemoTokenRevoker revoker;
+        @Autowired com.example.timetoeat.global.auth.jwt.JwtProvider jwtProvider;
         @Autowired com.example.timetoeat.domain.member.repository.RefreshTokenRepository refreshTokens;
 
         @Test void closedDemoRevokesDemoRefreshTokensOnStartup() {
@@ -73,6 +74,33 @@ class DemoLoginIT {
             revoker.run(null);
             assertFalse(refreshTokens.existsByMemberId(demo.getId()));
             assertTrue(refreshTokens.existsByMemberId(real.getId()));
+        }
+
+        /** RX-5: 시연을 닫고 기동하면 이미 받은 시연 access 토큰도 바로 401(SESSION_REVOKED). 일반 회원 토큰은 그대로. */
+        @Test void closedDemoCutsAccessTokensAlreadyIssued() throws Exception {
+            var demo = members.findByEmail(DemoAccounts.email(3)).orElseGet(() -> members.save(
+                    com.example.timetoeat.domain.member.entity.MemberEntity.builder().username(DemoAccounts.nickname(3))
+                            .email(DemoAccounts.email(3)).role(com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER).build()));
+            var real = member("real-access");
+            String demoAccess = jwtProvider.generateAccessToken(members.findById(demo.getId()).orElseThrow(), new java.util.Date());
+            String realAccess = jwtProvider.generateAccessToken(members.findById(real.getId()).orElseThrow(), new java.util.Date());
+            int before = sessionVersion(demo.getId());
+            // 시연 중 한 번 쓴 토큰(세션 번호를 캐시에 담는다)
+            mvc.perform(get("/api/v1/members/me/profile").header("Authorization", "Bearer " + demoAccess))
+                    .andExpect(status().isOk());
+
+            revoker.run(null);
+
+            assertEquals(before + 1, sessionVersion(demo.getId()));
+            mvc.perform(get("/api/v1/members/me/profile").header("Authorization", "Bearer " + demoAccess))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.code").value("REQUEST_015"));
+            mvc.perform(get("/api/v1/members/me/profile").header("Authorization", "Bearer " + realAccess))
+                    .andExpect(status().isOk());
+        }
+
+        private int sessionVersion(long id) {
+            return jdbc.queryForObject("select session_version from member where id=?", Integer.class, id);
         }
 
         @Test void endpointIs404AndNoDemoMembersAreCreated() throws Exception {

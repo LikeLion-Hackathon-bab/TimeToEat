@@ -3,6 +3,10 @@ server:
   # 종료 신호(SIGTERM)를 받으면 새 요청은 막고 받은 요청은 마무리한다. 단계마다 최대 timeout-per-shutdown-phase 까지 기다린다.
   # 종료 대기 시간 합은 컨테이너 정지 제한(60초)보다 짧아야 한다. ShutdownBudgetTest 가 검사한다(#579)
   shutdown: graceful
+  # 쉬는 연결 유지 시간은 앞의 Caddy(reverse_proxy 기본 2분)보다 길어야 한다. Tomcat 기본(60초)이 더 짧아
+  # Tomcat 이 연결을 먼저 닫는 순간 Caddy 가 그 연결로 보낸 POST·PUT 이 502 로 실패했다(Caddy 는 GET 만 다시 보냄, PB-1).
+  tomcat:
+    keep-alive-timeout: 150s
   request:
     header:
       forwarded:
