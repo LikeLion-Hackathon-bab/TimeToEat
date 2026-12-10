@@ -17,7 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -38,7 +38,7 @@ public class ArticleCommandController {
     @PostMapping
     public ResponseEntity<Void> createArticle(
             @Valid @RequestBody CreateArticleRequest createArticleRequest,
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             // 선택. 앱이 작성 한 번마다 만든 값. 응답을 못 받아 다시 보낼 때 같은 값을 보내면 글이 하나만 생긴다.
             @RequestHeader(value = IDEMPOTENCY_KEY, required = false)
             @Pattern(regexp = CreateArticleRequest.IDEMPOTENCY_KEY_PATTERN, message = "Idempotency-Key 형식이 올바르지 않습니다.")
@@ -64,7 +64,7 @@ public class ArticleCommandController {
     public ArticleEditResponse editArticle(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody UpdateArticleRequest request,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         try {
             return articleEditService.edit(articleId, meId, request);
@@ -82,7 +82,7 @@ public class ArticleCommandController {
     public void changeVisibility(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody ChangeVisibilityRequest changeVisibilityRequest,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         articleCommandService.changeVisibility(articleId, meId, changeVisibilityRequest.getVisibility());
     }
@@ -92,7 +92,7 @@ public class ArticleCommandController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void hide(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         articleCommandService.hideFromMyFeed(articleId, meId);
     }
@@ -101,7 +101,7 @@ public class ArticleCommandController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unhide(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         articleCommandService.unhideFromMyFeed(articleId, meId);
     }
@@ -111,7 +111,7 @@ public class ArticleCommandController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteArticle(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
 
         articleCommandService.deleteArticle(articleId, meId);
@@ -121,7 +121,7 @@ public class ArticleCommandController {
     @PutMapping("/{articleId}/like")
     public ArticleLikeToggleResponse like(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return articleCommandService.setLike(articleId, meId, true);
     }
@@ -130,7 +130,7 @@ public class ArticleCommandController {
     @DeleteMapping("/{articleId}/like")
     public ArticleLikeToggleResponse unlike(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return articleCommandService.setLike(articleId, meId, false);
     }
@@ -139,7 +139,7 @@ public class ArticleCommandController {
     @PostMapping("/{articleId}/like")
     public ArticleLikeToggleResponse toggleLike(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
 
         return articleCommandService.toggleLike(articleId, meId);
@@ -150,7 +150,7 @@ public class ArticleCommandController {
     public ResponseEntity<Long> addComment(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody CreateCommentRequest createCommentRequest,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
 
         Long id = articleCommandService.addComment(articleId, meId, createCommentRequest);
@@ -164,7 +164,7 @@ public class ArticleCommandController {
             @PathVariable @Positive Long articleId,
             @PathVariable @Positive Long commentId,
             @Valid @RequestBody UpdateCommentRequest updateCommentRequest,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return articleCommandService.updateComment(articleId, commentId, meId, updateCommentRequest);
     }
@@ -174,7 +174,7 @@ public class ArticleCommandController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteComment(
             @PathVariable @Positive Long commentId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         articleCommandService.deleteComment(commentId, meId);
     }

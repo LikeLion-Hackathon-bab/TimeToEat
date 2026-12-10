@@ -82,8 +82,8 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
 
         String r1 = refresh(r0, 200); // 이 응답이 배포로 끊겨 브라우저에 닿지 못했다
         assertThat(r1).isNotEqualTo(r0);
-        assertThat(jdbc.queryForObject("select previous_token from refresh_token where token = ?", String.class, r1))
-                .isEqualTo(r0);
+        assertThat(jdbc.queryForObject("select previous_token_hash from refresh_token where token_hash = sha2(?, 256)",
+                String.class, r1)).isEqualTo(jdbc.queryForObject("select sha2(?, 256)", String.class, r0));
 
         // 다른 서버(재시작)로 간 재시도: 회전하지 않고 지금 토큰을 다시 준다
         var retried = new TransactionTemplate(txManager).execute(s -> restartedServer().reissue(r0));
@@ -150,7 +150,8 @@ class RefreshGraceRestartIT extends QaIntegrationSupport {
             run("db/rollback/refresh_token_previous.sql");
             run("db/rollback/refresh_token_previous.sql");
             assertThat(jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = database()"
-                    + " and table_name = 'refresh_token' and column_name like 'previous%'", Integer.class)).isZero();
+                    + " and table_name = 'refresh_token' and column_name in ('previous_token', 'previous_valid_until')", Integer.class))
+                    .isZero();
             assertThat(previousIndexCount()).isZero();
         } finally {
             run("db/refresh_token_previous.sql");

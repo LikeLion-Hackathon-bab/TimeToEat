@@ -40,6 +40,13 @@ public class JwtService {
      */
     @org.springframework.beans.factory.annotation.Value("${jwt.refresh-absolute-lifetime-days:30}")
     private long absoluteLifetimeDays = 30;
+    /**
+     * refresh 토큰 원문도 DB 에 남길지(#653). 1단계는 true 였다: 이전 버전 서버가 겹치기 배포 중 원문으로 행을 찾았다.
+     * 2단계부터 false: 해시와 암호문만 남긴다. 1단계 서버도 해시로 찾으므로 겹치기 배포 중에도 된다.
+     * 읽을 때는 이 값과 상관없이 원문·해시 둘 다 본다(원문이 남은 행은 2단계 SQL 이 비운다).
+     */
+    @org.springframework.beans.factory.annotation.Value("${jwt.refresh-keep-raw-token:false}")
+    private boolean keepRawToken = false;
 
     @Transactional
     public TokenDto doTokenGenerationProcess(CustomOauth2User principal) {
@@ -67,7 +74,7 @@ public class JwtService {
         Date refreshExp = jwtProvider.getRefreshTokenExpiration(now);
 
         refreshTokenRepository.deleteExpiredByMemberId(memberId, now);
-        refreshTokenRepository.save(RefreshToken.create(memberId, tokenDto.getRefreshToken(), refreshExp));
+        refreshTokenRepository.save(RefreshToken.create(memberId, tokenDto.getRefreshToken(), refreshExp, keepRawToken));
         List<RefreshToken> sessions = refreshTokenRepository.findAllByMemberIdOrderByUpdatedAtDescIdDesc(memberId);
         if (sessions.size() > MAX_SESSIONS_PER_MEMBER) {
             refreshTokenRepository.deleteAllInBatch(sessions.subList(MAX_SESSIONS_PER_MEMBER, sessions.size()));
@@ -140,15 +147,19 @@ public class JwtService {
         if (session.match() == SessionMatch.PREVIOUS_IN_GRACE) {
             // 유예 중인 이전 토큰: 회전하지 않고 이 기기의 지금 토큰을 다시 준다. 같은 쿠키로 여러 탭이 동시에
             // 갱신해도 모두 같은 토큰으로 모인다. 여기서 또 회전하면 먼저 나간 새 토큰이 바로 죽는다.
-            return TokenDto.builder()
-                    .accessToken(jwtProvider.generateAccessToken(member, now))
-                    .refreshToken(stored.getToken())
-                    .refreshTokenMaxAge((int) Math.max(0, stored.getExpiredAt().getTime() - now.getTime()))
-                    .build();
+            Optional<String> current = currentTokenOf(stored);
+            if (current.isPresent()) {
+                return TokenDto.builder()
+                        .accessToken(jwtProvider.generateAccessToken(member, now))
+                        .refreshToken(current.get())
+                        .refreshTokenMaxAge((int) Math.max(0, stored.getExpiredAt().getTime() - now.getTime()))
+                        .build();
+            }
+            // 지금 토큰을 되찾을 수 없는 행(원문도 암호문도 없음): 401 대신 새로 회전한다.
         }
         TokenDto tokenDto = jwtProvider.issueToken(member, now);
-        stored.rotate(tokenDto.getRefreshToken(), jwtProvider.getRefreshTokenExpiration(now),
-                rotationGrace.previousValidUntil(now));
+        stored.rotate(tokenDto.getRefreshToken(), jwtProvider.sealRefreshToken(tokenDto.getRefreshToken()),
+                jwtProvider.getRefreshTokenExpiration(now), rotationGrace.previousValidUntil(now), keepRawToken);
         return tokenDto;
     }
 
@@ -188,6 +199,14 @@ public class JwtService {
         throw new RefreshReuseDetectedException();
     }
 
+    /** 행의 지금 토큰 원문. 원문 열이 비었으면(해시 저장) 암호문을 푼다. */
+    private Optional<String> currentTokenOf(RefreshToken row) {
+        if (row.getToken() != null) return Optional.of(row.getToken());
+        return Optional.ofNullable(row.getTokenCipher())
+                .flatMap(jwtProvider::openRefreshToken)
+                .filter(row::isCurrent);
+    }
+
     /** 쿠키 토큰이 잠근 행의 무엇과 맞았는지. */
     private enum SessionMatch {
         /** 지금 토큰 */
@@ -215,7 +234,7 @@ public class JwtService {
         return id.flatMap(refreshTokenRepository::findByIdForUpdate)
                 .filter(rt -> memberId.equals(rt.getMemberId()))
                 .flatMap(rt -> {
-                    if (token.equals(rt.getToken())) return Optional.of(new LockedSession(rt, SessionMatch.CURRENT));
+                    if (rt.isCurrent(token)) return Optional.of(new LockedSession(rt, SessionMatch.CURRENT));
                     return switch (rotationGrace.matchPrevious(rt, token, now)) {
                         case IN_GRACE -> Optional.of(new LockedSession(rt, SessionMatch.PREVIOUS_IN_GRACE));
                         case REPLAYED -> Optional.of(new LockedSession(rt, SessionMatch.REPLAYED));

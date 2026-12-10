@@ -88,8 +88,8 @@ class JwtServiceMultiDeviceTest {
         svc.reissue(phone);                       // 응답 유실
         String retried = svc.reissue(phone).getRefreshToken(); // 이전 토큰으로 재시도
         assertEquals(2, rows.size());
-        assertTrue(rows.values().stream().anyMatch(r -> r.getToken().equals(retried)));
-        assertTrue(rows.values().stream().anyMatch(r -> r.getToken().equals(laptop)), "다른 기기 행은 그대로");
+        assertTrue(rows.values().stream().anyMatch(r -> r.isCurrent(retried)));
+        assertTrue(rows.values().stream().anyMatch(r -> r.isCurrent(laptop)), "다른 기기 행은 그대로");
     }
 
     @Test

@@ -14,7 +14,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,7 +30,7 @@ public class InquiryController {
     // 문의 보내기. 같은 Idempotency-Key 를 다시 보내면 200 + 처음 만든 문의
     @PostMapping
     public ResponseEntity<ApiResponse<InquiryCreatedResponse>> create(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody CreateInquiryRequest request
     ) {
@@ -42,7 +42,7 @@ public class InquiryController {
     // 내 문의 내역(최신순)
     @GetMapping("/me")
     public ApiResponse<Page<InquirySummaryResponse>> getMine(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PageableDefault(size = 20) Pageable pageable
     ) {
         return ApiResponse.success(service.getMine(meId, pageable));
@@ -51,7 +51,7 @@ public class InquiryController {
     // 문의 상세(본인 것만)
     @GetMapping("/{id}")
     public ApiResponse<InquiryDetailResponse> getDetail(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long id
     ) {
         return ApiResponse.success(service.getDetail(meId, id));

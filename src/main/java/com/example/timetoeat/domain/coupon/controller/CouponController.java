@@ -9,7 +9,7 @@ import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -29,7 +29,7 @@ public class CouponController {
     // 쿠폰함 조회: status = <UNUSED / USED>
     @GetMapping("/me")
     public ApiResponse<List<CouponResponse>> getMyCoupons(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(required = false) CouponStatus status
     ) {
         return ApiResponse.success(couponQueryService.getMyCoupons(meId, status));
@@ -40,7 +40,7 @@ public class CouponController {
     @PostMapping("/{couponId}/use")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void use(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long couponId
     ) {
         couponCommandService.use(meId, couponId);
@@ -50,7 +50,7 @@ public class CouponController {
     @PostMapping("/{couponId}/redemptions")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<com.example.timetoeat.domain.coupon.dto.response.RedemptionResponse> startRedemption(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long couponId
     ) {
         return ApiResponse.success(redemptionService.start(meId, couponId));
@@ -59,7 +59,7 @@ public class CouponController {
     // 가장 최근 사용 코드 상태(PENDING·APPROVED·CANCELLED·EXPIRED). 받은 적 없으면 data=null
     @GetMapping("/{couponId}/redemptions/current")
     public ApiResponse<com.example.timetoeat.domain.coupon.dto.response.RedemptionResponse> currentRedemption(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long couponId
     ) {
         return ApiResponse.success(redemptionService.current(meId, couponId));
@@ -69,7 +69,7 @@ public class CouponController {
     @DeleteMapping("/{couponId}/redemptions/current")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancelRedemption(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long couponId
     ) {
         redemptionService.cancel(meId, couponId);

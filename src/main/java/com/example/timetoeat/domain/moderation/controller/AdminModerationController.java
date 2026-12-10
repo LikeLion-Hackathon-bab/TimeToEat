@@ -9,7 +9,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 /** 관리자 API. URL 규칙(SecurityConfig: /api/v1/admin/** hasRole ADMIN) + 서비스의 DB 역할 확인. */
@@ -22,13 +22,13 @@ public class AdminModerationController {
 
     /** 관리자 확인용. 화면이 관리자 메뉴를 보일지 정할 때 부른다(관리자면 200, 아니면 403). */
     @GetMapping("/me")
-    public ApiResponse<Long> me(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<Long> me(@LoginMemberId Long meId) {
         service.requireAdmin(meId);
         return ApiResponse.success(meId);
     }
 
     @GetMapping("/reports")
-    public ApiResponse<Page<AdminReportItem>> reports(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<Page<AdminReportItem>> reports(@LoginMemberId Long meId,
                                                       @RequestParam(required = false) ReportStatus status,
                                                       @RequestParam(defaultValue = "0") int page,
                                                       @RequestParam(defaultValue = "20") int size) {
@@ -36,41 +36,41 @@ public class AdminModerationController {
     }
 
     @GetMapping("/reports/{reportId}")
-    public ApiResponse<AdminReportDetail> report(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<AdminReportDetail> report(@LoginMemberId Long meId,
                                                  @PathVariable Long reportId) {
         return ApiResponse.success(service.reportDetail(meId, reportId));
     }
 
     @PostMapping("/reports/{reportId}/resolve")
-    public ApiResponse<AdminReportDetail> resolve(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<AdminReportDetail> resolve(@LoginMemberId Long meId,
                                                   @PathVariable Long reportId,
                                                   @Valid @RequestBody ResolveReportRequest req) {
         return ApiResponse.success(service.resolve(meId, reportId, req), "처리했습니다.");
     }
 
     @PatchMapping("/members/{memberId}/status")
-    public ApiResponse<AdminReportDetail.Member> memberStatus(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<AdminReportDetail.Member> memberStatus(@LoginMemberId Long meId,
                                                               @PathVariable Long memberId,
                                                               @Valid @RequestBody MemberStatusRequest req) {
         return ApiResponse.success(service.changeMemberStatus(meId, memberId, req));
     }
 
     @PatchMapping("/articles/{articleId}/status")
-    public ApiResponse<AdminReportDetail.TargetPreview> articleStatus(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<AdminReportDetail.TargetPreview> articleStatus(@LoginMemberId Long meId,
                                                                       @PathVariable Long articleId,
                                                                       @Valid @RequestBody ContentStatusRequest req) {
         return ApiResponse.success(service.changeContent(meId, ReportTargetType.ARTICLE, articleId, req));
     }
 
     @PatchMapping("/comments/{commentId}/status")
-    public ApiResponse<AdminReportDetail.TargetPreview> commentStatus(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<AdminReportDetail.TargetPreview> commentStatus(@LoginMemberId Long meId,
                                                                       @PathVariable Long commentId,
                                                                       @Valid @RequestBody ContentStatusRequest req) {
         return ApiResponse.success(service.changeContent(meId, ReportTargetType.COMMENT, commentId, req));
     }
 
     @GetMapping("/audit-logs")
-    public ApiResponse<Page<AuditLogItem>> auditLogs(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<Page<AuditLogItem>> auditLogs(@LoginMemberId Long meId,
                                                      @RequestParam(defaultValue = "0") int page,
                                                      @RequestParam(defaultValue = "50") int size) {
         return ApiResponse.success(service.auditLogs(meId, page, size));

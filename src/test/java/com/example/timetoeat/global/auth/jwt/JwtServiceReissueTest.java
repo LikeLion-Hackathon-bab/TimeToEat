@@ -57,7 +57,7 @@ class JwtServiceReissueTest {
         assertNotEquals(r0, r1);
         var retried = svc.reissue(r0); // 새로고침 후 쿠키의 r0로 재시도
         assertEquals(r1, retried.getRefreshToken(), "다시 회전하지 않고 지금 토큰을 준다");
-        assertEquals(r1, row.getToken());
+        assertTrue(row.isCurrent(r1));
         assertNotNull(retried.getAccessToken());
         assertTrue(retried.getRefreshTokenMaxAge() > 604_000_000, "쿠키 수명은 행의 남은 기간");
     }
@@ -77,7 +77,7 @@ class JwtServiceReissueTest {
     private String rotateByOtherTabWhileWaiting() {
         String r2 = provider.generateRefreshToken(members.getById(2L), new Date(clock.millis() + 1_000));
         when(repo.findByIdForUpdate(11L)).thenAnswer(i -> {
-            if (!row.getToken().equals(r2)) {
+            if (!row.isCurrent(r2)) {
                 row.rotate(r2, new Date(clock.millis() + 604_800_000), new Date(clock.millis() + 30_000));
             }
             return Optional.of(row);
@@ -92,7 +92,7 @@ class JwtServiceReissueTest {
         String r2 = rotateByOtherTabWhileWaiting();
         // id 는 r1 로 찾았지만 잠근 행에서는 r1 이 유예 중인 앞 토큰이다: 다시 회전하지 않고 r2 를 준다
         assertEquals(r2, svc.reissue(r1).getRefreshToken());
-        assertEquals(r2, row.getToken());
+        assertTrue(row.isCurrent(r2));
     }
 
     @Test
@@ -198,5 +198,49 @@ class JwtServiceReissueTest {
         when(members.getById(2L)).thenReturn(suspended);
         CustomException e = assertThrows(CustomException.class, () -> service(30_000).reissue(row.getToken()));
         assertEquals(com.example.timetoeat.domain.member.exception.MemberErrorCode.MEMBER_SUSPENDED, e.getBaseError());
+    }
+    /** 2단계 서버: 원문 없이 해시와 암호문만 남긴다(#653). */
+    private JwtService hashOnlyService(long graceMs) {
+        JwtService svc = service(graceMs);
+        ReflectionTestUtils.setField(svc, "keepRawToken", false);
+        return svc;
+    }
+
+    @Test
+    void hashOnlyRowsStillHonourGraceWithTheSameCurrentToken() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        assertNull(row.getToken(), "원문은 남기지 않는다");
+        assertNull(row.getPreviousToken());
+        assertEquals(com.example.timetoeat.global.util.Sha256.hex(r1), row.getTokenHash());
+        assertEquals(com.example.timetoeat.global.util.Sha256.hex(r0), row.getPreviousTokenHash());
+        // 여러 탭이 같은 옛 쿠키로 와도 모두 r1 로 모인다(암호문을 풀어 다시 준다)
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        assertEquals(r1, svc.reissue(r0).getRefreshToken());
+        String r2 = svc.reissue(r1).getRefreshToken();
+        assertNotEquals(r1, r2);
+        assertThrows(CustomException.class, () -> svc.reissue(r0));
+    }
+
+    @Test
+    void hashOnlyReplayAfterGraceEndsThatDeviceSession() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        svc.reissue(r0);
+        clock.advance(Duration.ofSeconds(31));
+        assertThrows(JwtService.RefreshReuseDetectedException.class, () -> svc.reissue(r0));
+        verify(repo).delete(row);
+    }
+
+    @Test
+    void graceRowWithoutRawOrReadableCipherRotatesInsteadOfFailing() {
+        JwtService svc = hashOnlyService(30_000);
+        String r0 = row.getToken();
+        String r1 = svc.reissue(r0).getRefreshToken();
+        ReflectionTestUtils.setField(row, "tokenCipher", "v1.broken");
+        String again = svc.reissue(r0).getRefreshToken();
+        assertNotEquals(r1, again, "지금 토큰을 되찾을 수 없으면 새로 회전한다");
+        assertTrue(row.isCurrent(again));
     }
 }

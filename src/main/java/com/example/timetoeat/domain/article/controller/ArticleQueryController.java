@@ -11,7 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,7 +35,7 @@ public class ArticleQueryController {
     // 홈 피드 조회(F09): 내 글 + 친구 글, 24시간 이내 + 최신순
     @GetMapping("/home")
     public Page<ArticleSummaryResponse> getHomeFeed(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @ParameterObject @PageableDefault(size = 10) Pageable pageable
     ) {
         LocalDateTime now = LocalDateTime.now(clock);
@@ -45,7 +45,7 @@ public class ArticleQueryController {
     // 특정 사용자의 프로필(밥그릇): 전체 + 최신순
     @GetMapping("/by-author/{authorId}")
     public Page<ArticleSummaryResponse> getUserFeed(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long authorId,
             @ParameterObject @PageableDefault(size = 10) Pageable pageable
     ) {
@@ -56,7 +56,7 @@ public class ArticleQueryController {
     // 게시글 단건 조회
     @GetMapping("/{articleId}")
     public ArticleDetailResponse getDetail(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long articleId
     ) {
 
@@ -66,7 +66,7 @@ public class ArticleQueryController {
     // 단건 조회에서 댓글+대댓글 일괄 조회
     @GetMapping("/{articleId}/comments")
     public List<CommentResponse> getComments(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable @Positive Long articleId
     ) {
 

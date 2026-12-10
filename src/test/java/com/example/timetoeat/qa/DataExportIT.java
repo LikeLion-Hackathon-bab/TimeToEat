@@ -48,7 +48,7 @@ class DataExportIT extends QaIntegrationSupport {
     private Login login(MemberEntity m, int minutesAgo) {
         var tokens = jwt.issueToken(m, new Date());
         sessions.save(RefreshToken.create(m.getId(), tokens.getRefreshToken(), new Date(System.currentTimeMillis() + 3_600_000)));
-        jdbc.update("update refresh_token set created_at = ? where token = ?",
+        jdbc.update("update refresh_token set created_at = ? where token_hash = sha2(?, 256)",
                 LocalDateTime.now().minusMinutes(minutesAgo), tokens.getRefreshToken());
         return new Login(tokens.getAccessToken(), tokens.getRefreshToken());
     }
@@ -95,11 +95,11 @@ class DataExportIT extends QaIntegrationSupport {
         requestExport(old.access(), null).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
         // 폐기된 기기 행
         var revoked = login(a, 1);
-        jdbc.update("update refresh_token set revoked = true where token = ?", revoked.refresh());
+        jdbc.update("update refresh_token set revoked = true where token_hash = sha2(?, 256)", revoked.refresh());
         requestExport(revoked).andExpect(status().isForbidden());
         // 만료된 기기 행
         var expired = login(a, 1);
-        jdbc.update("update refresh_token set expired_at = ? where token = ?", LocalDateTime.now().minusMinutes(1), expired.refresh());
+        jdbc.update("update refresh_token set expired_at = ? where token_hash = sha2(?, 256)", LocalDateTime.now().minusMinutes(1), expired.refresh());
         requestExport(expired).andExpect(status().isForbidden());
         // 남의 기기 쿠키(방금 로그인한 b)로는 a 가 요청할 수 없다
         var b = member("남의기기");
@@ -135,7 +135,7 @@ class DataExportIT extends QaIntegrationSupport {
     void previousTokenWithinRotationGraceCountsAsSameDevice() throws Exception {
         var a = member("회전유예");
         var l = login(a, 3);
-        Long rowId = jdbc.queryForObject("select id from refresh_token where token=?", Long.class, l.refresh());
+        Long rowId = jdbc.queryForObject("select id from refresh_token where token_hash = sha2(?, 256)", Long.class, l.refresh());
         // 갱신 응답이 브라우저에 닿지 못해 쿠키에 이전 토큰이 남은 경우
         jdbc.update("update refresh_token set token = ? where id = ?", "rotated-" + UUID.randomUUID(), rowId);
         requestExport(l).andExpect(status().isForbidden());
