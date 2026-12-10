@@ -382,11 +382,13 @@ async function run() {
       // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어가 그대로 든 결과를 고른다
       // (앞 두 글자만 보면 강남역의 지번 주소 '역삼동'이 '역삼'에 걸려 강남역을 또 누른다)
       const hit = list.getByRole('button').filter({ hasText: q });
-      await ((await hit.count()) ? hit : list.getByRole('button')).first().click(); await sleep(1500);
+      if (!(await hit.count())) throw new Error(q + ' 이(가) 든 검색 결과 없음');
+      await hit.first().click(); await sleep(1500);
     }
     await sleep(1500); await ev.shot(C, 'candidates');
     const t = await bodyText(C); ev.note('C 화면', t.slice(0, 160));
-    expect(/강남/.test(t) && /역삼/.test(t), 'C 화면에 두 후보(강남·역삼)', t.slice(0, 160));
+    // '역삼'만 보면 강남역 지번 주소(역삼동)에도 걸린다. 역 이름 그대로 본다
+    expect(/강남역/.test(t) && /역삼역/.test(t), 'C 화면에 두 후보(강남역·역삼역)', t.slice(0, 160));
   });
   await T('P10', '장소 투표 → 메뉴 빼기 → 메뉴 투표 → 식당 투표 → 확정(세 화면 같은 결과)', all, async ev => {
     if (stage !== 'location') skip('장소 단계 실패');
