@@ -47,6 +47,8 @@ import java.util.UUID;
         // 약속 전 알림·오래된 알림 정리도 끈다. 다른 시험의 알림을 몰래 만들거나 지우지 않게(#627)
         "notification.reminder.scheduler.enabled=false",
         "notification.retention.enabled=false",
+        // dead-letter 큐 길이 주기 확인도 끈다. 다른 시험이 남긴 메시지로 경고 로그가 쌓이지 않게. 시험은 check() 를 직접 부른다
+        "app.dead-letter.watch-enabled=false",
         "logging.level.org.hibernate.SQL=warn",
         // Socket 결과 저장 키. 셸 환경값이 없거나 달라도 시험이 같은 키를 쓰게 고정한다
         "ROOM_RESULT_KEY=" + QaIntegrationSupport.ROOM_KEY

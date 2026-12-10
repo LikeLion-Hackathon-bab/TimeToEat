@@ -16,7 +16,9 @@ import static jakarta.persistence.FetchType.LAZY;
                 @UniqueConstraint(name = "uk_referral_code_code", columnNames = "code"),
                 // 한 회원은 추천 코드를 한 번만 등록(동시 요청도 DB에서 막힘). NULL(미사용 코드)은 여러 행 가능.
                 @UniqueConstraint(name = "uk_referral_code_used_by", columnNames = "used_by_id")
-        })
+        },
+        // 보상 주기 점검(ReferralRewardSweeper)용. 운영 DB 는 db/referral_reward.sql 이 만든다. 시험 DB 도 같은 모양이 되게 적는다
+        indexes = @Index(name = "idx_referral_code_reward_status", columnList = "reward_status"))
 @Entity
 public class ReferralCode extends BaseTimeEntity {
 

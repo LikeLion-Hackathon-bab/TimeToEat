@@ -43,16 +43,15 @@ class JwtServiceMultiDeviceTest {
             rows.put(id, rt);
             return rt;
         });
-        when(repo.findByTokenForUpdate(anyString())).thenAnswer(i -> rows.values().stream()
-                .filter(r -> r.getToken().equals(i.getArgument(0))).findFirst());
-        when(repo.findByIdForUpdate(anyLong())).thenAnswer(i -> Optional.ofNullable(rows.get((Long) i.getArgument(0))));
+        RefreshRowFakes.stubLookups(repo, rows::values);
         when(repo.findAllByMemberIdOrderByUpdatedAtDescIdDesc(anyLong())).thenAnswer(i -> rows.values().stream()
                 .filter(r -> r.getMemberId().equals(i.getArgument(0)))
                 .sorted(Comparator.comparing(RefreshToken::getId).reversed()).toList());
         doAnswer(i -> { rows.remove(((RefreshToken) i.getArgument(0)).getId()); return null; }).when(repo).delete(any());
         doAnswer(i -> { ((List<RefreshToken>) i.getArgument(0)).forEach(r -> rows.remove(r.getId())); return null; })
                 .when(repo).deleteAllInBatch(anyList());
-        svc = new JwtService(provider, repo, members, new RefreshRotationGrace(30_000));
+        svc = new JwtService(provider, repo, members, new RefreshRotationGrace(repo, 30_000),
+                java.time.Clock.systemDefaultZone());
     }
 
     @Test
@@ -83,7 +82,7 @@ class JwtServiceMultiDeviceTest {
     }
 
     @Test
-    void graceRetryRotatesTheSameDeviceRow() {
+    void graceRetryReturnsTheSameDeviceRowToken() {
         String phone = svc.issueForMember(3L).getRefreshToken();
         String laptop = svc.issueForMember(3L).getRefreshToken();
         svc.reissue(phone);                       // 응답 유실

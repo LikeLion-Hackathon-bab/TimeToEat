@@ -11,6 +11,8 @@ import com.example.timetoeat.domain.post.domain.Status;
 import com.example.timetoeat.domain.plans.meeting.RoomLeaveService.Outcome;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Optional;
 
@@ -31,11 +33,14 @@ class RoomLeaveServiceRulesTest {
     private final MatchingPostService socket = mock(MatchingPostService.class);
     private final JoinRequestRepository joinRequests = mock(JoinRequestRepository.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
+    private final PostAuthors authors = mock(PostAuthors.class);
     private final RoomLeaveService service = new RoomLeaveService(posts, participations, meetings, invitations,
-            invitationResults, socket, CLOCK, joinRequests, events, mock(MemberJpaRepository.class));
+            invitationResults, socket, CLOCK, joinRequests, events, mock(MemberJpaRepository.class), authors,
+            new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
     private void post(Status status) {
         var p = MeetingTestFixtures.post(OWNER, status, NOW.plusHours(3));
+        when(authors.of(POST)).thenReturn(Optional.of(OWNER));
         when(posts.findForUpdate(POST)).thenReturn(Optional.of(p));
     }
 

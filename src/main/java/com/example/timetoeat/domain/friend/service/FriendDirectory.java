@@ -83,6 +83,18 @@ public class FriendDirectory {
     }
 
     /**
+     * 두 회원이 지금 막 친구를 끊었는지(또는 끊는 중인지) 잠금 읽기로 본다(C-2).
+     * {@link #areFriends}는 일반 읽기라 같은 트랜잭션에서 먼저 읽은 스냅숏을 본다. 그래서 초대 수락이 친구 확인을 마친 뒤
+     * 끊기가 커밋되면 수락이 그대로 성공했다. 수락처럼 친구 관계에 따라 상태를 바꾸는 쓰기는 바꾸기 직전에 이것을 부른다.
+     * 이 호출 뒤 같은 쌍의 끊기는 이 트랜잭션이 끝날 때까지 기다리므로, 끊기와 수락은 늘 한쪽이 먼저 끝난 순서가 된다.
+     * 바깥 쓰기 트랜잭션에 참여해야 잠금이 의미가 있다.
+     */
+    public boolean unlinkedLocking(Long a, Long b) {
+        if (a == null || b == null || a.equals(b)) return false;
+        return unlinkRepo.countPairForShare(Math.min(a, b), Math.max(a, b)) > 0;
+    }
+
+    /**
      * 두 회원이 친구인지. {@link #friendsOf}와 같은 기준(추천·요청 수락 관계 또는 시연 회원끼리, 끊은 쌍·차단 관계·탈퇴·정지 회원 제외)이지만 30명에서 자르지 않는다.
      * 권한 확인처럼 정확해야 하는 곳에서 쓴다.
      */

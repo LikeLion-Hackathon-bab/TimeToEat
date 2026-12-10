@@ -103,7 +103,9 @@ public class InvitationCommandService implements InvitationUseCase {
         var group = openGroupOf(invitationId);
         Invitation invitation = pendingForRecipient(memberId, invitationId);
         // 초대를 받은 뒤 친구를 끊었으면 수락할 수 없다(거절은 된다). 초대는 친구에게만 보내므로 지금 친구인지 다시 본다.
-        if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())) {
+        if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())
+                // 위 확인은 스냅숏이라 그 뒤에 커밋된 끊기를 못 본다. 바꾸기 직전에 끊기를 잠금 읽기로 다시 본다(C-2).
+                || friendDirectory.unlinkedLocking(memberId.getId(), invitation.inviterId().getId())) {
             throw new CustomException(InvitationErrorCode.NO_LONGER_FRIEND);
         }
 
