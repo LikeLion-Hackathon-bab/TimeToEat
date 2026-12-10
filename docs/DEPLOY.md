@@ -45,7 +45,7 @@
 - 운영 프로필은 시작할 때 스키마를 검증해요(`ddl-auto=validate`). 스키마가 안 맞으면 서버가 뜨지 않아요.
 - `db/*.sql` 은 배포할 때 서버의 `deploy.sh` 가 `migrate.sh` 로 적용해요. 적용 순서는 `migrate.sh` 옆 `ORDER` 파일이 정해요. 이미 적용된 파일은 상태를 보고 건너뛰어요.
 - 새 `db/*.sql` 을 만들면 GitHub Actions **Server ops** 의 `order-add` 로 파일 이름을 `ORDER` 맨 아래에 더해요. 빠지면 `migrate.sh` 가 멈춰요.
-- 예: 사진 인식 모델 버전(`model_version`)이 들어간 버전은 `db/meal_suggestion_model_version.sql` 이 `meal_suggestion_manual.sql` 뒤에 있어야 해요(열이 있으면 건너뜀).
+- 예: 사진 인식 모델 버전(`model_version`)이 들어간 버전은 `db/meal_suggestion_model_version.sql` 이 `meal_suggestion_manual.sql` 뒤에 있어야 해요(열이 있으면 건너뜀). 같이 먹은 메뉴(extras)가 들어간 버전은 그 뒤에 `db/meal_suggestion_extras.sql`, `db/meal_extra.sql` 이 이 순서로 있어야 해요. SQL보다 서버가 먼저 올라가면 스키마 검증에서 서버가 뜨지 않아요.
 - 빈 검증용 DB에서만 `SPRING_JPA_HIBERNATE_DDL_AUTO=create` 로 초기화해요. 운영에서는 쓰지 않아요.
 
 ## 3. AI 호출 로그

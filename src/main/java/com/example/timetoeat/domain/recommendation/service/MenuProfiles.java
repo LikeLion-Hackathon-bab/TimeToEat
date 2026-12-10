@@ -145,6 +145,17 @@ public class MenuProfiles {
         return p == null || p.c().isEmpty() ? null : p.c().get(0);
     }
 
+    /**
+     * 한 끼 식사 메뉴인가. menu-profile 의 m 이 1 이거나 새 식사 메뉴 표(extra-meals.tsv)에 있으면 true.
+     * 반찬·김치·국(m 0), 프로필이 없는 코드, 직접 적은 메뉴(U…)는 false.
+     */
+    public boolean isMeal(String code) {
+        if (code == null) return false;
+        Profile p = byCode.get(code);
+        if (p != null) return p.meal();
+        return extraByCode.containsKey(code);
+    }
+
     /** 프로필이 없으면 null. 새로 생긴 메뉴일 수 있다. */
     public Profile get(String code) {
         return code == null ? null : byCode.get(code);

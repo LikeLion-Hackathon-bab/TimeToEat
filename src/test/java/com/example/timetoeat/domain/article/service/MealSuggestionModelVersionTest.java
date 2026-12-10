@@ -8,6 +8,9 @@ import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
 import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
+import com.example.timetoeat.domain.article.repository.MealExtraRepository;
+import com.example.timetoeat.domain.recommendation.service.MenuProfiles;
+import tools.jackson.databind.ObjectMapper;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +40,8 @@ class MealSuggestionModelVersionTest {
     private final EntityManager em = mock(EntityManager.class);
     private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs,
             new ArticleAiCommandService(articles, logs, tags, em, Clock.fixed(NOW.toInstant(), KST)),
-            new MenuCatalog(), mock(ArticleAccess.class));
+            new MenuCatalog(), mock(ArticleAccess.class), mock(MealExtraRepository.class),
+            new MealExtraKinds(new MenuProfiles(new ObjectMapper())));
     private final List<FoodCandidate> cands = List.of(new FoodCandidate("04017001", "된장찌개", 0.45));
     private Article article;
 
