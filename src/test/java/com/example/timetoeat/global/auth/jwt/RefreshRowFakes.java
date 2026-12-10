@@ -20,13 +20,13 @@ final class RefreshRowFakes {
 
     /**
      * 가짜 저장소가 DB 처럼 행을 찾게 한다: 잠그지 않고 지금 토큰·바로 앞 토큰으로 id 를 찾고(findIdByToken,
-     * findIdsByPreviousToken), PK 로 행을 돌려준다(findByIdForUpdate). 유예·재사용 판단은 서비스가 행을 보고 한다.
+     * findIdsByPreviousToken), PK 로 행을 돌려준다(findByIdForUpdate). 원문이 없는 행은 해시로 맞춘다(#653). 유예·재사용 판단은 서비스가 행을 보고 한다.
      */
     static void stubLookups(RefreshTokenRepository repo, Supplier<Collection<RefreshToken>> rows) {
         when(repo.findIdByToken(anyString())).thenAnswer(i -> rows.get().stream()
-                .filter(r -> r.getToken().equals(i.getArgument(0))).map(RefreshToken::getId).findFirst());
+                .filter(r -> r.isCurrent(i.getArgument(0))).map(RefreshToken::getId).findFirst());
         when(repo.findIdsByPreviousToken(anyString())).thenAnswer(i -> rows.get().stream()
-                .filter(r -> i.getArgument(0).equals(r.getPreviousToken())).map(RefreshToken::getId).toList());
+                .filter(r -> r.isPrevious(i.getArgument(0))).map(RefreshToken::getId).toList());
         when(repo.findByIdForUpdate(anyLong())).thenAnswer(i -> rows.get().stream()
                 .filter(r -> r.getId().equals(i.getArgument(0))).findFirst());
     }
