@@ -63,13 +63,17 @@ public class JoinRequestService {
     private final org.springframework.transaction.support.TransactionTemplate tx;
     private final com.example.timetoeat.domain.plans.meeting.CompletedMeetingCounter meetingCounter;
     private final com.example.timetoeat.domain.friend.service.FriendDirectory friendDirectory;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blocks;
 
     @Transactional(readOnly = true)
     public List<PendingRequest> pending(Long viewer, long postId) {
         PostEntity post = posts.findById(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
         requireOwner(post, viewer, "신청을 처리할 권한이 없습니다.");
-        var pending = requests.findByPostAndStatus(postId, JoinRequestStatus.PENDING);
+        // 신청 뒤 차단한(또는 차단당한) 회원의 신청은 목록에서 뺀다
+        var blocked = blocks.blockedEitherWay(viewer);
+        var pending = requests.findByPostAndStatus(postId, JoinRequestStatus.PENDING).stream()
+                .filter(r -> !blocked.contains(r.getMember().getId())).toList();
         if (pending.isEmpty()) return List.of();
         // 신청자 수와 상관없이 질의 수가 같게 묶어 읽는다
         var ids = pending.stream().map(r -> r.getMember().getId()).toList();
@@ -97,7 +101,13 @@ public class JoinRequestService {
         // 만료 시각이 지났으면(스케줄러가 1분 안에 닫는다) 승인하지 않는다
         if (post.getStatus() != Status.OPEN || !post.getExpiredAt().isAfter(now))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "모집 중인 공고만 승인할 수 있습니다.");
-        int joined = participations.findAllByPostId(postId).size();
+        var joinedRows = participations.findAllByPostId(postId);
+        int joined = joinedRows.size();
+        // 신청 뒤 작성자와 차단 관계가 됐으면 없는 신청(404), 참여자와 차단 관계면 같은 대기실에 넣지 않는다(409)
+        var blocked = blocks.blockedEitherWay(applicant);
+        if (blocked.contains(viewer)) throw requestNotFound();
+        if (joinedRows.stream().anyMatch(p -> blocked.contains(p.getMember().getId())))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "참여할 수 없는 신청입니다.");
         if (joined >= post.getTargetCount())
             throw new ResponseStatusException(HttpStatus.CONFLICT, "마감되었거나 인원이 가득 찬 공고입니다.");
 
