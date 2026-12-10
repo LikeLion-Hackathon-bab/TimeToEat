@@ -9,6 +9,7 @@ import com.example.timetoeat.domain.preference.entity.MemberPreferenceProfile;
 import com.example.timetoeat.domain.preference.repository.MemberPreferenceProfileRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.image.ImageUrlPolicy;
+import com.example.timetoeat.global.image.UploadPaths;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,9 +72,11 @@ public class MemberProfileCommandService {
         if (u != null && u.isEmpty()) {
             throw new CustomException(MemberErrorCode.INVALID_USERNAME);
         }
-        // 새 프로필 사진 주소는 업로드 CDN(허용 호스트) https 만. 지금 값(카카오 기본 사진 등)을 그대로 다시 보내거나 비우는 것은 허용.
+        // 새 프로필 사진 주소는 업로드 CDN(허용 호스트) https 이고 내가 올린 프로필 경로(profiles/{내 번호}/...)만.
+        // 남의 프로필·글 사진 주소로 다른 회원인 척하지 못하게 한다.
+        // 지금 값(카카오 기본 사진, 예전 주소 등)을 그대로 다시 보내거나 비우는 것은 허용. 카카오 사진은 로그인 때 서버가 직접 바꾼다.
         String image = norm(profileImageUrl);
-        if (image != null && !image.equals(me.getProfileImageUrl()) && !imageUrlPolicy.isAllowed(image)) {
+        if (image != null && !image.equals(me.getProfileImageUrl()) && !isMyProfileUpload(image, me.getId())) {
             throw new CustomException(MemberErrorCode.INVALID_PROFILE_IMAGE_URL);
         }
         me.updateProfile(
@@ -81,5 +84,12 @@ public class MemberProfileCommandService {
                 image,
                 norm(bio)
         );
+    }
+
+    private boolean isMyProfileUpload(String url, Long meId) {
+        java.net.URI uri = imageUrlPolicy.parseAllowed(url);
+        if (uri == null || !UploadPaths.isCanonicalPath(uri)) return false;
+        UploadPaths.Owner owner = UploadPaths.ownerOf(uri);
+        return owner != null && owner.is(UploadPaths.Kind.PROFILES, meId);
     }
 }
