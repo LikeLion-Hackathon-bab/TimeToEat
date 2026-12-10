@@ -517,11 +517,19 @@ async function run() {
     const h = card.getByRole('heading').first();
     let title = '';
     for (let i = 0; i < 30; i++) { title = (await h.innerText()).trim(); if (!/찾고 있어요/.test(title)) break; await sleep(3000); }
-    const cands = card.locator('button[aria-pressed]');
+    // 후보 버튼은 3열 칸 안에만 있다('다 아니에요'·'기록하지 않을게요'도 aria-pressed 라 따로 센다)
+    const cands = card.locator('div.grid button[aria-pressed]');
     const n = await cands.count();
     ev.note('카드 제목', title, '후보', n + '개'); await ev.shot(B, 'meal-suggestion');
     expect(!/찾고 있어요|오래 걸려요|사진을 확인하지 못했어요|아직 기록하지 않았어요/.test(title), '인식이 끝남(후보 또는 직접 고르기)', title);
-    if (n) {
+    if (!n) {
+      // 시험 사진은 직접 만든 그림이라 후보가 없을 수 있다. 그때는 사람처럼 메뉴 이름으로 찾아 고른다
+      await card.getByRole('button', { name: /^(찾는 메뉴가 없어요|직접 고르기)$/ }).click();
+      await card.getByPlaceholder('예: 된장찌개, ㄷㅈㅉㄱ').fill('김밥');
+      await card.getByRole('list', { name: '찾은 메뉴' }).getByRole('button').first().click();
+      await B.getByRole('heading', { name: /기록했어요|기록한 메뉴/ }).first().waitFor({ timeout: 15000 });
+      ev.note('직접 고른 뒤', (await B.getByRole('heading', { name: /기록했어요|기록한 메뉴/ }).first().innerText()).trim());
+    } else {
       await cands.first().click();
       await B.getByRole('heading', { name: /기록했어요|기록한 메뉴/ }).first().waitFor({ timeout: 15000 });
       ev.note('고른 뒤', (await B.getByRole('heading', { name: /기록했어요|기록한 메뉴/ }).first().innerText()).trim());
@@ -529,7 +537,7 @@ async function run() {
   });
 
   await T('P17', 'AI 메뉴 추천: 추천 목록 → 다시 추천 → 고르기 → 이 메뉴 파는 주변 식당', [A], async ev => {
-    await A.goto(BASE + '/recommend/menus');
+    await A.goto(BASE + '/recommend'); // /recommend/menus 는 '메뉴 직접 고르기'
     const pickBtns = A.getByRole('button', { name: / 이걸로 할래요$/ });
     await pickBtns.first().waitFor({ timeout: 45000 });
     const names = async () => (await pickBtns.evaluateAll(bs => bs.map(b => b.getAttribute('aria-label') || ''))).map(s => s.replace(/ 이걸로 할래요$/, ''));
@@ -659,8 +667,10 @@ async function run() {
     await C.getByText('나의 공고', { exact: true }).waitFor();
     const cardOf = p => p.locator('article, li, div').filter({ hasText: msg }).filter({ has: p.getByRole('button', { name: /참여하기|참여 취소하기/ }) }).last();
     const open = async p => { await p.goto(BASE + '/matching'); if (!(await appears(cardOf(p), 8000))) { await p.getByText(msg).first().click(); await sleep(800); } };
+    // 참여하면 '참여했어요!' 창이 떠 카드를 가린다. 닫기를 누른다
+    const closeJoined = async p => { const x = dlg(p).getByRole('button', { name: '닫기', exact: true }); if (await appears(x, 5000)) { await x.click(); await dlg(p).waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {}); } };
     await open(A); await cardOf(A).getByRole('button', { name: '참여하기' }).click();
-    await A.getByText(/참여했어요/).first().waitFor({ timeout: 15000 });
+    await A.getByText(/참여했어요/).first().waitFor({ timeout: 15000 }); await closeJoined(A);
     await cardOf(A).getByRole('button', { name: '참여 취소하기' }).click();
     await A.getByText('참여를 취소했어요.').first().waitFor({ timeout: 15000 }); await ev.shot(A, 'withdrawn');
     await open(B); await cardOf(B).getByRole('button', { name: '참여하기' }).click();
