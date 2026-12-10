@@ -24,7 +24,8 @@ wait_healthy() { # 서비스 이름, 최대 초
 }
 
 set_image() { # 서비스 이름, 새 이미지. compose 파일의 그 서비스 image 줄만 바꾼다
-  cp -p docker-compose.yml "docker-compose.yml.bak-$TS-$1"
+  # 처음 바꾸기 전 것만 남긴다(rabbitmq 는 두 번 부르므로 덮어쓰면 3.x 원본이 사라진다)
+  [ -e "docker-compose.yml.bak-$TS-$1" ] || cp -p docker-compose.yml "docker-compose.yml.bak-$TS-$1"
   python3 - "$1" "$2" <<'PY'
 import re, sys
 svc, img = sys.argv[1], sys.argv[2]
@@ -42,6 +43,12 @@ PY
   echo "$1 image -> $2"
 }
 
+stop_clean() { # 서비스 이름, 기다릴 초. 정상 종료(코드 0)가 아니면 옛 이미지로 다시 켜고 멈춘다
+  docker compose stop -t "$2" "$1"
+  local ec; ec=$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq "$1")")
+  [ "$ec" = 0 ] || { echo "$1 정상 종료 아님(exit $ec), 옛 이미지로 다시 켜고 멈춤"; docker compose start "$1"; exit 1; }
+}
+
 rq() { docker compose exec -T rabbitmq "$@" </dev/null; }
 my() { docker compose exec -T mysql sh -c "MYSQL_PWD=\"\$MYSQL_ROOT_PASSWORD\" mysql -uroot -N -e \"$1\"" </dev/null; }
 
@@ -56,9 +63,12 @@ rabbitmq)
   vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/rabbitmq"}}{{.Name}}{{end}}{{end}}' "$(docker compose ps -q rabbitmq)")
   [ -n "$vol" ] || { echo "rabbitmq 데이터 볼륨을 못 찾음"; exit 1; }
   img=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q rabbitmq)")
-  docker compose stop rabbitmq
+  # 새 이미지를 먼저 받는다. 끈 뒤에 받기가 실패하면 서비스가 꺼진 채로 남는다
+  for t in $RABBIT_STEPS; do docker pull -q "$t"; done
+  stop_clean rabbitmq 60
   mkdir -p backups
-  docker run --rm -v "$vol":/v:ro -v "$PWD/backups":/b --entrypoint tar "$img" czf "/b/rabbitmq-$TS.tgz" -C /v .
+  docker run --rm -v "$vol":/v:ro -v "$PWD/backups":/b --entrypoint tar "$img" czf "/b/rabbitmq-$TS.tgz" -C /v . \
+    || { echo "백업 실패, 옛 이미지로 다시 켜고 멈춤"; docker compose start rabbitmq; exit 1; }
   echo "데이터 백업: backups/rabbitmq-$TS.tgz ($(du -h "backups/rabbitmq-$TS.tgz" | cut -f1)), 볼륨 $vol, 옛 이미지 $img"
   for target in $RABBIT_STEPS; do
     cur=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -aq rabbitmq)")
@@ -80,10 +90,11 @@ mysql)
     echo "8.4 에서 없어진 설정이 compose 에 있어 멈춤"; exit 1; fi
   native=$(my "select concat(user,'@',host) from mysql.user where plugin='mysql_native_password'")
   if [ -n "$native" ]; then echo "mysql_native_password 계정이 있어 멈춤(먼저 caching_sha2_password 로 바꿔야 함):"; echo "$native"; exit 1; fi
+  docker pull -q "$MYSQL_IMAGE"   # 끈 뒤에 받기가 실패하면 DB 가 꺼진 채로 남는다
   bash ops/backup-mysql.sh | tee "/tmp/upgrade-mysql-$TS.log"
   grep -q "^uploaded s3://" "/tmp/upgrade-mysql-$TS.log" || { echo "S3 백업 확인 안 됨, 멈춤"; exit 1; }
   my "SET GLOBAL innodb_fast_shutdown=0"   # 큰 버전 올리기 전 권장: 깨끗하게 내린다
-  docker compose stop -t 120 mysql
+  stop_clean mysql 120   # 느린 종료가 시간 안에 안 끝나 강제로 꺼졌으면 8.4 로 올리지 않는다
   set_image mysql "$MYSQL_IMAGE"
   docker compose up -d --no-deps mysql
   wait_healthy mysql 900
