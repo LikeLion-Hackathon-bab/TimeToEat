@@ -50,7 +50,11 @@ class AiLogNoInternalUrlTest {
 
     /** 로거에 붙여 WARN 이상 줄을 메시지 + 스택 글자로 모은다. */
     private List<String> capture(Class<?> type) {
-        Logger logger = (Logger) LoggerFactory.getLogger(type);
+        return capture(type.getName());
+    }
+
+    private List<String> capture(String name) {
+        Logger logger = (Logger) LoggerFactory.getLogger(name);
         ListAppender<ILoggingEvent> app = new ListAppender<>();
         app.start();
         logger.addAppender(app);
@@ -134,7 +138,8 @@ class AiLogNoInternalUrlTest {
 
     @Test
     void gatewayErrorAnswerLineHasNoAddress() throws Exception {
-        var lines = capture(HttpAiGateway.class);
+        // 실패 줄은 ai_call 로그가 남긴다
+        var lines = capture(AiCallLog.LOG.getName());
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/infer", ex -> {
             ex.getRequestBody().readAllBytes();

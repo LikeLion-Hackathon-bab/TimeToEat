@@ -77,6 +77,8 @@ logging:
   level:
     # 기본은 쿼리를 남기지 않는다. 운영에서 모든 쿼리를 DEBUG 로 남기면 로그 양과 디스크 사용이 크게 는다.
     org.hibernate.SQL: ${SQL_LOG_LEVEL:info}
+    # AI 서버 호출마다 한 줄(docs/ai-call-log.md). 끄려면 AI_CALL_LOG_LEVEL=off
+    ai_call: ${AI_CALL_LOG_LEVEL:info}
 
 
 management:
