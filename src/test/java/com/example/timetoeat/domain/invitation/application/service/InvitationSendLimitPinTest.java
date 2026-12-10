@@ -57,7 +57,7 @@ class InvitationSendLimitPinTest {
 
     private void sendGroup(long... invitees) {
         new GroupInvitationService(store, mock(InvitationRepository.class), load, save, publish, friends,
-                null, null, null, null, clock, 24)
+                null, null, null, null, clock, 24, null)
                 .send(INVITER, java.util.Arrays.stream(invitees).boxed().toList(), "밥", null);
     }
 
