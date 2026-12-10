@@ -70,15 +70,17 @@ public class HttpAiGateway implements AiGateway {
                     .retrieve()
                     .onStatus(s -> s.is4xxClientError() || s.is5xxServerError(),
                             resp -> resp.bodyToMono(String.class).defaultIfEmpty("").flatMap(msg -> {
-                                // 실패 줄은 ai_call 로그가 남긴다(주소·회원 id 없이). 본문은 예외 메시지로 호출부 로그에 간다.
-                                // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
-                                // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
+                                // 실패 줄은 ai_call 로그가 남긴다(주소·회원 id 없이). 본문은 원인을 볼 때만(DEBUG, 앞 200자)
                                 int code = resp.statusCode().value();
                                 failedStatus[0] = code;
+                                log.debug("AI infer error body articleId={}: {}", articleId,
+                                        msg.length() > 200 ? msg.substring(0, 200) : msg);
+                                // 400·413·415·422 는 요청 모양이나 사진이 틀렸다는 뜻이라 다시 보내도 같다.
+                                // 401·403·404 는 키·주소 설정이 틀렸을 때도 나오고 408·429 는 잠깐 뒤에 될 수 있어 지금처럼 다시 해 본다.
                                 boolean sameAgain = code == 400 || code == 413 || code == 415 || code == 422;
                                 return reactor.core.publisher.Mono.error(sameAgain
-                                        ? new AiRequestRejectedException("AI infer rejected: " + code + " " + msg)
-                                        : new RuntimeException("AI infer failed: " + code + " " + msg));
+                                        ? new AiRequestRejectedException("http " + code)
+                                        : new AiHttpFailureException(code));
                             })
                     )
                     .toEntity(JsonNode.class)

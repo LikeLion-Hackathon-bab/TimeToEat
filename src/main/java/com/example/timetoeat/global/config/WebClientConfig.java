@@ -17,6 +17,7 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 
 import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
 
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -26,7 +27,30 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class WebClientConfig {
 
+    /** 쉬는 연결을 이 시간 뒤 버린다. 상대(Socket=Node, food-ai=uvicorn)는 5초 쉬면 먼저 닫는다. */
+    static final Duration MAX_IDLE = Duration.ofSeconds(4);
+    static final Duration EVICT_EVERY = Duration.ofSeconds(30);
+
     private final AiProperties props;
+
+    /**
+     * 세 WebClient 가 같이 쓰는 연결 풀. 기본 풀은 쉬는 연결을 무기한 들고 있어, 상대가 5초에 닫는 순간 그 연결로
+     * 요청을 쓰면 PrematureCloseException 이 났다(PB-3). 상대보다 먼저(4초) 버리고, 30초마다 뒤에서도 정리한다.
+     * 최대 연결 수 등 나머지는 기본 풀과 같다.
+     */
+    private final ConnectionProvider outboundPool = ConnectionProvider.builder("outbound")
+            .maxIdleTime(MAX_IDLE)
+            .evictInBackground(EVICT_EVERY)
+            .build();
+
+    ConnectionProvider outboundPool() {
+        return outboundPool;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void closeOutboundPool() {
+        outboundPool.dispose();
+    }
 
     @Bean("aiWebClient") // 이름 고정
     public WebClient aiWebClient() {
@@ -39,8 +63,8 @@ public class WebClientConfig {
         return build(props.getTimeoutMillis(), props.getFoodTimeoutMillis());
     }
 
-    private static WebClient build(int connectMillis, int responseMillis) {
-        HttpClient httpClient = HttpClient.create()
+    private WebClient build(int connectMillis, int responseMillis) {
+        HttpClient httpClient = HttpClient.create(outboundPool)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectMillis)
                 .responseTimeout(Duration.ofMillis(responseMillis))
                 .doOnConnected(c -> c
@@ -63,7 +87,7 @@ public class WebClientConfig {
     @Primary
     public WebClient defaultWebClient(
             @org.springframework.beans.factory.annotation.Value("${matching.socket-timeout-millis:5000}") int timeoutMillis) {
-        HttpClient httpClient = HttpClient.create()
+        HttpClient httpClient = HttpClient.create(outboundPool)
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, Math.min(timeoutMillis, 3000))
                 .responseTimeout(Duration.ofMillis(timeoutMillis));
         return WebClient.builder()

@@ -72,17 +72,51 @@ class ImageUrlAllowListIT extends QaIntegrationSupport {
         mvc.perform(patch("/api/v1/members/me/profile").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userName\":\"프로필\",\"profileImageUrl\":\"http://k.kakaocdn.net/dn/kakao.jpg\"}"))
                 .andExpect(status().is2xxSuccessful());
-        // 업로드 CDN 주소로 바꾸기, 비우기는 통과
+        // 내가 올린 프로필 사진(profiles/{내 번호}/...)으로 바꾸기는 통과
+        String mine = "https://cdn.example.invalid/profiles/" + m.getId() + "/2026-12-10/p.png";
         mvc.perform(patch("/api/v1/members/me/profile").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userName\":\"프로필\",\"profileImageUrl\":\"https://cdn.example.invalid/profiles/p.png\"}"))
+                        .content("{\"userName\":\"프로필\",\"profileImageUrl\":\"" + mine + "\"}"))
                 .andExpect(status().is2xxSuccessful());
-        assertEquals("https://cdn.example.invalid/profiles/p.png",
-                jdbc.queryForObject("select profile_image_url from member where id=?", String.class, m.getId()));
+        assertEquals(mine, jdbc.queryForObject("select profile_image_url from member where id=?", String.class, m.getId()));
 
         // 온보딩도 같은 규칙
         mvc.perform(post("/api/v1/onboarding").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"userName\":\"프로필\",\"profileImageUrl\":\"javascript:alert(1)\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_PROFILE_IMAGE_URL"));
+    }
+
+    /** RX-1·SA-2: 프로필 사진은 내가 올린 profiles/{내 번호}/ 주소만 새로 받는다. 남의 사진으로 다른 회원인 척하지 못하게. */
+    @Test
+    void profileImageMustBeMyOwnProfileUpload() throws Exception {
+        var m = member("내사진만");
+        var other = member("남의사진");
+        String cdn = "https://cdn.example.invalid";
+        jdbc.update("update member set profile_image_url=? where id=?", "https://k.kakaocdn.net/dn/me.jpg", m.getId());
+        for (String bad : new String[]{
+                cdn + "/profiles/" + other.getId() + "/2026-12-10/p.png",     // 남의 프로필 사진
+                cdn + "/articles/" + other.getId() + "/2026-12-10/a.jpg",     // 남의 글 사진
+                cdn + "/articles/" + m.getId() + "/2026-12-10/a.jpg",         // 내 글 사진도 프로필 경로가 아니다
+                cdn + "/profiles/p.png",                                      // 업로드 경로가 아닌 주소
+                cdn + "/profiles/" + m.getId() + "/../" + other.getId() + "/p.png",
+                cdn + "/%70rofiles/" + other.getId() + "/2026-12-10/p.png",
+                "https://k.kakaocdn.net/dn/someone-else.jpg"}) {                // 남의 카카오 사진
+            mvc.perform(patch("/api/v1/members/me/profile").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"userName\":\"내사진만\",\"profileImageUrl\":\"" + bad + "\"}"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_PROFILE_IMAGE_URL"));
+        }
+        assertEquals("https://k.kakaocdn.net/dn/me.jpg",
+                jdbc.queryForObject("select profile_image_url from member where id=?", String.class, m.getId()));
+
+        // 지금 값 다시 보내기(허용 호스트 밖 카카오 주소여도), 버킷 이름이 앞에 붙은 내 경로, 비우기는 통과
+        for (String ok : new String[]{"https://k.kakaocdn.net/dn/me.jpg",
+                cdn + "/bucket/profiles/" + m.getId() + "/2026-12-10/p.png", ""}) {
+            mvc.perform(patch("/api/v1/members/me/profile").with(as(m.getId())).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"userName\":\"내사진만\",\"profileImageUrl\":\"" + ok + "\"}"))
+                    .andExpect(status().is2xxSuccessful());
+        }
+        org.junit.jupiter.api.Assertions.assertNull(
+                jdbc.queryForObject("select profile_image_url from member where id=?", String.class, m.getId()));
     }
 }
