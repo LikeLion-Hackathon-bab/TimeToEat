@@ -91,6 +91,8 @@ class ConnectionIdleTimeoutsTest {
         WebClient client = config.defaultWebClient(3000);
 
         call(client, port);
+        // 응답을 받은 뒤 연결이 풀로 돌아가는 일은 이벤트 루프에서 조금 늦게 끝난다. 바로 부르면 새 연결을 열 때가 있다
+        Thread.sleep(300);
         call(client, port);
         assertThat(accepted.get()).as("바로 이어 부르면 연결을 다시 쓴다").isEqualTo(1);
 
