@@ -2,6 +2,8 @@
 import numpy as np
 
 UNKNOWN = "00000000"
+# 결정 규칙(문턱·후보 수·음식 아님 처리)을 바꾸면 올린다. 응답의 model_version 끝에 붙는다.
+RULES_VERSION = "2"
 
 
 def softmax_scores(image_emb, text_emb, scale, neg_emb=None):
