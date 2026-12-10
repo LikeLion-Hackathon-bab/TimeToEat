@@ -67,12 +67,21 @@ public class ReferralCommandService {
     private static final SecureRandom RND = new SecureRandom();
 
     private String newCode() {
-        while (true) {
+        for (int attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
             StringBuilder sb = new StringBuilder(10);
             for (int i = 0; i < 10; i++) sb.append(ALPHABET[RND.nextInt(ALPHABET.length)]);
             String code = sb.toString();
             if (!referralRepo.existsByCode(code)) return code;
         }
+        throw codeUnavailable();
+    }
+
+    /** 코드 만들기를 몇 번까지 해 볼지. 32^10 칸이라 실제로는 한 번에 된다. 끝없이 돌지 않게 상한을 둔다. */
+    static final int MAX_CODE_ATTEMPTS = 5;
+
+    private static CustomException codeUnavailable() {
+        return new CustomException(com.example.timetoeat.global.error.GlobalErrorCode.INTERNAL_SERVER_ERROR,
+                "초대 코드를 만들지 못했습니다. 잠시 뒤에 다시 시도해 주세요.");
     }
 
     // 추천 코드 생성
@@ -81,7 +90,9 @@ public class ReferralCommandService {
                 .orElseThrow(() -> new CustomException(MemberErrorCode.MEMBER_NOT_FOUND));
 
         LocalDateTime now = LocalDateTime.now(clock);
-        while (true) {
+        // 코드 충돌이 아닌 제약 위반(예: 지운 회원)에도 끝없이 돌던 while(true) 를 상한 있는 반복으로 바꾼다
+        DataIntegrityViolationException last = null;
+        for (int attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
             String code = newCode();
             try {
                 ReferralCode saved = referralRepo.save(
@@ -95,8 +106,10 @@ public class ReferralCommandService {
                 return ReferralCreateResponse.of(saved.getCode(), link, saved.getExpiresAt());
             } catch (DataIntegrityViolationException dup) {
                 // 같은 시각에 같은 코드가 생성된 케이스 → 재시도
+                last = dup;
             }
         }
+        throw last;
     }
 
     // 추천 코드 수령(가입 완료 후 로그인 상태에서 호출)

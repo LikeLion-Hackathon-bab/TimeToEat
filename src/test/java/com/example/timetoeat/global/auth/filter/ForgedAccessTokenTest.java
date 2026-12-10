@@ -119,7 +119,27 @@ class ForgedAccessTokenTest {
         assertThat(user.getRole()).isEqualTo(Role.ROLE_MEMBER);
         assertThat(user.getMemberId()).isEqualTo(1L);
         assertThat(user.getName()).isEqualTo("친구1");
-        assertThat(user.getEmail()).isEqualTo("a@example.com");
+        // 예전에 나간 토큰(email 클레임 있음)도 만료 전까지 통과한다. 인증 정보에는 email 을 옮기지 않는다(SA-4)
+        assertThat(user.getEmail()).isNull();
+    }
+
+    @Test
+    void 새로_발급한_토큰에는_email이_없고_통과한다() throws Exception {
+        var member = com.example.timetoeat.domain.member.entity.MemberEntity.builder()
+                .id(1L).username("친구1").email("a@example.com").role(Role.ROLE_MEMBER).build();
+        org.springframework.test.util.ReflectionTestUtils.setField(jwtProvider, "accessTockenExpiration", 60_000);
+        String token = jwtProvider.generateAccessToken(member, new Date());
+        assertThat(jwtProvider.getPayload(token)).doesNotContainKey("email");
+        assertThat(new String(Base64.getUrlDecoder().decode(token.split("\\.")[1]), StandardCharsets.UTF_8))
+                .doesNotContain("a@example.com");
+
+        AtomicBoolean reached = new AtomicBoolean(false);
+        MockHttpServletResponse response = call(token, reached);
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(reached).isTrue();
+        CustomOauth2User user = (CustomOauth2User) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        assertThat(user.getMemberId()).isEqualTo(1L);
+        assertThat(user.getName()).isEqualTo("친구1");
     }
 
     /** 서버 키로 서명했지만 내용이 access 토큰 규칙에 맞지 않는 토큰을 만든다. */

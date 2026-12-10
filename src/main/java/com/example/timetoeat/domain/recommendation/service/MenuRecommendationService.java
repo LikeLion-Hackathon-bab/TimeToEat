@@ -9,6 +9,7 @@ import com.example.timetoeat.domain.preference.repository.MemberCustomAllergyRep
 import com.example.timetoeat.domain.preference.repository.MemberCustomFoodRepository;
 import com.example.timetoeat.domain.preference.repository.MemberFoodPreferenceRepository;
 import com.example.timetoeat.domain.recommendation.dto.MenuRecommendationResponse;
+import com.example.timetoeat.infra.ai.AiFailureReason;
 import com.example.timetoeat.infra.ai.RecommendGateway;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -95,7 +96,8 @@ public class MenuRecommendationService {
             ai = gateway.recommendForMember(meId, excludeDays, CANDIDATE_POOL, exclude);
         } catch (RuntimeException e) {
             // 추천 서버는 후보만 준다. 거르기·순위·이유는 여기서 하니 메뉴 표의 식사 메뉴로 대신한다(#516)
-            log.warn("AI recommend failed, using local candidates member={} msg={}", meId, e.getMessage());
+            // 예외 메시지에는 추천 서버 내부 주소가 들어 있어 짧은 이유만 남긴다
+            log.warn("AI recommend failed, using local candidates member={} reason={}", meId, AiFailureReason.of(e));
             ai = localCandidates(exclude);
             degraded = true;
         }

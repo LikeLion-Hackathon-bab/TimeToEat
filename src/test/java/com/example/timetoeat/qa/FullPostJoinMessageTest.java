@@ -36,6 +36,7 @@ class FullPostJoinMessageTest {
         when(post.getStatus()).thenReturn(Status.OPEN);
         when(post.getExpiredAt()).thenReturn(LocalDateTime.now().plusDays(1));
         when(post.isOwnedBy(any())).thenReturn(false);
+        when(post.getMemberId()).thenReturn(new MemberId(9L));
         when(loadParticipation.getParticipationByPostId(any())).thenReturn(participation);
         when(post.canApply(participation)).thenReturn(false);
 
@@ -47,7 +48,8 @@ class FullPostJoinMessageTest {
                 mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
                 mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class),
                 mock(com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser.class),
-                mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class));
+                mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class),
+                mock(com.example.timetoeat.domain.block.service.BlockQueryService.class));
 
         assertThatThrownBy(() -> manager.apply(new MemberId(1L), new PostId(2L)))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {

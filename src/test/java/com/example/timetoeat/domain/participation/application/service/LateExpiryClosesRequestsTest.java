@@ -35,13 +35,16 @@ class LateExpiryClosesRequestsTest {
         when(savePost.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(closer.closeAll(eq(9L), eq("강남역"), eq(true), any())).thenReturn(1);
 
-        var manager = new ParticipationTransactionManager(loadPost, mock(LoadParticipation.class),
+        LoadParticipation loadParticipation = mock(LoadParticipation.class);
+        when(loadParticipation.getParticipationByPostId(any())).thenReturn(com.example.timetoeat.domain.participation.domain.Participation.empty(PostId.of(9L)));
+        var manager = new ParticipationTransactionManager(loadPost, loadParticipation,
                 mock(SaveParticipation.class), savePost, publish, mock(ApplicationEventPublisher.class),
                 mock(com.example.timetoeat.domain.post.adap.out.persistence.PostRepository.class),
                 mock(com.example.timetoeat.domain.member.repository.MemberJpaRepository.class),
                 mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
                 mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class),
-                closer, mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class));
+                closer, mock(com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.class),
+                mock(com.example.timetoeat.domain.block.service.BlockQueryService.class));
 
         assertThat(manager.apply(new MemberId(2L), PostId.of(9L))).isNull(); // 호출한 쪽이 410
 

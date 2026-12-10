@@ -31,6 +31,15 @@ public class CustomExceptionHandler {
                 .body(ApiResponse.fail(e.getBaseError()));
     }
 
+    /** 회원별 쓰기 한도(ActionLimiter)를 넘었다. 429 + Retry-After(초). 본문은 다른 오류와 같은 {code, message}. */
+    @ExceptionHandler(com.example.timetoeat.global.ratelimit.ActionLimitExceededException.class)
+    public ResponseEntity<ApiResponse> handleActionLimit(com.example.timetoeat.global.ratelimit.ActionLimitExceededException e) {
+        return ResponseEntity
+                .status(e.getBaseError().getHttpStatus())
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ApiResponse.fail(e.getBaseError()));
+    }
+
     @ExceptionHandler({
             MethodArgumentTypeMismatchException.class,
             IllegalArgumentException.class,
@@ -39,6 +48,12 @@ public class CustomExceptionHandler {
             ServletRequestBindingException.class
     })
     public ResponseEntity<ApiResponse> handleBadRequestException(Exception e) {
+        // 길이를 모르는(chunked) 본문이 상한을 넘으면 읽기 실패로 감싸여 온다. 이때는 400 이 아니라 413(SB-1)
+        if (e instanceof HttpMessageNotReadableException && bodyTooLarge(e)) {
+            log.warn("Request body too large : {}", e.getMessage());
+            return ResponseEntity.status(GlobalErrorCode.PAYLOAD_TOO_LARGE.getHttpStatus())
+                    .body(ApiResponse.fail(GlobalErrorCode.PAYLOAD_TOO_LARGE));
+        }
         // 잘못된 입력은 서버 장애가 아니라서 스택 없이 WARN
         log.warn("BadRequest : {}", e.getMessage());
         return ResponseEntity
@@ -300,5 +315,13 @@ public class CustomExceptionHandler {
     /** 사람이 직접 적은 한국어 문구만 화면에 보낸다. Bean Validation 기본 문구는 JVM 언어에 따라 영어로 나온다. */
     static boolean isUserMessage(String message) {
         return message != null && !message.isBlank() && message.codePoints().anyMatch(c -> c >= 0xAC00 && c <= 0xD7A3);
+    }
+
+    private static boolean bodyTooLarge(Throwable e) {
+        for (Throwable t = e; t != null && t.getCause() != t; t = t.getCause()) {
+            if (t instanceof com.example.timetoeat.global.config.RequestBodyLimitFilter.BodyTooLargeException) return true;
+            if (t instanceof tools.jackson.core.exc.StreamConstraintsException) return true;
+        }
+        return false;
     }
 }
