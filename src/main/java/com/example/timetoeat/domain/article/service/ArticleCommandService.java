@@ -48,6 +48,7 @@ public class ArticleCommandService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
     private final MealSuggestionRepository mealSuggestionRepository;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
     private final Clock clock;
 
@@ -84,6 +85,9 @@ public class ArticleCommandService {
         if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
             throw new CustomException(ArticleErrorCode.TAG_NOT_FRIEND);
         }
+        // 글마다 음식 인식 작업이 하나 생긴다. 회원마다 10분 10개·24시간 30개까지(429 ARTICLE_TOO_MANY).
+        // 같은 키 재전송(위에서 돌려줌)과 잘못된 요청(위에서 400)은 세지 않는다. 아직 잠근 행이 없을 때 본다.
+        actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.ARTICLE_WRITE, authorId);
 
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, authorId);
 

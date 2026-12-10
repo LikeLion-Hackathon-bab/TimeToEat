@@ -31,6 +31,15 @@ public class CustomExceptionHandler {
                 .body(ApiResponse.fail(e.getBaseError()));
     }
 
+    /** 회원별 쓰기 한도(ActionLimiter)를 넘었다. 429 + Retry-After(초). 본문은 다른 오류와 같은 {code, message}. */
+    @ExceptionHandler(com.example.timetoeat.global.ratelimit.ActionLimitExceededException.class)
+    public ResponseEntity<ApiResponse> handleActionLimit(com.example.timetoeat.global.ratelimit.ActionLimitExceededException e) {
+        return ResponseEntity
+                .status(e.getBaseError().getHttpStatus())
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ApiResponse.fail(e.getBaseError()));
+    }
+
     @ExceptionHandler({
             MethodArgumentTypeMismatchException.class,
             IllegalArgumentException.class,
