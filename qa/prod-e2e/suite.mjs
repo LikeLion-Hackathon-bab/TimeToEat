@@ -105,6 +105,9 @@ async function newPage(label) {
     console.log('NET', label, m, where(u), res.status()); });
   p.on('request', rq => { if (rq.method() === 'GET') return; let u; try { u = new URL(rq.url()); } catch { return; }
     if (u.pathname.endsWith('/auth/demo-login')) return; console.log('REQ', label, rq.method(), kind(u) ? where(u) : u.pathname); });
+  // 카카오 지도 SDK·타일 응답(주소에 앱 키가 있어 호스트·경로만)
+  p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; } if (!/kakao\.com$|daumcdn\.net$/.test(u.hostname)) return;
+    if (/\/sdk\.js$|\/libs\//.test(u.pathname) || res.status() >= 400) console.log('KAKAO', label, res.status(), u.hostname + u.pathname); });
   p.on('requestfailed', rq => { let u; try { u = new URL(rq.url()); } catch { return; }
     console.log('NET FAIL', label, rq.method(), kind(u) ? where(u) : u.pathname, (rq.failure() || {}).errorText || ''); });
   p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/[?#][^\s'"]*/g, '?…').slice(0, 200)); });
@@ -189,7 +192,11 @@ async function searchPlace(p, q, ms = 30000) {
   for (let i = 0; ; i++) {
     await s.press('Enter');
     if (await list.waitFor({ timeout: 4000 }).then(() => true, () => false)) { if (i) console.log('  장소 검색', p.label, q, (i + 1) + '번째에 결과'); return list; }
-    if (Date.now() > end) throw new Error('장소 검색 결과 없음(' + q + ', ' + (i + 1) + '번 검색)');
+    if (Date.now() > end) {
+      const k = await p.evaluate(() => ({ kakao: typeof window.kakao, maps: !!(window.kakao && window.kakao.maps), services: !!(window.kakao && window.kakao.maps && window.kakao.maps.services), sdk: [...document.scripts].filter(x => /dapi\.kakao\.com/.test(x.src)).length })).catch(() => null);
+      throw new Error('장소 검색 결과 없음(' + q + ', ' + (i + 1) + '번 검색, 지도 SDK ' + JSON.stringify(k) + ')');
+    }
+    await s.fill(q);
   }
 }
 const stageBtn = p => p.getByRole('button', { name: STAGE_BTN });
@@ -227,8 +234,11 @@ async function run() {
       await page.getByPlaceholder(/^(닉네임|이름) 2자 이상$/).fill(who);
       const send = page.getByRole('button', { name: who + '님에게 친구 요청' });
       const friend = page.getByRole('listitem').filter({ hasText: who }).getByText('친구', { exact: true });
-      await send.or(friend).first().waitFor({ timeout: 15000 });
-      if (await friend.count()) { ev.note(who, '이미 친구(앞 실행 데이터)'); continue; }
+      // 요청 버튼이 있으면 보낸다. "친구" 글자는 같은 줄의 다른 칸에도 있을 수 있어 버튼이 끝내 없을 때만 이미 친구로 본다
+      const canSend = await send.first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+      if (!canSend) {
+        if (!(await friend.count())) throw new Error(who + ' 검색 결과에 친구 요청 버튼도 친구 표시도 없음'); ev.note(who, '이미 친구(앞 실행 데이터)'); console.log('  친구', page.label, '→', to.label, '요청 버튼 없음, 이미 친구로 봄'); continue;
+      }
       await send.first().click();
       await page.getByText('친구 요청을 보냈어요.').first().waitFor({ timeout: 10000 });
       await ev.shot(page, 'sent-' + to.label);
