@@ -25,6 +25,7 @@ public class PostQueryService implements GetPostUseCase {
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
     private final com.example.timetoeat.domain.participation.request.JoinRequestRepository joinRequests;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blocks;
 
     /** 요청한 회원 기준 표시값(E2E-12). 목록은 한 번에 모아 읽는다(공고마다 쿼리하지 않게). */
     private record ViewerState(java.util.Set<Long> subscribed, java.util.Map<Long, String> requests,
@@ -78,7 +79,10 @@ public class PostQueryService implements GetPostUseCase {
 
     @Override
     public List<PostRes> getPosts(Long viewerId, boolean includeFull) {
-        List<PostData> postDataList = loadPost.findAllPosts(includeFull);
+        // 차단 관계(어느 쪽이든)인 회원의 공고는 목록에서 뺀다. 차단 id 는 한 번만 읽는다(공고 수와 무관)
+        java.util.Set<Long> blocked = blocks.blockedEitherWay(viewerId);
+        List<PostData> postDataList = loadPost.findAllPosts(includeFull).stream()
+                .filter(d -> !blocked.contains(d.authorId())).toList();
         ViewerState state = viewerState(postDataList, viewerId);
 
         return postDataList.stream()
@@ -89,7 +93,19 @@ public class PostQueryService implements GetPostUseCase {
     @Override
     public PostRes getPost(com.example.timetoeat.domain.post.domain.vo.post.PostId postId, Long viewerId) {
         PostData data = loadPost.findPostData(postId);
+        if (hiddenByBlock(data, viewerId)) throw new com.example.timetoeat.global.error.exception.CustomException(
+                com.example.timetoeat.global.error.GlobalErrorCode.NOT_FOUND, "공고를 찾을 수 없습니다");
         return toPostRes(data, viewerId, viewerState(List.of(data), viewerId));
+    }
+
+    /**
+     * 작성자와 차단 관계면 없는 공고처럼 404. 이미 함께 참여 중이면 그대로 보인다(나가기로 정리한다).
+     * 작성자 본인 화면(수정·승인 응답)은 걸리지 않는다.
+     */
+    private boolean hiddenByBlock(PostData data, Long viewerId) {
+        if (viewerId == null || viewerId.equals(data.authorId())) return false;
+        if (data.participants().stream().anyMatch(p -> viewerId.equals(p.authorId()))) return false;
+        return blocks.isBlockedEitherWay(viewerId, data.authorId());
     }
 
     private PostRes toPostRes(PostData data, Long viewerId, ViewerState state) {
