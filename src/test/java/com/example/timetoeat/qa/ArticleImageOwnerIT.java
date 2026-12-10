@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다.
+ * 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소, 프로필 사진 주소(profiles/)로는 글을 만들지 못한다.
  * 그 모양이 아닌 허용 호스트 주소는 그대로 받는다.
  */
 @AutoConfigureMockMvc
@@ -108,5 +108,23 @@ class ArticleImageOwnerIT extends QaIntegrationSupport {
                     .andExpect(status().isCreated());
         }
         assertEquals(2, articlesOf(me));
+    }
+
+    /** RX-1: 같은 CDN 의 profiles/ 주소(남의 프로필 사진, 내 프로필 사진)로는 글을 만들지 못한다. */
+    @Test
+    void profileUploadPathsAreNotArticlePhotos() throws Exception {
+        long a = member("프로필주인").getId();
+        long b = member("글쓴이").getId();
+        String cdn = "https://cdn.example.invalid";
+        for (String url : new String[]{
+                cdn + "/profiles/" + a + "/2026-12-10/face.jpg",
+                cdn + "/bucket/profiles/" + a + "/2026-12-10/face.jpg",
+                cdn + "/%70rofiles/" + a + "/2026-12-10/face.jpg",
+                cdn + "/profiles/" + b + "/2026-12-10/face.jpg"}) {
+            mvc.perform(post("/api/v1/articles").with(as(b)).contentType(MediaType.APPLICATION_JSON).content(article(url)))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("NOT_OWNED_IMAGE"));
+        }
+        assertEquals(0, articlesOf(b));
     }
 }

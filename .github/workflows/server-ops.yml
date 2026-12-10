@@ -8,6 +8,8 @@ name: Server ops
 #   backup-stop       : MySQL 백업을 S3 에 올린 뒤 EC2 를 중지한다(종료 아님). 백업이 실패하면 끄지 않는다
 #   order-add         : 새 db/*.sql 파일 이름(sql 입력, 쉼표로 여러 개)을 서버 migrate.sh 의 ORDER 맨 아래에 더한다.
 #                       병합 전 파일도 미리 넣을 수 있고(migrate.sh 는 없는 파일을 건너뜀), 이미 있으면 건너뛰고, 바꾸기 전 ORDER.bak-<시각> 을 남긴다
+#   cdn-upload        : 서버 코드의 ops/cdn/<묶음>/ 파일을 미디어 버킷에 올린다(sql 대신 bundle 입력). menu/p/*.avif|webp 먼저, categories.json 마지막.
+#                       사진은 새 이름이라 오래 캐시, categories.json 은 5분. 서버 역할(media-put)로 올리고 HEAD 로 확인한다
 #   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
 #                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
 on:
@@ -17,7 +19,11 @@ on:
         description: 할 일
         required: true
         type: choice
-        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add]
+        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add, cdn-upload]
+      bundle:
+        description: cdn-upload 때만. ops/cdn 아래 폴더 이름(예 menu-photo-v5)
+        required: false
+        type: string
       sql:
         description: order-add 때만. ORDER 에 더할 db 파일 이름(예 a.sql,b.sql)
         required: false
@@ -39,6 +45,7 @@ jobs:
       INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
       TASK: ${{ inputs.task }}
       SQL: ${{ inputs.sql }}
+      BUNDLE: ${{ inputs.bundle }}
     steps:
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
@@ -133,6 +140,34 @@ jobs:
           done
           tail -n 5 "$O"
           echo "backup: $O.bak-$TS"
+          ' ;;
+            cdn-upload)
+              [[ "$BUNDLE" =~ ^[a-z0-9-]+$ ]] || { echo "잘못된 bundle 이름: $BUNDLE"; exit 1; }
+              body="
+          BUNDLE='$BUNDLE'
+          "'
+          set -f
+          D="src/timetoeat/ops/cdn/$BUNDLE"
+          [ -d "$D" ] || { echo "서버 코드에 없음: $D (먼저 main 에 병합돼 배포돼 있어야 함)"; exit 1; }
+          B=$(grep -hoE "babmuckdang-media-[0-9]+" .env 2>/dev/null | head -n1)
+          [ -n "$B" ] || { echo "미디어 버킷 이름을 .env 에서 못 찾음"; exit 1; }
+          echo "bucket: $B"
+          # 서버에는 aws 명령이 없어서 백업 스크립트처럼 aws-cli 컨테이너로 올림(인스턴스 역할 사용)
+          aws() { docker run --rm -v "$PWD/$D":/src:ro amazon/aws-cli:2.22.35 --region ap-northeast-2 "$@"; }
+          n=0
+          for f in $(cd "$D" && find menu -type f \( -name "*.avif" -o -name "*.webp" \) | sort); do
+            case "$f" in *.avif) ct=image/avif;; *.webp) ct=image/webp;; esac
+            aws s3 cp "/src/$f" "s3://$B/$f" --only-show-errors --content-type "$ct" --cache-control "public, max-age=31536000, immutable"
+            n=$((n + 1))
+          done
+          echo "사진 $n 개 올림"
+          if [ -f "$D/categories.json" ]; then
+            python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$D/categories.json"
+            aws s3 cp /src/categories.json "s3://$B/categories.json" --only-show-errors --content-type application/json --cache-control "public, max-age=300"
+            echo "categories.json 올림 md5 $(md5sum "$D/categories.json" | cut -c1-8)"
+          fi
+          f=$(cd "$D" && find menu -type f -name "*.avif" | sort | head -n1)
+          aws s3api head-object --bucket "$B" --key "$f" --query "[ContentType,CacheControl,ContentLength]" --output text || echo "head-object 확인 못 함(읽기 권한 없음일 수 있음), 업로드는 끝남"
           ' ;;
             backup-stop)
               body='

@@ -38,7 +38,7 @@
 
 1. 서버 환경변수에서 `DEMO_LOGIN_ENABLED`를 지우거나 `false`로 바꾸고 Spring을 다시 띄운다(또는 처음부터 `DEMO_LOGIN_UNTIL`을 시연 종료 시각으로).
 2. Vercel에서 `VITE_DEMO_LOGIN`을 지우고 다시 배포한다.
-3. 시연이 닫힌 뒤(끔·기한 지남) 시연 회원의 refresh 갱신은 401로 거절되고 그 토큰은 지워진다. 꺼진 상태로 재기동하면 기동 시 시연 회원 refresh 토큰을 모두 지운다. 이미 받은 access 토큰만 최대 1시간 남는다.
+3. 시연이 닫힌 뒤(끔·기한 지남) 시연 회원의 refresh 갱신은 401로 거절되고 그 토큰은 지워진다. 꺼진 상태로 재기동하면 기동 시 시연 회원 refresh 토큰을 모두 지우고 세션 번호를 올려, 이미 받은 access 토큰도 바로 401(`REQUEST_015`)이 된다. 재기동 없이 `DEMO_LOGIN_UNTIL`만 지난 경우에는 이미 받은 access 토큰이 최대 1시간 남는다.
 4. 시연 회원 데이터는 남는다. 지우려면 `qa_demo%@users.noreply.babmuckdang` 회원과 그 게시물·약속을 정리한다.
 
 ## 보안 고려
