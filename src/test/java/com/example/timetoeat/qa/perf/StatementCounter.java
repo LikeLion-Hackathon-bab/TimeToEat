@@ -16,7 +16,18 @@ import java.util.List;
 /** 시험용: DataSource 를 감싸 실행한 SQL 문 수를 센다. */
 public final class StatementCounter {
     private static final List<String> SQLS = Collections.synchronizedList(new ArrayList<>());
-    public static void reset() { SQLS.clear(); }
+    /** null 이면 모든 스레드의 SQL 을 센다. */
+    private static volatile Thread only;
+    public static void reset() { only = null; SQLS.clear(); }
+    /**
+     * 부른 스레드의 SQL 만 센다. 앞 단계가 남긴 비동기 작업(웹 푸시 발송기의 push_token 조회 등)이
+     * 세는 구간에 끼지 않게 한다.
+     */
+    public static void resetForThisThread() { only = Thread.currentThread(); SQLS.clear(); }
+    private static void record(String sql) {
+        Thread t = only;
+        if (t == null || t == Thread.currentThread()) SQLS.add(sql);
+    }
     public static int count() { return SQLS.size(); }
     public static List<String> sqls() { synchronized (SQLS) { return new ArrayList<>(SQLS); } }
 
@@ -62,8 +73,8 @@ public final class StatementCounter {
             if (c.isInstance(st)) { ifaces.add(c); }
         return (Statement) Proxy.newProxyInstance(StatementCounter.class.getClassLoader(), ifaces.toArray(new Class[0]), (p, m, a) -> {
             String n = m.getName();
-            if (n.startsWith("execute") && !n.equals("executeBatch")) SQLS.add(a != null && a.length > 0 && a[0] instanceof String s ? s : preparedSql);
-            if (n.equals("executeBatch")) SQLS.add("BATCH " + preparedSql);
+            if (n.startsWith("execute") && !n.equals("executeBatch")) record(a != null && a.length > 0 && a[0] instanceof String s ? s : preparedSql);
+            if (n.equals("executeBatch")) record("BATCH " + preparedSql);
             return call(st, m, a);
         });
     }

@@ -16,6 +16,7 @@ import com.example.timetoeat.global.error.GlobalErrorCode;
 
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.image.ImageUrlPolicy;
+import com.example.timetoeat.global.image.UploadPaths;
 import jakarta.persistence.EntityManager;
 
 import lombok.RequiredArgsConstructor;
@@ -135,14 +136,14 @@ public class ArticleCommandService {
         if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
         }
-        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
-        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 내 글 사진 경로가 아닌 업로드 주소(남의 articles/,
+        // 누구의 것이든 profiles/)로는 글을 만들지 못한다(#302). 업로드 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
         // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
-        if (!isCanonicalPath(imageUri)) {
+        if (!UploadPaths.isCanonicalPath(imageUri)) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
         }
-        Long uploaderId = uploaderIdOf(imageUri);
-        if (uploaderId != null && !uploaderId.equals(authorId)) {
+        UploadPaths.Owner owner = UploadPaths.ownerOf(imageUri);
+        if (owner != null && !owner.is(UploadPaths.Kind.ARTICLES, authorId)) {
             throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
     }
@@ -151,34 +152,6 @@ public class ArticleCommandService {
     @Transactional(readOnly = true)
     public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
         return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
-    }
-
-    // 경로 어디에 있든 articles/{숫자}/ 를 찾는다(버킷 이름 같은 앞 경로가 붙어도 놓치지 않게)
-    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
-    // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
-    private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
-
-    /** 경로가 그대로 읽히는 모양인지. ., .. 조각, 빈 조각(//), 역빗금, 감싼 점·빗금이 있으면 false. */
-    static boolean isCanonicalPath(java.net.URI imageUri) {
-        String raw = imageUri.getRawPath();
-        if (raw == null || raw.isEmpty()) return true;
-        if (raw.contains("\\") || raw.contains("//") || ENCODED_SEPARATOR.matcher(raw).find()) return false;
-        for (String segment : raw.split("/", -1)) {
-            if (segment.equals(".") || segment.equals("..")) return false;
-        }
-        return true;
-    }
-
-    /**
-     * 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다.
-     * 저장소는 %61 같은 글자를 풀어서 파일을 찾으므로 회원 번호는 푼 경로에서 본다.
-     * %2e·%2f·%5c 는 앞에서 막았으니 풀어도 / 나 . 이 새로 생기지 않는다.
-     */
-    static Long uploaderIdOf(java.net.URI imageUri) {
-        String path = imageUri.getPath();
-        if (path == null) return null;
-        var m = UPLOAD_PATH.matcher(path);
-        return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
     // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글(숨긴 글 포함)은 404, 보이지만 남의 글이면 403.
