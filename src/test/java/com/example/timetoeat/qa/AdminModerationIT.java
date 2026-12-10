@@ -354,4 +354,50 @@ class AdminModerationIT extends QaIntegrationSupport {
         // 엔티티 전체 저장이 아니라 숨김 칸만 바꿨다(전체 저장이면 버전이 오른다)
         assertEquals(version, jdbc.queryForObject("select version from article where id=?", Long.class, art));
     }
+
+    /** SF-6: 정지·탈퇴한 회원의 공고는 목록(모집 중·다시 열릴 마감)에서 빠지고 참여·신청을 받지 않는다(410). 정지를 풀면 되살아난다. */
+    @Test
+    void suspendedOrWithdrawnAuthorsPostsLeaveListAndRefuseJoin() throws Exception {
+        var adm = admin("관리자정지공고");
+        var author = member("정지될작성자");
+        var c = member("참여하려는회원");
+        var d = member("승인신청회원");
+        long open = openPost(author, 4).getId();
+        var fullRow = savePost(author, 1, com.example.timetoeat.domain.post.domain.Status.CLOSED,
+                java.time.LocalDateTime.now().plusHours(2), java.time.LocalDateTime.now().plusDays(1));
+        jdbc.update("update post set close_reason='FULL' where id=?", fullRow.getId());
+        long full = fullRow.getId();
+        long approval = openPost(author, 4).getId();
+        jdbc.update("update post set approval_required=1 where id=?", approval);
+
+        mvc.perform(get("/api/v1/posts").param("includeFull", "true").with(as(c)))
+                .andExpect(jsonPath("$.data[*].postId", hasItems((int) open, (int) full, (int) approval)));
+
+        mvc.perform(patch("/api/v1/admin/members/" + author.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"SUSPENDED\",\"reason\":\"노쇼 반복\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/posts").param("includeFull", "true").with(as(c)))
+                .andExpect(jsonPath("$.data[*].postId", not(hasItem((int) open))))
+                .andExpect(jsonPath("$.data[*].postId", not(hasItem((int) full))))
+                .andExpect(jsonPath("$.data[*].postId", not(hasItem((int) approval))));
+        mvc.perform(post("/api/v1/participate/" + open).with(as(c))).andExpect(status().isGone());
+        mvc.perform(post("/api/v1/participate/" + approval).with(as(d))).andExpect(status().isGone());
+        assertEquals(0, participationRows(open));
+        assertEquals(0, jdbc.queryForObject("select count(*) from participation_request where post_id=?", Integer.class, approval));
+        // 공고 자체는 그대로 남는다(정지는 상태만 바꾼다)
+        assertEquals("OPEN", jdbc.queryForObject("select status from post where id=?", String.class, open));
+
+        // 정지를 풀면 다시 목록에 나오고 참여된다
+        mvc.perform(patch("/api/v1/admin/members/" + author.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"ACTIVE\",\"reason\":\"이의 제기 받아들임\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/posts").param("includeFull", "true").with(as(c)))
+                .andExpect(jsonPath("$.data[*].postId", hasItems((int) open, (int) full, (int) approval)));
+        mvc.perform(post("/api/v1/participate/" + open).with(as(c))).andExpect(status().is2xxSuccessful());
+        assertEquals(1, participationRows(open));
+
+        // 탈퇴(상태만 바꾼 경우도) 목록에서 빠진다
+        jdbc.update("update member set status='WITHDRAWN' where id=?", author.getId());
+        mvc.perform(get("/api/v1/posts").with(as(d)))
+                .andExpect(jsonPath("$.data[*].postId", not(hasItem((int) open))));
+        mvc.perform(post("/api/v1/participate/" + approval).with(as(d))).andExpect(status().isGone());
+    }
 }

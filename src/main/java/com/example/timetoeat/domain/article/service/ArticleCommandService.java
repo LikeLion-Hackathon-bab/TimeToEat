@@ -16,6 +16,7 @@ import com.example.timetoeat.global.error.GlobalErrorCode;
 
 import com.example.timetoeat.global.error.exception.CustomException;
 import com.example.timetoeat.global.image.ImageUrlPolicy;
+import com.example.timetoeat.global.image.UploadPaths;
 import jakarta.persistence.EntityManager;
 
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class ArticleCommandService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
     private final MealSuggestionRepository mealSuggestionRepository;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
     private final Clock clock;
 
@@ -84,6 +86,9 @@ public class ArticleCommandService {
         if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
             throw new CustomException(ArticleErrorCode.TAG_NOT_FRIEND);
         }
+        // 글마다 음식 인식 작업이 하나 생긴다. 회원마다 10분 10개·24시간 30개까지(429 ARTICLE_TOO_MANY).
+        // 같은 키 재전송(위에서 돌려줌)과 잘못된 요청(위에서 400)은 세지 않는다. 아직 잠근 행이 없을 때 본다.
+        actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.ARTICLE_WRITE, authorId);
 
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, authorId);
 
@@ -135,14 +140,14 @@ public class ArticleCommandService {
         if (imageUri == null) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
         }
-        // 업로드 주소는 articles/{회원번호}/... 모양이다. 다른 회원 번호가 든 주소로는 글을 만들지 못한다(#302).
-        // 그 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
+        // 업로드 주소는 articles/{회원번호}/... 모양이다. 내 글 사진 경로가 아닌 업로드 주소(남의 articles/,
+        // 누구의 것이든 profiles/)로는 글을 만들지 못한다(#302). 업로드 모양이 아닌 주소(예전 글, 시드 사진)는 허용 호스트만 본다.
         // 브라우저는 %2e·..·// 같은 경로를 서버와 다르게 풀어서 남의 사진을 가리킬 수 있다. 그런 주소는 받지 않는다.
-        if (!isCanonicalPath(imageUri)) {
+        if (!UploadPaths.isCanonicalPath(imageUri)) {
             throw new CustomException(ArticleErrorCode.INVALID_IMAGE_URL);
         }
-        Long uploaderId = uploaderIdOf(imageUri);
-        if (uploaderId != null && !uploaderId.equals(authorId)) {
+        UploadPaths.Owner owner = UploadPaths.ownerOf(imageUri);
+        if (owner != null && !owner.is(UploadPaths.Kind.ARTICLES, authorId)) {
             throw new CustomException(ArticleErrorCode.NOT_OWNED_IMAGE);
         }
     }
@@ -151,34 +156,6 @@ public class ArticleCommandService {
     @Transactional(readOnly = true)
     public java.util.Optional<Long> findByIdempotencyKey(Long authorId, String idempotencyKey) {
         return articleRepository.findIdByAuthorIdAndIdempotencyKey(authorId, idempotencyKey);
-    }
-
-    // 경로 어디에 있든 articles/{숫자}/ 를 찾는다(버킷 이름 같은 앞 경로가 붙어도 놓치지 않게)
-    private static final java.util.regex.Pattern UPLOAD_PATH = java.util.regex.Pattern.compile("(?:^|/)articles/(\\d{1,18})/");
-    // 점·빗금·역빗금을 퍼센트로 감싼 것(%2e, %2f, %5c). 브라우저가 경로 구분으로 다시 풀 수 있다.
-    private static final java.util.regex.Pattern ENCODED_SEPARATOR = java.util.regex.Pattern.compile("(?i)%(2e|2f|5c)");
-
-    /** 경로가 그대로 읽히는 모양인지. ., .. 조각, 빈 조각(//), 역빗금, 감싼 점·빗금이 있으면 false. */
-    static boolean isCanonicalPath(java.net.URI imageUri) {
-        String raw = imageUri.getRawPath();
-        if (raw == null || raw.isEmpty()) return true;
-        if (raw.contains("\\") || raw.contains("//") || ENCODED_SEPARATOR.matcher(raw).find()) return false;
-        for (String segment : raw.split("/", -1)) {
-            if (segment.equals(".") || segment.equals("..")) return false;
-        }
-        return true;
-    }
-
-    /**
-     * 업로드 주소(articles/{회원번호}/...)면 그 회원 번호, 아니면 null. isCanonicalPath 를 통과한 주소에만 쓴다.
-     * 저장소는 %61 같은 글자를 풀어서 파일을 찾으므로 회원 번호는 푼 경로에서 본다.
-     * %2e·%2f·%5c 는 앞에서 막았으니 풀어도 / 나 . 이 새로 생기지 않는다.
-     */
-    static Long uploaderIdOf(java.net.URI imageUri) {
-        String path = imageUri.getPath();
-        if (path == null) return null;
-        var m = UPLOAD_PATH.matcher(path);
-        return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
     // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글(숨긴 글 포함)은 404, 보이지만 남의 글이면 403.
@@ -271,8 +248,22 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
+        return addComment(articleId, memberId, req, null);
+    }
+
+    /**
+     * idempotencyKey 가 있으면 같은 사람의 같은 키로는 댓글을 한 번만 만든다.
+     * 이미 만든 댓글이 같은 글·같은 부모면 그 id 를 돌려주고 개수·알림은 다시 하지 않는다. 다른 글·부모면 422.
+     * 두 요청이 동시에 오면 글 행 잠금으로 줄을 선다. 다만 늦은 쪽은 잠금 전에 글을 읽어(lockForReaction 의 첫 조회)
+     * 그때의 스냅숏으로 키를 찾으므로 앞 댓글을 못 본다. 그 경우 INSERT 가 유일 키에 걸리고 컨트롤러가 다시 찾아 돌려준다.
+     */
+    public Long addComment(Long articleId, Long memberId, CreateCommentRequest req, String idempotencyKey) {
         Article article = lockForReaction(articleId, memberId);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
+        if (idempotencyKey != null) {
+            var replay = findCommentReplay(memberId, idempotencyKey, articleId, req.getParentCommentId());
+            if (replay.isPresent()) return replay.get();
+        }
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
         ArticleComment replied = null; // 사용자가 답글을 단 글
@@ -300,7 +291,7 @@ public class ArticleCommandService {
         }
 
         ArticleComment saved = commentRepository.save(
-                req.toEntity(authorRef, article, parent)
+                req.toEntity(authorRef, article, parent, idempotencyKey)
         );
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
@@ -308,6 +299,30 @@ public class ArticleCommandService {
                 replied == null ? null : replied.getId(), replyNoticeTarget(replied, article),
                 req.getContent()));
         return saved.getId();
+    }
+
+    /**
+     * 같은 사람이 같은 키로 이미 만든 댓글의 id. 없으면 빈 값.
+     * 그 댓글이 다른 글이나 다른 부모에 달렸으면 키를 다른 요청에 다시 쓴 것이라 422.
+     * 내용(content)은 비교하지 않는다. 그사이 댓글을 고쳤을 수 있다.
+     */
+    public java.util.Optional<Long> findCommentReplay(Long memberId, String idempotencyKey, Long articleId, Long parentCommentId) {
+        return commentRepository.findByAuthorIdAndIdempotencyKey(memberId, idempotencyKey).map(existing -> {
+            if (!existing.getArticle().getId().equals(articleId) || !sameParent(existing, parentCommentId)) {
+                throw new CustomException(ArticleErrorCode.COMMENT_IDEMPOTENCY_KEY_REUSED);
+            }
+            return existing.getId();
+        });
+    }
+
+    // 저장한 부모는 항상 원댓글이다. 요청이 답글에 단 답글이면 그 원댓글과 비교한다.
+    private boolean sameParent(ArticleComment existing, Long requestedParentId) {
+        ArticleComment saved = existing.getParentComment();
+        if (requestedParentId == null || saved == null) return requestedParentId == null && saved == null;
+        if (saved.getId().equals(requestedParentId)) return true;
+        return commentRepository.findById(requestedParentId)
+                .map(c -> rootOf(c).getId().equals(saved.getId()))
+                .orElse(false);
     }
 
     // 댓글 고치기 (댓글 쓴 사람만). 개수·알림은 바뀌지 않는다.

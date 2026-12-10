@@ -57,7 +57,11 @@ public class SeatAlertRecorder {
         if (joined.size() >= target) return; // 그사이 다시 찼다
 
         Set<Long> skip = new HashSet<>(joined);
-        skip.add(((Number) post.get("member_id")).longValue());
+        long authorId = ((Number) post.get("member_id")).longValue();
+        skip.add(authorId);
+        // 작성자와 차단 관계(어느 쪽이든)인 구독자에게는 보내지 않는다. 공고 목록·상세에서 서로 숨기므로 알림으로도 알리지 않는다
+        skip.addAll(jdbc.queryForList("select blocked_id from member_block where blocker_id=? "
+                + "union select blocker_id from member_block where blocked_id=?", Long.class, authorId, authorId));
         skip.addAll(jdbc.queryForList(
                 "select member_id from participation_request where post_id=? and status in ('PENDING','REJECTED')", Long.class, e.postId()));
         String place = place((String) post.get("location"));

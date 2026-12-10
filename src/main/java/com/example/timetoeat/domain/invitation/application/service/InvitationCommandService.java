@@ -108,6 +108,8 @@ public class InvitationCommandService implements InvitationUseCase {
                 || friendDirectory.unlinkedLocking(memberId.getId(), invitation.inviterId().getId())) {
             throw new CustomException(InvitationErrorCode.NO_LONGER_FRIEND);
         }
+        // 그룹 초대: 이미 수락한 사람과 차단 관계면 같은 대기실에 넣지 않는다(누구인지 드러내지 않는 409)
+        if (group.isPresent()) groups.requireNoBlockWithAccepted(group.get(), memberId.getId());
 
         Invitation acceptedInvitation = invitation.accept();
         Invitation savedInvitation = saveInvitation.save(acceptedInvitation);

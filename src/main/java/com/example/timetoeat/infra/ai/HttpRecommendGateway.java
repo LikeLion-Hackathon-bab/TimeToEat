@@ -5,6 +5,7 @@ import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -46,20 +47,31 @@ public class HttpRecommendGateway implements RecommendGateway {
     public MenuRecommendationResponse recommendForMember(Long memberId, int excludeDays, int topK, List<String> recentCodes) {
         props.requireEnabled();
         List<String> recent = recentCodes == null ? List.of() : recentCodes;
-        JsonNode root = aiWebClient.post()
-                .uri(props.getRecoBaseUrl() + "/v1/recommend")
-                .header("X-AI-KEY", props.getOutboundKey())
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of(
-                        "user_ids", List.of(String.valueOf(memberId)),
-                        "exclude_days", excludeDays,
-                        // 음식 아닌 분류와 이름 없는 메뉴를 걸러도 topK 개가 남게 넉넉히 더 받는다
-                        "top_k", topK + SPARE,
-                        "exclude_menus", recent.stream().map(c -> Map.of("code", c)).toList()))
-                .retrieve()
-                .bodyToMono(JsonNode.class)
-                .block();
+        long started = System.nanoTime();
+        ResponseEntity<JsonNode> res;
+        try {
+            res = aiWebClient.post()
+                    .uri(props.getRecoBaseUrl() + "/v1/recommend")
+                    .header("X-AI-KEY", props.getOutboundKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .bodyValue(Map.of(
+                            "user_ids", List.of(String.valueOf(memberId)),
+                            "exclude_days", excludeDays,
+                            // 음식 아닌 분류와 이름 없는 메뉴를 걸러도 topK 개가 남게 넉넉히 더 받는다
+                            "top_k", topK + SPARE,
+                            "exclude_menus", recent.stream().map(c -> Map.of("code", c)).toList()))
+                    .retrieve()
+                    .toEntity(JsonNode.class)
+                    .block();
+        } catch (RuntimeException e) {
+            AiCallLog.failed("reco", "recommend", e, 0, AiCallLog.msSince(started), null);
+            throw e;
+        }
+        JsonNode root = res == null ? null : res.getBody();
+        JsonNode recs = root == null ? null : root.get("recommendations");
+        AiCallLog.ok("reco", "recommend", res == null ? 0 : res.getStatusCode().value(), AiCallLog.msSince(started),
+                HttpAiGateway.modelVersion(root), null, null, recs != null && recs.isArray() ? recs.size() : 0, null);
         return parse(root, topK, recent);
     }
 
