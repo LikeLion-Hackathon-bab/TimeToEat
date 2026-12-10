@@ -70,6 +70,44 @@
 - 앱 썸네일에서도 1등이 50.2%에서 52.8%로 올랐습니다.
 - 묘사는 사진을 보기 전에 일반 지식으로 썼습니다. 평가 사진 하나하나에 맞춰 고치지 않았습니다.
 
+## 여러 메뉴 찾기 (2026-12-10)
+
+한 사진에 메뉴가 여럿이거나 반찬이 같이 찍힌 경우를 위해 응답에 `items`와 `model_version`을 더했습니다. 예전 필드(`decided`, `candidates`, `all_detections`)는 값까지 그대로입니다.
+
+- `items`: `[{code, label, confidence, bbox: [x, y, w, h], main}]`, 최대 4개. `bbox`는 원본 픽셀입니다. `main: true`는 `decided`(없으면 1등 후보)와 같은 코드입니다. 음식 아닌 사진이면 `[]`입니다.
+- `model_version`: `siglip-base-patch16-256-multilingual@8952a4e+labels.<text_emb.npy sha256 앞 8자>+rules.<RULES_VERSION>`. 서버 시작 때 한 번 만들고 `/healthz`에도 넣습니다. 결정 규칙을 바꾸면 `fooddecide.py`의 `RULES_VERSION`을 올립니다.
+
+방법(`multifood.py`, 설정 `data/multi_config.json`). 새 모델과 학습은 없습니다.
+- `decided`와 후보는 지금처럼 전체 사진 1장으로 정합니다.
+- 음식 사진이면 겹치는 2x2 창 4장(창 한 변은 사진의 60%)을 한 배치로 더 인코딩합니다. 창마다 1등 메뉴에 표를 주고, 확률 0.8 이상만 남깁니다.
+- 전체 사진의 패치 밀집 점수도 봅니다. 마지막 층 패치 토큰을 풀링 head에 하나씩 통과시킨 것이고(MaskCLIP 방식), 인코딩을 더 하지 않습니다. 확률 0.97 이상만 남깁니다.
+- 같은 대분류(코드 앞 2자리)는 하나만 넣습니다.
+
+위키미디어 공용 실사진 중 메뉴가 여럿인 사진 175장(dev, 사진당 정답 평균 2.6개)으로 쟀습니다. 문턱은 사진 묶음 2-fold 교차검증으로 골랐고, test는 보지 않았습니다.
+
+| | 지금(`decided`만) | `items` |
+|---|---|---|
+| 정밀도 | 0.83 | 0.84 |
+| 맞은 메뉴 / 사진 | 0.17 | 0.47 |
+| 틀린 메뉴 / 사진 | 0.03 | 0.09 |
+
+- 반찬은 잘 못 찾습니다. 정답 라벨의 36%가 반찬류인데 나온 반찬은 3개였습니다. 문턱을 낮추면 반찬 정밀도가 0.4~0.6으로 떨어져서 반찬 전용 문턱은 두지 않았습니다.
+- 정밀도가 0.84라서 Spring은 `items`를 바로 저장하지 않고 글쓴이가 고른 것만 저장합니다. 식사 기록 자동 저장은 지금처럼 `decided` 하나입니다.
+
+지연과 메모리. 사진 1장당 인코딩이 1번에서 2번(전체 1장 + 창 4장 배치)으로 늘어 CPU를 약 5배 씁니다.
+- 실사진 23장, 2스레드: 1장 0.24초 → 약 1.2초(다른 작업이 적을 때). 다른 작업과 CPU를 나눠 쓴 환경(load 7~9)에서는 0.52초 → 2.6초였습니다.
+- 메모리는 1GiB 컨테이너(`--memory=1g`)에서 25MP 사진(5776x4336 JPEG 1MB, PNG 11MB)과 실사진 23장을 보낸 뒤 cgroup 최대 사용량입니다.
+
+| | 실사진 23장 뒤 | 25MP JPEG·PNG 뒤 | OOM |
+|---|---|---|---|
+| `FOOD_CLIP_MULTI=0` | 487MiB | 691MiB | 없음 |
+| 켬(기본) | 536MiB | 703MiB | 없음 |
+
+  이 측정의 torch는 CUDA 빌드(이미지는 CPU 빌드)라 절대값은 이미지보다 클 수 있습니다. 늘어난 양은 약 +50MiB입니다.
+- 음식 아닌 사진은 창을 인코딩하지 않습니다.
+
+끄는 법: compose 의 `food-ai` 환경변수에 `FOOD_CLIP_MULTI=0`을 넣고 `docker compose up -d food-ai`. 예전처럼 1장만 인코딩하고 `items`는 `[]`입니다.
+
 ## 메뉴를 바꿀 때
 
 `data/labels.tsv`(코드, 이름, 영어 이름, 문장용 한국어 이름, 로마자, 사진 묘사)를 고치고 `tools/build_text_emb.py`로 `data/text_emb.npy`를 다시 만듭니다.
@@ -82,5 +120,5 @@ compose의 `food-ai` 서비스를 `image: gosua/food-ai:1.3.4`로 바꾸고 `doc
 
 PR 에서 이미지가 바뀌면 base 이미지와 같은 사진 61장으로 답을 비교한다(tools/equiv.py).
 
-- requirements.txt·Dockerfile·app.py·fooddecide.py·tools/fetch_model.py 나 data/meta.json(모델·revision) 등 라벨 말고 다른 data/ 파일이 바뀐 PR: 1등 후보가 모두 같고 점수 차가 0.02 이하여야 한다.
+- requirements.txt·Dockerfile·app.py·fooddecide.py·multifood.py·tools/fetch_model.py 나 data/meta.json(모델·revision) 등 라벨 말고 다른 data/ 파일이 바뀐 PR: 1등 후보가 모두 같고 점수 차가 0.02 이하여야 한다.
 - data/labels.tsv·data/text_emb.npy(메뉴 라벨)만 바뀐 PR: 비슷한 새 메뉴가 1등이 될 수 있어 1등이 같을 필요는 없다. 대신 1등 정답 수와 3등 안 정답 수가 각각 사진 수의 5%(61장이면 3장) 넘게 줄면 실패한다.
