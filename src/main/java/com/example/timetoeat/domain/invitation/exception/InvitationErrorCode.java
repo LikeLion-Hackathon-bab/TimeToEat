@@ -20,7 +20,9 @@ public enum InvitationErrorCode implements BaseError {
     // 그룹 초대(#399)
     GROUP_SIZE(HttpStatus.BAD_REQUEST, "INVITATION_GROUP_SIZE", "그룹 초대는 친구 2~5명에게 보낼 수 있어요."),
     GROUP_CLOSED(HttpStatus.CONFLICT, "INVITATION_GROUP_CLOSED", "이미 확정됐거나 끝난 그룹 초대예요."),
-    GROUP_NO_ACCEPT(HttpStatus.CONFLICT, "INVITATION_GROUP_NO_ACCEPT", "아직 수락한 친구가 없어요.");
+    GROUP_NO_ACCEPT(HttpStatus.CONFLICT, "INVITATION_GROUP_NO_ACCEPT", "아직 수락한 친구가 없어요."),
+    // 이미 수락한 사람과 차단 관계(어느 쪽이든)면 같은 대기실에 넣지 않는다. 누가·어느 쪽이 차단했는지 드러내지 않게 문구를 하나로 둔다
+    GROUP_UNAVAILABLE(HttpStatus.CONFLICT, "INVITATION_GROUP_UNAVAILABLE", "이 그룹 초대는 수락할 수 없어요.");
 
     private final HttpStatus httpStatus;
     private final String code;
