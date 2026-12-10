@@ -33,13 +33,24 @@ public class ParticipationTransactionManager {
     private final com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository subscriptions;
     private final com.example.timetoeat.domain.participation.request.PendingJoinRequestCloser pendingRequests;
     private final com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard overlap;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blocks;
 
-    /** 만료된 공고면 null(호출한 쪽이 410). */
+    /** 만료된 공고, 작성자가 정지·탈퇴한 공고면 null(호출한 쪽이 410). */
     @Transactional
     public com.example.timetoeat.domain.participation.application.port.in.usecase.ParticipationUseCase.JoinOutcome apply(MemberId memberId, PostId postId) {
         // 회원 → 공고 순으로 잠근다(MealTimeOverlapGuard). 아래 같은 시간대 검사가 이 회원의 다른 공고를 잠근다
         members.findByIdForUpdate(memberId.getId());
         Post post = loadPost.findForUpdate(postId);
+        Participation participation = loadParticipation.getParticipationByPostId(post.getPostId());
+        // 차단 관계(어느 쪽이든)면 만료·마감 여부보다 먼저 거른다. 작성자와 차단이면 없는 공고(404),
+        // 참여자 중 차단한 사람이 있으면 같은 대기실에 넣지 않는다(409). 이미 참여 중이면 아래 409 그대로.
+        if (!participation.contains(memberId)) {
+            var blocked = blocks.blockedEitherWay(memberId.getId());
+            if (blocked.contains(post.getMemberId().getId()))
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다.");
+            if (participation.getMemberIds().stream().anyMatch(m -> blocked.contains(m.getId())))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "참여할 수 없는 공고입니다.");
+        }
         if (post.getStatus() == com.example.timetoeat.domain.post.domain.Status.OPEN &&
                 !post.getExpiredAt().isAfter(java.time.LocalDateTime.now())) {
             var expired = savePost.save(post.expire());
@@ -49,7 +60,6 @@ public class ParticipationTransactionManager {
             return null;
         }
         if (post.isOwnedBy(memberId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "자신의 공고에는 신청할 수 없습니다.");
-        Participation participation = loadParticipation.getParticipationByPostId(post.getPostId());
 
 
         // "이미"를 넣지 않는다. Client 는 409 문구에 "이미"가 있으면 이미 참여한 것으로 본다(#249)
@@ -59,6 +69,9 @@ public class ParticipationTransactionManager {
         if (participation.contains(memberId)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 신청한 공고입니다.");
         }
+        // 작성자가 정지·탈퇴했으면 목록에서 빠진 공고다. 참여·신청을 받지 않는다(호출한 쪽이 410).
+        // 정지 사실은 알리지 않고 만료와 같은 답을 준다. 정지를 풀면 다시 받는다
+        if (members.findById(post.getMemberId().getId()).map(m -> !m.isActive()).orElse(false)) return null;
         // 같은 시간대(앞뒤 2시간)에 다른 밥약이 있으면 참여·신청을 막는다(N-B1). 회원 행은 맨 앞에서 잠갔다
         overlap.requireFree(memberId.getId(), post.getMeetingAt(), post.getPostId().getId(),
                 com.example.timetoeat.domain.post.application.service.MealTimeOverlapGuard.OVERLAP);

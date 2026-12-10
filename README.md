@@ -91,7 +91,7 @@
 
 ### 사진 주소 허용 호스트
 
-`AI_IMAGE_ALLOWED_HOSTS`에는 사진을 올리는 CloudFront 도메인과 S3 버킷 호스트를 쉼표로 넣는다(예: `dxxxx.cloudfront.net,<버킷>.s3.ap-northeast-2.amazonaws.com`). 게시물 사진·프로필 사진 주소를 저장할 때와 AI가 게시물 사진을 내려받을 때 이 호스트의 https 주소만 받는다. 지금 프로필 사진(카카오 기본 사진 등)을 그대로 다시 보내는 것은 허용한다. 비워 두면 https인지만 확인하고, 운영 프로필에서는 시작할 때 WARN 로그를 남긴다.
+`AI_IMAGE_ALLOWED_HOSTS`에는 사진을 올리는 CloudFront 도메인과 S3 버킷 호스트를 쉼표로 넣는다(예: `dxxxx.cloudfront.net,<버킷>.s3.ap-northeast-2.amazonaws.com`). 게시물 사진·프로필 사진 주소를 저장할 때와 AI가 게시물 사진을 내려받을 때 이 호스트의 https 주소만 받는다. 지금 프로필 사진(카카오 기본 사진 등)을 그대로 다시 보내는 것은 허용한다. 새 프로필 사진은 내가 올린 `profiles/{내 회원 번호}/` 주소만 받고, 글 사진에 업로드 경로(`articles/…`, `profiles/…`)가 있으면 `articles/{내 회원 번호}/` 만 받는다. 비워 두면 https인지만 확인하고, 운영 프로필에서는 시작할 때 WARN 로그를 남긴다.
 
 ### 공고 대기실 연결
 
