@@ -51,7 +51,7 @@ jobs:
           for i in $(seq 1 60); do curl -sf localhost:8000/healthz && break; sleep 3; done
           python -c "from PIL import Image; Image.new('RGB',(320,240),(240,240,230)).save('/tmp/a.jpg')"
           curl -sf -F user_id=1 -F image=@/tmp/a.jpg localhost:8000/v1/infer | tee /tmp/r.json
-          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1', j"
+          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1' and j['model_version'] and len(j['items'])<=4, j"
           # 운영 mem_limit 1g 안에서 큰 사진(약 25MP)도 버티는지 본다
           python -c "from PIL import Image; import os; Image.frombytes('RGB',(578,434),os.urandom(578*434*3)).resize((5776,4336),Image.BICUBIC).save('/tmp/big.jpg',quality=90)"
           curl -sf -F user_id=1 -F image=@/tmp/big.jpg localhost:8000/v1/infer > /dev/null
@@ -74,7 +74,7 @@ jobs:
           EXCL=""
           for f in $LABEL_FILES; do EXCL="$EXCL :(exclude)$f"; done
           if [ "$model_same" = "True" ]; then EXCL="$EXCL :(exclude)data/meta.json"; fi
-          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ $EXCL; then
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py multifood.py data/ $EXCL; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode= >> "$GITHUB_OUTPUT"
           elif ! git diff --quiet FETCH_HEAD -- $LABEL_FILES data/meta.json; then
