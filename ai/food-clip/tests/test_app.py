@@ -255,8 +255,10 @@ def _infer(enc, img=None):
 
 def test_model_version_format():
     sha = hashlib.sha256((appmod.DATA / "text_emb.npy").read_bytes()).hexdigest()[:8]
-    assert appmod.MODEL_VERSION == f"siglip-base-patch16-256-multilingual@8952a4e+labels.{sha}+rules.2"
-    assert re.fullmatch(r"[\w.-]+@[0-9a-f]{7}\+labels\.[0-9a-f]{8}\+rules\.\w+", appmod.MODEL_VERSION)
+    msha = hashlib.sha256((appmod.DATA / "multi_config.json").read_bytes()).hexdigest()[:8]
+    assert appmod.MODEL_VERSION == f"siglip-base-patch16-256-multilingual@8952a4e+labels.{sha}+rules.2+multi.{msha}"
+    assert appmod.model_version(False).endswith("+rules.2+multi.off")  # FOOD_CLIP_MULTI=0 이면 버전도 다르다
+    assert re.fullmatch(r"[\w.-]+@[0-9a-f]{7}\+labels\.[0-9a-f]{8}\+rules\.\w+\+multi\.(off|[0-9a-f]{8})", appmod.MODEL_VERSION)
     assert len(appmod.MODEL_VERSION) <= 120  # Spring meal_suggestion.model_version VARCHAR(120)
     j = _infer(BatchEncoder())
     assert j["model_version"] == appmod.MODEL_VERSION

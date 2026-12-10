@@ -75,7 +75,7 @@
 한 사진에 메뉴가 여럿이거나 반찬이 같이 찍힌 경우를 위해 응답에 `items`와 `model_version`을 더했습니다. 예전 필드(`decided`, `candidates`, `all_detections`)는 값까지 그대로입니다.
 
 - `items`: `[{code, label, confidence, bbox: [x, y, w, h], main}]`, 최대 4개. `bbox`는 원본 픽셀입니다. `main: true`는 `decided`(없으면 1등 후보)와 같은 코드입니다. 음식 아닌 사진이면 `[]`입니다.
-- `model_version`: `siglip-base-patch16-256-multilingual@8952a4e+labels.<text_emb.npy sha256 앞 8자>+rules.<RULES_VERSION>`. 서버 시작 때 한 번 만들고 `/healthz`에도 넣습니다. 결정 규칙을 바꾸면 `fooddecide.py`의 `RULES_VERSION`을 올립니다.
+- `model_version`: `siglip-base-patch16-256-multilingual@8952a4e+labels.<text_emb.npy sha256 앞 8자>+rules.<RULES_VERSION>+multi.<multi_config.json sha256 앞 8자, 끄면 off>`. 서버 시작 때 한 번 만들고 `/healthz`에도 넣습니다. 결정 규칙을 바꾸면 `fooddecide.py`의 `RULES_VERSION`을 올립니다.
 
 방법(`multifood.py`, 설정 `data/multi_config.json`). 새 모델과 학습은 없습니다.
 - `decided`와 후보는 지금처럼 전체 사진 1장으로 정합니다.
@@ -91,6 +91,7 @@
 | 맞은 메뉴 / 사진 | 0.17 | 0.47 |
 | 틀린 메뉴 / 사진 | 0.03 | 0.09 |
 
+- 따로 둔 test 175장(재검수한 라벨, 한 번만 측정): `items` 정밀도 0.73(0.66~0.81), 맞은 메뉴 0.16 → 0.50개/장, 틀린 메뉴 0.06 → 0.18개/장. dev보다 정밀도가 낮아서 앱은 칩을 처음에 고르지 않은 상태로 보이고, 자동 저장은 `decided` 하나만 합니다.
 - 반찬은 잘 못 찾습니다. 정답 라벨의 36%가 반찬류인데 나온 반찬은 3개였습니다. 문턱을 낮추면 반찬 정밀도가 0.4~0.6으로 떨어져서 반찬 전용 문턱은 두지 않았습니다.
 - 정밀도가 0.84라서 Spring은 `items`를 바로 저장하지 않고 글쓴이가 고른 것만 저장합니다. 식사 기록 자동 저장은 지금처럼 `decided` 하나입니다.
 

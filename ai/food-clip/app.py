@@ -43,10 +43,21 @@ assert TEXT.shape[0] == len(CODES), "text_emb.npy 와 labels.tsv 줄 수가 다�
 # 음식이 아닌 사진(사람, 방, 영수증 등) 문장. 이쪽 확률이 1등 메뉴보다 크면 후보도 결정도 비운다.
 NEG = np.load(DATA / "neg_emb.npy")
 MF = MultiFood(CODES, LABELS, TEXT, NEG, META["logit_scale"], load_config(DATA / "multi_config.json"))
-# 어떤 모델·라벨·규칙으로 낸 답인지. 예: siglip-base-patch16-256-multilingual@8952a4e+labels.1a2b3c4d+rules.2
-MODEL_VERSION = "{}@{}+labels.{}+rules.{}".format(
-    META["model"].split("/")[-1], META["revision"][:7],
-    hashlib.sha256((DATA / "text_emb.npy").read_bytes()).hexdigest()[:8], RULES_VERSION)
+
+
+def _sha8(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:8]
+
+
+def model_version(multi):
+    """어떤 모델·라벨·규칙·여러 메뉴 설정으로 낸 답인지.
+    예: siglip-base-patch16-256-multilingual@8952a4e+labels.1a2b3c4d+rules.2+multi.5e6f7a8b (끄면 multi.off)"""
+    return "{}@{}+labels.{}+rules.{}+multi.{}".format(
+        META["model"].split("/")[-1], META["revision"][:7], _sha8(DATA / "text_emb.npy"), RULES_VERSION,
+        _sha8(DATA / "multi_config.json") if multi else "off")
+
+
+MODEL_VERSION = model_version(MULTI)
 
 
 class SiglipEncoder:
