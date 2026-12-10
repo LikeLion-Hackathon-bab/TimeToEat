@@ -159,6 +159,8 @@ public class ArticleTagService {
         // 글 행부터 잠근다. 그사이 글이 지워졌으면 태그도 같이 지워졌다.
         Article article = articleRepository.findByIdForUpdate(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.TAG_NOT_FOUND));
+        // 숨긴 글의 태그는 글쓴이만 다룬다. 태그된 회원에게는 글이 지워졌을 때(태그도 같이 지워짐)와 같은 404(#633)
+        if (articleAccess.isHiddenFrom(meId, article)) throw new CustomException(ArticleErrorCode.TAG_NOT_FOUND);
         ArticleTag tag = tagRepository.findByIdForUpdate(tagId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.TAG_NOT_FOUND));
         return new Locked(article, tag);

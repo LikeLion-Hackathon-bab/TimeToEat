@@ -10,7 +10,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -33,14 +33,14 @@ public class TermsController {
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/members/me/agreements")
     public ApiResponse<AgreementStatusResponse> myAgreements(
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         return ApiResponse.success(queryService.status(meId));
     }
 
     @PreAuthorize("isAuthenticated()")
     @PostMapping("/members/me/agreements")
     public ApiResponse<AgreementStatusResponse> agree(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @Valid @RequestBody AgreementRequest request) {
         return ApiResponse.success(commandService.record(meId, request));
     }

@@ -37,7 +37,7 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
     private Login login(MemberEntity m, int minutesAgo) {
         var tokens = jwt.issueToken(m, new Date());
         sessions.save(RefreshToken.create(m.getId(), tokens.getRefreshToken(), new Date(System.currentTimeMillis() + 3_600_000)));
-        jdbc.update("update refresh_token set created_at = ? where token = ?",
+        jdbc.update("update refresh_token set created_at = ? where token_hash = sha2(?, 256)",
                 LocalDateTime.now().minusMinutes(minutesAgo), tokens.getRefreshToken());
         return new Login(tokens.getAccessToken(), tokens.getRefreshToken());
     }
@@ -238,6 +238,27 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
     }
 
     @Test
+    void reauthRejectsOtherMembersTokenAndExpiredRow() throws Exception {
+        // 판정은 내 정보 내려받기와 같은 RecentLoginVerifier 가 한다(#638). 탈퇴 쪽에서도 두 경우를 막는지 본다
+        var a = member("남의토큰");
+        var b = member("토큰주인");
+        var la = login(a, 1);
+        var lb = login(b, 1);
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + la.access())
+                        .cookie(new Cookie("refreshToken", lb.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(true));
+        withdraw(new Login(la.access(), lb.refresh()), "{\"confirmed\":true}")
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("REAUTH_REQUIRED"));
+
+        jdbc.update("update refresh_token set expired_at = ? where token = ?",
+                java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(60)), la.refresh());
+        mvc.perform(get("/api/v1/members/me/withdrawal").header("Authorization", "Bearer " + la.access())
+                        .cookie(new Cookie("refreshToken", la.refresh())))
+                .andExpect(jsonPath("$.data.reauthRequired").value(true));
+        assertThat(jdbc.queryForObject("select status from member where id=?", String.class, a.getId())).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void sweeperRetriesUnfinishedCleanup() throws Exception {
         var a = member("정리재시도");
         var b = member("공고주인");
@@ -255,15 +276,19 @@ class MemberWithdrawalIT extends QaIntegrationSupport {
 
     @Test
     void demoAccountCannotWithdraw() throws Exception {
-        var demo = members.save(MemberEntity.builder().username("시연").email(
-                com.example.timetoeat.global.auth.demo.DemoAccounts.email(1))
-                .role(com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER).build());
+        // 시연 계정 이메일은 하나뿐이라, 같은 컨텍스트(같은 표)를 쓰는 다른 시험이 먼저 만들었으면 그 행을 쓴다
+        String email = com.example.timetoeat.global.auth.demo.DemoAccounts.email(1);
+        var existing = members.findByEmail(email);
+        var demo = existing.orElseGet(() -> members.save(MemberEntity.builder().username("시연").email(email)
+                .role(com.example.timetoeat.global.auth.model.Role.ROLE_MEMBER).build()));
         try {
             withdraw(login(demo, 1), "{\"confirmed\":true}")
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("DEMO_ACCOUNT_CANNOT_WITHDRAW"));
         } finally {
-            jdbc.update("delete from refresh_token where member_id=?", demo.getId());
-            jdbc.update("delete from member where id=?", demo.getId());
+            if (existing.isEmpty()) {
+                jdbc.update("delete from refresh_token where member_id=?", demo.getId());
+                jdbc.update("delete from member where id=?", demo.getId());
+            }
         }
     }
 }

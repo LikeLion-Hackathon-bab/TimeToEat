@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,7 +26,7 @@ public class ArticleTagController {
     @GetMapping("/articles/{articleId}/tags")
     public List<ArticleTagResponse> list(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         return tagService.list(articleId, meId);
     }
 
@@ -34,7 +34,7 @@ public class ArticleTagController {
     @PostMapping("/article-tags/{tagId}/accept")
     public ArticleTagResponse accept(
             @PathVariable @Positive Long tagId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         return tagService.accept(tagId, meId);
     }
 
@@ -42,7 +42,7 @@ public class ArticleTagController {
     @PostMapping("/article-tags/{tagId}/reject")
     public ArticleTagResponse reject(
             @PathVariable @Positive Long tagId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         return tagService.reject(tagId, meId);
     }
 
@@ -51,7 +51,7 @@ public class ArticleTagController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void remove(
             @PathVariable @Positive Long tagId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         tagService.remove(tagId, meId);
     }
 }

@@ -34,9 +34,11 @@ public class JwtProvider {
 
     private SecretKey secretKey;
     private JwtParser jwtParser;
+    private final RefreshTokenSealer sealer;
 
     public JwtProvider(@Value("${jwt.secret}") String secret) {
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.sealer = new RefreshTokenSealer(secret.getBytes(StandardCharsets.UTF_8));
         this.jwtParser = Jwts.parser()
                 .verifyWith(this.secretKey)
                 .build();
@@ -96,9 +98,42 @@ public class JwtProvider {
                 .compact();
     }
 
+    /** refresh 토큰을 서버 키로 암호화한다. DB 의 token_cipher 열에 둔다(#653). */
+    public String sealRefreshToken(String token) {
+        return sealer.seal(token);
+    }
+
+    /** sealRefreshToken 으로 만든 값을 푼다. 풀 수 없으면 빈 값. */
+    public java.util.Optional<String> openRefreshToken(String sealed) {
+        return sealer.open(sealed);
+    }
+
     public void validate(String token) {
+        verifiedClaims(token);
+    }
+
+    /**
+     * 쿠키로 온 refresh 토큰을 한 번만 풀어 검증하고 회원 번호를 돌려준다.
+     * 서명·만료는 {@link #validate} 와 같은 오류로, typ 가 refresh 가 아니거나 회원 번호(sub)가 없거나 숫자가 아니면 INVALID_REFRESH_TOKEN(401).
+     * 예전에는 검증·typ·회원 번호를 따로 읽어 같은 토큰을 세 번 풀었고, sub 가 이상하면 500 이 났다.
+     */
+    public Long validateRefresh(String token) {
+        Claims claims = verifiedClaims(token);
         try {
-            this.getPayload(token);
+            if (!"refresh".equals(claims.get("typ", String.class))) {
+                throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
+            }
+            return Long.valueOf(claims.getSubject());
+        } catch (CustomException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new CustomException(GlobalErrorCode.INVALID_REFRESH_TOKEN);
+        }
+    }
+
+    private Claims verifiedClaims(String token) {
+        try {
+            return this.getPayload(token);
         } catch (SecurityException e) {
             throw new CustomException(GlobalErrorCode.UNAUTHORIZED);
         } catch (MalformedJwtException e) {

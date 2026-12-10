@@ -5,7 +5,7 @@ import com.example.timetoeat.domain.challenge.service.ChallengeQueryService;
 import com.example.timetoeat.global.common.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +21,7 @@ public class ChallengeQueryController {
     // 주간/월간 챌린지 진행도 조회
     @GetMapping("/me")
     public ApiResponse<ChallengeStatusResponse> getMyStatus(
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return ApiResponse.success(challengeQueryService.getMyStatus(meId));
     }

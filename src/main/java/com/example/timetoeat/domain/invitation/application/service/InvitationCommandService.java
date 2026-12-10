@@ -34,8 +34,6 @@ public class InvitationCommandService implements InvitationUseCase {
     private final com.example.timetoeat.domain.invitation.group.GroupInvitationService groups;
     /** 받은 사람이 답할 수 있는 시간(#344). 기본 24시간. */
     private final java.time.Duration responseTime;
-    /** 같은 친구에게 24시간 안에 보낼 수 있는 초대 수. 취소·만료된 것도 센다(보안 재검토, 알림 반복 막기). */
-    static final int DAILY_LIMIT_PER_FRIEND = 5;
 
     @org.springframework.beans.factory.annotation.Autowired
     public InvitationCommandService(SaveInvitation saveInvitation, LoadInvitation loadInvitation,
@@ -80,15 +78,8 @@ public class InvitationCommandService implements InvitationUseCase {
         // F40: 더블클릭·동시 요청에도 같은 보낸이→받는이 PENDING 초대는 1건만. 쌍 잠금 뒤 확인해야 경합을 막는다.
         loadInvitation.lockPair(inviterId, command.inviteeId());
         java.time.LocalDateTime now = java.time.LocalDateTime.now(clock);
-        // 마감이 지났는데 아직 정리되지 않은 대기 초대는 먼저 만료로 바꾼다. 그래야 같은 친구에게 다시 보낼 수 있다(#344).
-        loadInvitation.expireDuePair(inviterId, command.inviteeId(), now);
-        if (loadInvitation.existsPending(inviterId, command.inviteeId())) {
-            throw new CustomException(InvitationErrorCode.ALREADY_PENDING);
-        }
-        // 취소하고 다시 보내기를 되풀이하면 받는 사람에게 알림이 계속 간다. 같은 친구에게는 24시간에 5번까지.
-        if (loadInvitation.countSentSince(inviterId, command.inviteeId(), now.minusHours(24)) >= DAILY_LIMIT_PER_FRIEND) {
-            throw new CustomException(InvitationErrorCode.TOO_MANY);
-        }
+        // 마감 지난 대기 초대 정리 → 대기 중이면 409 → 같은 친구 24시간 5번 넘으면 429. 그룹 초대와 같은 확인.
+        InvitationSendLimit.check(loadInvitation, inviterId, command.inviteeId(), now);
         // 친구(FriendDirectory: 추천 코드 수령 관계, 시연 회원끼리)에게만. 자기 자신은 아래 Invitation 생성에서 거절.
         // 없는 회원 id도 친구가 아니므로 400(회원 존재 여부를 드러내지 않음).
         // 잠금 뒤에 확인한다: 잠금 전에 일반 조회를 하면 MySQL REPEATABLE READ 스냅숏이 잠금 전에 잡혀
@@ -112,7 +103,9 @@ public class InvitationCommandService implements InvitationUseCase {
         var group = openGroupOf(invitationId);
         Invitation invitation = pendingForRecipient(memberId, invitationId);
         // 초대를 받은 뒤 친구를 끊었으면 수락할 수 없다(거절은 된다). 초대는 친구에게만 보내므로 지금 친구인지 다시 본다.
-        if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())) {
+        if (!friendDirectory.areFriends(memberId.getId(), invitation.inviterId().getId())
+                // 위 확인은 스냅숏이라 그 뒤에 커밋된 끊기를 못 본다. 바꾸기 직전에 끊기를 잠금 읽기로 다시 본다(C-2).
+                || friendDirectory.unlinkedLocking(memberId.getId(), invitation.inviterId().getId())) {
             throw new CustomException(InvitationErrorCode.NO_LONGER_FRIEND);
         }
 

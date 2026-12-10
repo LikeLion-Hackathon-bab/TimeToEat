@@ -41,7 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 확정된 밥약 취소와 참가 철회(#331, E2E-18 5단계). */
 @AutoConfigureMockMvc
 @TestPropertySource(properties = "notification.reminder.scheduler.enabled=false")
-class MeetingCancelIT extends QaIntegrationSupport {
+class MeetingCancelIT extends QaQueueListenerSupport {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M월 d일 HH:mm");
 
@@ -133,8 +133,8 @@ class MeetingCancelIT extends QaIntegrationSupport {
 
         for (var who : List.of(a, b)) {
             var n = await(who.getId(), "MEETING_CANCELLED", 1).get(0);
-            assertEquals("식사 약속이 취소됐어요", n.get("title"));
-            assertEquals("모집자님이 " + at.format(WHEN) + " 국밥집 약속을 취소했어요.", n.get("body"));
+            assertEquals("밥약이 취소됐어요", n.get("title"));
+            assertEquals("모집자님이 " + at.format(WHEN) + " 국밥집 밥약을 취소했어요.", n.get("body"));
             assertEquals("/meeting?type=ANNOUNCEMENT&id=" + p.getId(), n.get("url"));
         }
         assertEquals(0, rows(owner.getId(), "MEETING_CANCELLED").size(), "취소한 사람에게는 보내지 않는다");
@@ -158,8 +158,8 @@ class MeetingCancelIT extends QaIntegrationSupport {
         mvc.perform(get(path).with(as(owner.getId()))).andExpect(jsonPath("$.data.participants.length()").value(2));
         for (var who : List.of(owner, b)) {
             var n = await(who.getId(), "MEETING_LEFT", 1).get(0);
-            assertEquals("참가자가 약속에서 빠졌어요", n.get("title"));
-            assertEquals("가람님이 " + at.format(WHEN) + " 국밥집 약속에서 빠졌어요. 지금 2명이에요.", n.get("body"));
+            assertEquals("참가자가 밥약에서 빠졌어요", n.get("title"));
+            assertEquals("가람님이 " + at.format(WHEN) + " 국밥집 밥약에서 빠졌어요. 지금 2명이에요.", n.get("body"));
         }
         assertEquals(0, rows(a.getId(), "MEETING_LEFT").size());
 
@@ -167,7 +167,7 @@ class MeetingCancelIT extends QaIntegrationSupport {
         assertEquals("CANCELLED", meetingStatus(p.getId()));
         assertEquals("TOO_FEW_MEMBERS", jdbc.queryForObject("select cancel_reason from confirmed_meeting where post_id=?", String.class, p.getId()));
         var n = await(owner.getId(), "MEETING_CANCELLED", 1).get(0);
-        assertEquals("참여자가 모두 빠져 " + at.format(WHEN) + " 국밥집 약속이 취소됐어요.", n.get("body"));
+        assertEquals("참여자가 모두 빠져 " + at.format(WHEN) + " 국밥집 밥약이 취소됐어요.", n.get("body"));
         assertEquals(0, rows(b.getId(), "MEETING_CANCELLED").size());
     }
 
@@ -213,7 +213,7 @@ class MeetingCancelIT extends QaIntegrationSupport {
         mvc.perform(get(path).with(as(inviter.getId())))
                 .andExpect(jsonPath("$.data.status").value("CANCELLED")).andExpect(jsonPath("$.data.isCompleted").value(true));
         var n = await(inviter.getId(), "MEETING_CANCELLED", 1).get(0);
-        assertEquals("받은이님이 " + at.format(WHEN) + " 초밥집 약속을 취소했어요.", n.get("body"));
+        assertEquals("받은이님이 " + at.format(WHEN) + " 초밥집 밥약을 취소했어요.", n.get("body"));
         assertEquals("/meeting?type=INVITATION&id=" + id, n.get("url"));
         assertEquals(0, rows(invitee.getId(), "MEETING_CANCELLED").size());
 

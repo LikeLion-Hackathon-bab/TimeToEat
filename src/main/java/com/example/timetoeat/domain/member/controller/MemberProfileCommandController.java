@@ -6,7 +6,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +21,7 @@ public class MemberProfileCommandController {
 
     @PatchMapping("/me/profile")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void updateMyProfile(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public void updateMyProfile(@LoginMemberId Long meId,
                                 @Valid @RequestBody UpdateProfileRequest req) {
 
         commandService.updateProfile(meId, req);

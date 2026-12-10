@@ -206,3 +206,11 @@ def test_bad_image_releases_slot(monkeypatch):
         r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.jpg", _png(), "image/jpeg")})
         assert r.status_code == 200
     assert appmod._SLOTS._value == 1
+
+
+def test_default_threshold_is_0_7():
+    # 0.5~0.7 사이는 저장하지 않고 후보만 보여 준다(실사진에서 이 구간 저장의 틀린 비율이 높았다)
+    decided, cands = decide(np.array([0.65, 0.3, 0.05]), ["a", "b", "c"], ["A", "B", "C"])
+    assert decided is None and [c["code"] for c in cands] == ["a", "b", "c"]
+    decided, _ = decide(np.array([0.72, 0.2, 0.08]), ["a", "b", "c"], ["A", "B", "C"])
+    assert decided["code"] == "a"

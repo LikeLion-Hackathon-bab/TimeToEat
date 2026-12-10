@@ -181,12 +181,11 @@ public class ArticleCommandService {
         return m.find() ? Long.valueOf(m.group(1)) : null;
     }
 
-    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글은 404, 보이지만 남의 글이면 403.
+    // 공개 범위 바꾸기 (글쓴이만). 볼 수 없는 글(숨긴 글 포함)은 404, 보이지만 남의 글이면 403.
     public void changeVisibility(Long articleId, Long requesterId, ArticleVisibility visibility) {
         Article article = articleRepository.findById(articleId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        articleAccess.requireView(requesterId, article);
-        if (!article.isAuthoredBy(requesterId)) throw new CustomException(ArticleErrorCode.NO_PERMISSION);
+        articleAccess.requireAuthor(requesterId, article);
         if (article.getVisibility() == visibility) return;
         // 이미 단 태그는 남긴다. 태그된 친구의 식사 기록이 이 태그에 기대기 때문이다. 나만 보기면 그 친구도 글을 못 본다.
         articleRepository.updateVisibility(articleId, requesterId, visibility);
@@ -211,19 +210,16 @@ public class ArticleCommandService {
         int deleted = articleRepository.deleteByIdAndAuthorId(articleId, requesterId);
         if (deleted > 0) return;  // 바로 성공
 
-        // 아무 것도 안 지워졌으면 이유 판별(403 / 404)
-        if (articleRepository.existsById(articleId)) {
-            throw new CustomException(ArticleErrorCode.NO_PERMISSION);
-        }
-        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        // 아무 것도 안 지워졌으면 이유 판별. 볼 수 없는 글(숨긴 글 포함)은 없는 글과 같은 404, 보이는 남의 글은 403
+        Article article = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireAuthor(requesterId, article);
+        throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND); // 그사이 다른 요청이 먼저 지웠다
     }
 
     // '좋아요' 토글
     public ArticleLikeToggleResponse toggleLike(Long articleId, Long memberId) {
-        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
-        Article article = articleRepository.findByIdForUpdate(articleId)
-                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        Article article = lockForReaction(articleId, memberId);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
 
         Long authorId = article.getAuthor().getId();
@@ -251,10 +247,7 @@ public class ArticleCommandService {
      * 토글과 같이 글 행을 먼저 잠가서 같은 글의 좋아요 요청끼리 차례로 처리한다(MySQL 교착 방지).
      */
     public ArticleLikeToggleResponse setLike(Long articleId, Long memberId, boolean like) {
-        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
-        Article article = articleRepository.findByIdForUpdate(articleId)
-                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        Article article = lockForReaction(articleId, memberId);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         Long authorId = article.getAuthor().getId();
         boolean present = likeRepository.existsByArticle_IdAndMember_Id(articleId, memberId);
@@ -278,10 +271,7 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
-        articleAccess.requireView(memberId, articleId); // 잠그기 전에 확인
-        Article article = articleRepository.findByIdForUpdate(articleId)
-                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
-        if (article.isHidden()) throw new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND);
+        Article article = lockForReaction(articleId, memberId);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
@@ -323,8 +313,9 @@ public class ArticleCommandService {
     // 댓글 고치기 (댓글 쓴 사람만). 개수·알림은 바뀌지 않는다.
     public CommentResponse updateComment(Long articleId, Long commentId, Long requesterId, UpdateCommentRequest req) {
         // 글을 볼 수 없으면(친구를 끊었거나 나만 보기로 바뀐 글) 내 댓글이어도 고칠 수 없다. 글이 없을 때와 같은 404.
-        articleAccess.requireView(requesterId, articleId);
-        // 이 댓글 행만 잠근다. 삭제는 글 행 → 댓글 행 순서로 잠그므로 서로 기다리기만 하고 교착은 없다.
+        // 관리자가 숨긴 글이면 글쓴이도 ARTICLE_HIDDEN(404). 숨긴 뒤 댓글 내용이 바뀌지 않게 한다.
+        lockForReaction(articleId, requesterId);
+        // 글 행 → 댓글 행 순서로 잠근다(댓글 쓰기·삭제와 같은 순서라 교착이 없다).
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
         // 관리자가 숨긴 댓글은 없는 것처럼 404. 숨긴 뒤 내용을 바꿔 복구 판단을 흐리지 못하게 한다
@@ -357,6 +348,10 @@ public class ArticleCommandService {
         ArticleComment comment = commentRepository.findByIdForUpdate(commentId)
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND));
+        // 숨긴 글의 댓글은 글쓴이만 지운다. 다른 회원에게는 글을 지웠을 때(댓글도 같이 지워짐)와 같은 404(#633)
+        if (articleAccess.isHiddenFrom(requesterId, comment.getArticle())) {
+            throw new CustomException(ArticleErrorCode.COMMENT_NOT_FOUND);
+        }
 
         boolean isArticleOwner = comment.getArticle().isAuthoredBy(requesterId);
         boolean isCommentAuthor = comment.isWrittenBy(requesterId);
@@ -386,6 +381,21 @@ public class ArticleCommandService {
         ArticleComment root = c;
         for (int hop = 0; root.getParentComment() != null && hop < 100; hop++) root = root.getParentComment();
         return root;
+    }
+
+    /**
+     * 좋아요·댓글 쓰기·댓글 고치기가 쓰는 글 행 잠금. 잠그기 전에 볼 수 있는지 보고(볼 수 없는 회원이 잠금을 잡고
+     * 기다리지 않게), 잠근 뒤 숨김을 다시 본다. 먼저 읽은 글은 떼어 내서 잠금 읽기가 최신 숨김 값을 가져오게 한다.
+     */
+    private Article lockForReaction(Long articleId, Long memberId) {
+        Article peek = articleRepository.findById(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireCanReact(memberId, peek);
+        entityManager.detach(peek);
+        Article article = articleRepository.findByIdForUpdate(articleId)
+                .orElseThrow(() -> new CustomException(ArticleErrorCode.ARTICLE_NOT_FOUND));
+        articleAccess.requireNotHiddenAfterLock(memberId, article);
+        return article;
     }
 
     /** 차단 관계(어느 쪽이든)인 사람의 글·댓글에는 좋아요·댓글을 달 수 없다. 글이 없는 것처럼 404로 답한다. */

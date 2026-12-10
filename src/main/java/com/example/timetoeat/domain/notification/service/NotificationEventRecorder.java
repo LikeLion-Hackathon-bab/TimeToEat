@@ -4,9 +4,10 @@ import com.example.timetoeat.domain.invitation.domain.Invitation;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationAcceptedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationRejectedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
-import com.example.timetoeat.domain.member.entity.MemberEntity;
-import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.AnnouncementCanceled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingCancelled;
+import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingConfirmed;
 import com.example.timetoeat.domain.participation.application.port.out.LoadParticipation;
 import com.example.timetoeat.domain.post.domain.Post;
 import com.example.timetoeat.domain.post.domain.event.PostClosedEvent;
@@ -23,14 +24,16 @@ import java.util.Set;
 /**
  * notification-queue 로 들어온 도메인 이벤트를 알림(§14.2)으로 바꾼다.
  * 현재 이벤트가 있는 것만 다룬다: 초대 발송 / 초대 수락 / 초대 거절 / 밥약 매칭 완료(마감·인원 충족·만료) / 참여자 없이 만료(#501).
+ * 약속 확정·취소와 공고 취소(#564)는 문구를 만드는 {@link NotificationTriggerRecorder} 에 그대로 넘긴다(dedup 키도 같다).
  */
 @Component
 @RequiredArgsConstructor
 public class NotificationEventRecorder {
 
     private final NotificationCommandService notifications;
-    private final MemberJpaRepository members;
+    private final MemberNames names;
     private final LoadParticipation loadParticipation;
+    private final NotificationTriggerRecorder triggers;
 
     /**
      * 실패하면 예외를 그대로 올린다. 리스너 재시도(application-prod.yml, 5번)가 다시 부르고,
@@ -45,13 +48,16 @@ public class NotificationEventRecorder {
         else if (event instanceof PostClosedEvent e) onMatched(e.post());
         else if (event instanceof PostCompletedEvent e) onMatched(e.post());
         else if (event instanceof PostExpiredEvent e) onExpired(e.post(), e.closedRequestCount());
+        else if (event instanceof MeetingConfirmed e) triggers.onConfirmed(e);
+        else if (event instanceof MeetingCancelled e) triggers.onCancelled(e);
+        else if (event instanceof AnnouncementCanceled e) triggers.onAnnouncementCanceled(e);
     }
 
     private void onInvitationSent(Invitation inv) {
         Long id = inv.invitationId().id();
         notifications.notifyOrRepoint(inv.inviteeId().getId(), NotificationType.INVITATION_SENT,
                 "식사 초대가 도착했어요",
-                nameOf(inv.inviterId()) + "님이 함께 밥 먹자고 초대했어요.",
+                names.of(inv.inviterId().getId()) + "님이 함께 밥 먹자고 초대했어요.",
                 INVITATION_URL + id,
                 // 같은 사람이 같은 친구에게 한 시간 안에 다시 보내면 알림은 한 번만(취소·재전송 반복 막기). 초대장은 목록에 보인다.
                 // 합칠 때는 남은 알림이 새 초대장을 가리키고 다시 안 읽음이 된다. 거절한 옛 초대장이 열리지 않게(#502).
@@ -79,7 +85,7 @@ public class NotificationEventRecorder {
         Long id = inv.invitationId().id();
         notifications.notify(inv.inviterId().getId(), NotificationType.INVITATION_ACCEPTED,
                 "초대를 수락했어요",
-                nameOf(inv.inviteeId()) + "님이 초대를 수락했어요. 약속을 조율해 보세요.",
+                names.of(inv.inviteeId().getId()) + "님이 초대를 수락했어요. 약속을 조율해 보세요.",
                 "/invitation/waiting/" + id,
                 "INVITATION_ACCEPTED:" + id);
     }
@@ -88,7 +94,7 @@ public class NotificationEventRecorder {
         Long id = inv.invitationId().id();
         notifications.notify(inv.inviterId().getId(), NotificationType.INVITATION_REJECTED,
                 "초대가 거절됐어요",
-                nameOf(inv.inviteeId()) + "님이 이번 초대는 어렵다고 했어요.",
+                names.of(inv.inviteeId().getId()) + "님이 이번 초대는 어렵다고 했어요.",
                 "/matching",
                 "INVITATION_REJECTED:" + id);
     }
@@ -126,9 +132,5 @@ public class NotificationEventRecorder {
                     "/announcement/waiting/" + postId,
                     "MATCHING_COMPLETED:" + postId + ":" + post.getExpiredAt() + ":" + receiver.getId()); // 재모집하면 expiredAt이 바뀌어 새 회차로 본다
         }
-    }
-
-    private String nameOf(MemberId memberId) {
-        return members.findById(memberId.getId()).map(MemberEntity::getUsername).orElse("친구");
     }
 }
