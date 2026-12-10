@@ -5,8 +5,11 @@ import com.example.timetoeat.domain.coupon.service.CouponCommandService;
 import com.example.timetoeat.domain.coupon.service.CouponQueryService;
 import com.example.timetoeat.global.common.ApiResponse;
 import com.example.timetoeat.domain.coupon.model.CouponStatus;
+import com.example.timetoeat.domain.coupon.exception.CouponErrorCode;
+import com.example.timetoeat.global.error.exception.CustomException;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.timetoeat.global.auth.LoginMemberId;
@@ -26,6 +29,9 @@ public class CouponController {
     private final CouponCommandService couponCommandService;
     private final com.example.timetoeat.domain.coupon.service.CouponRedemptionService redemptionService;
 
+    @Value("${app.coupon.legacy-use-enabled:false}")
+    private boolean legacyUseEnabled;
+
     // 쿠폰함 조회: status = <UNUSED / USED>
     @GetMapping("/me")
     public ApiResponse<List<CouponResponse>> getMyCoupons(
@@ -36,13 +42,18 @@ public class CouponController {
     }
 
 
-    // 쿠폰 사용 처리
+    /**
+     * 예전 본인 사용 처리. 직원 승인 없이 '사용됨'이 돼서 기본으로 닫는다(410). 화면은 사용 코드(/redemptions)만 부른다.
+     * 보상 쿠폰은 모두 가맹점 없는 쿠폰이라 이 길로는 직원 승인(#355)을 건너뛸 수 있었다(SA-5).
+     * 이미 설치된 예전 화면 때문에 급히 다시 열어야 하면 app.coupon.legacy-use-enabled=true.
+     */
     @PostMapping("/{couponId}/use")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void use(
             @LoginMemberId Long meId,
             @PathVariable @Positive Long couponId
     ) {
+        if (!legacyUseEnabled) throw new CustomException(CouponErrorCode.COUPON_LEGACY_USE_CLOSED);
         couponCommandService.use(meId, couponId);
     }
 

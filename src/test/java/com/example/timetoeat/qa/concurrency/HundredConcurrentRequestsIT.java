@@ -98,15 +98,17 @@ class HundredConcurrentRequestsIT extends QaIntegrationSupport {
         assertEquals(1, count("select count(*) from invitation where id=? and status in ('APPROVED','REJECTED')", inv));
     }
 
+    /** 예전 본인 사용 API 는 닫혀 있다(SA-5). 100번 불러도 모두 410 이고 쿠폰은 그대로 미사용이다.
+     *  조건부 UPDATE 로 한 번만 사용되는지는 CouponPersistenceIT 가 서비스로 본다. */
     @Test
-    void couponUsedOnce() throws Exception {
+    void legacyCouponUseIsClosed() throws Exception {
         var me = member("쿠폰");
         jdbc.update("insert into member_coupon(member_id,type,shop_name,title,condition_text,expires_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)",
                 me.getId(), "DISCOUNT", "가게", "천원", "만원 이상", LocalDate.now().plusDays(7), Timestamp.valueOf(LocalDateTime.now()), Timestamp.valueOf(LocalDateTime.now()));
         long c = jdbc.queryForObject("select max(id) from member_coupon", Long.class);
         var r = together(i -> post("/api/v1/coupons/" + c + "/use").with(as(me.getId())));
-        assertEquals(Map.of(204, 1, 409, N - 1), r);
-        assertEquals(1, count("select count(*) from member_coupon where id=? and used_at is not null", c));
+        assertEquals(Map.of(410, N), r);
+        assertEquals(0, count("select count(*) from member_coupon where id=? and used_at is not null", c));
     }
 
     @Test
