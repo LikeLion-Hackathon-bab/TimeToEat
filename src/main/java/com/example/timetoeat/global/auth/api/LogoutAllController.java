@@ -9,7 +9,7 @@ import jakarta.servlet.http.HttpSession;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,7 +23,7 @@ public class LogoutAllController {
 
     @PostMapping("/logout-all")
     public ApiResponse<Void> logoutAll(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             HttpServletRequest request,
             HttpServletResponse response
     ) {

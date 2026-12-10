@@ -6,7 +6,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,19 +19,19 @@ public class BlockController {
     private final BlockCommandService blockService;
 
     @GetMapping
-    public ApiResponse<List<BlockedMemberResponse>> myBlocks(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<List<BlockedMemberResponse>> myBlocks(@LoginMemberId Long meId) {
         return ApiResponse.success(blockService.myBlocks(meId));
     }
 
     @PutMapping("/{memberId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void block(@AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long memberId) {
+    public void block(@LoginMemberId Long meId, @PathVariable Long memberId) {
         blockService.block(meId, memberId);
     }
 
     @DeleteMapping("/{memberId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void unblock(@AuthenticationPrincipal(expression = "memberId") Long meId, @PathVariable Long memberId) {
+    public void unblock(@LoginMemberId Long meId, @PathVariable Long memberId) {
         blockService.unblock(meId, memberId);
     }
 }

@@ -11,7 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "회원 탈퇴")
@@ -24,14 +24,14 @@ public class MemberWithdrawalController {
     @Operation(summary = "탈퇴하면 사라지는 것과 다시 로그인이 필요한지")
     @GetMapping("/withdrawal")
     public ApiResponse<WithdrawalPreviewResponse> preview(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId, HttpServletRequest request) {
+            @LoginMemberId Long memberId, HttpServletRequest request) {
         return ApiResponse.success(service.preview(memberId, refreshCookie(request)));
     }
 
     @Operation(summary = "회원 탈퇴(최근 10분 안 로그인한 기기에서만)")
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void withdraw(@AuthenticationPrincipal(expression = "memberId") Long memberId,
+    public void withdraw(@LoginMemberId Long memberId,
                          @RequestBody(required = false) WithdrawRequest body,
                          HttpServletRequest request, HttpServletResponse response) {
         boolean confirmed = body != null && Boolean.TRUE.equals(body.confirmed());

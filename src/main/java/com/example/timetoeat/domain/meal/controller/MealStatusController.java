@@ -8,7 +8,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,7 +24,7 @@ public class MealStatusController {
     // 내 식사 상태 조회
     @GetMapping("/me/meal-status")
     public ApiResponse<MealStatusResponse> getMyStatus(
-            @AuthenticationPrincipal(expression = "memberId") Long meId) {
+            @LoginMemberId Long meId) {
         return ApiResponse.success(service.getMyStatus(meId));
     }
 
@@ -32,7 +32,7 @@ public class MealStatusController {
     @PatchMapping("/me/meal-status")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void update(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @Valid @RequestBody UpdateMealStatusRequest req) {
         service.update(meId, req.getAction());
     }

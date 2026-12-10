@@ -13,7 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,7 +36,7 @@ public class MemberArticleQueryController {  // 확장성 + 도메인 경계 분
     // 내 게시글 목록. type=written(기본, 내가 쓴 글)|tagged(내가 태그된 글), from/to 는 식사 날짜(생략 = 전체)
     @GetMapping("/me/articles")
     public ApiResponse<Page<ArticleSummaryResponse>> getMyArticles(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String from,
             @RequestParam(required = false) String to,
@@ -59,7 +59,7 @@ public class MemberArticleQueryController {  // 확장성 + 도메인 경계 분
     @GetMapping("/{memberId}/articles")
     public ApiResponse<Page<ArticleSummaryResponse>> getMemberArticles(
             @PathVariable @Positive Long memberId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC)
             Pageable pageable
     ) {

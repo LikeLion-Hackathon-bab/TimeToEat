@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -21,7 +21,7 @@ public class ReferralCommandController {
 
     // 추천 코드 생성(링크 포함 반환)
     @PostMapping
-    public ApiResponse<?> create(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<?> create(@LoginMemberId Long meId) {
         return ApiResponse.success(commandService.create(meId));
     }
 
@@ -29,7 +29,7 @@ public class ReferralCommandController {
     @PostMapping("/redeem")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void redeem(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam @NotBlank String code
     ) {
         commandService.redeem(meId, code);

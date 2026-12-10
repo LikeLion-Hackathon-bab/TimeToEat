@@ -5,7 +5,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -20,7 +20,7 @@ public class FriendCommandController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "친구 끊기 API (상대에게 알림 없음, 다시 보내도 204)")
     public void removeFriend(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @PathVariable Long memberId
     ) {
         unlinkService.removeFriend(meId, memberId);

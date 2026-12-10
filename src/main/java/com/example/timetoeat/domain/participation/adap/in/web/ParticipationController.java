@@ -7,7 +7,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -26,7 +26,7 @@ public class ParticipationController {
     @PostMapping("/{postId}")
     @Operation(summary = "공지 참여 API")
     public ApiResponse<java.util.Map<String, String>> participate(
-            @AuthenticationPrincipal(expression = "memberId") Long memberId,
+            @LoginMemberId Long memberId,
             @PathVariable Long postId
     )
     {
@@ -40,7 +40,7 @@ public class ParticipationController {
     @DeleteMapping("/{postId}")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
     @Operation(summary = "공지 참여 취소(대기실 나가기) API")
-    public void cancel(@AuthenticationPrincipal(expression = "memberId") Long memberId, @PathVariable long postId) {
+    public void cancel(@LoginMemberId Long memberId, @PathVariable long postId) {
         rooms.leaveAnnouncement(memberId, postId);
     }
 }
