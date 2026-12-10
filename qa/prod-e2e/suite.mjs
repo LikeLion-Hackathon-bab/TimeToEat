@@ -504,7 +504,7 @@ async function run() {
   async function unblockAll(p, who) {
     await p.goto(BASE + '/settings/blocks');
     const b = p.getByRole('button', { name: who + '님 차단 해제' });
-    if (!(await appears(b, 10000))) return;
+    if (!(await appears(b, 10000))) { console.log('  차단 정리:', who, '해제 버튼 없음(이미 풀렸거나 차단 안 됨)'); return; }
     await b.first().click(); await dlg(p).getByRole('button', { name: '차단 해제', exact: true }).click();
     await b.first().waitFor({ state: 'detached', timeout: 15000 });
   }
@@ -620,6 +620,7 @@ async function run() {
     if (await sw.isDisabled()) skip('푸시 알림이 꺼져 있어 묶음 스위치가 막힘');
     const before = await sw.getAttribute('aria-checked');
     const saved = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 });
+    saved.catch(() => {}); // 클릭이 실패해도 처리 안 된 거절로 실행이 죽지 않게
     let res, after;
     try {
       await sw.click(); res = await saved; ev.note('저장 응답', res.status());
@@ -629,13 +630,13 @@ async function run() {
       // 처음 값으로 되돌린다(실패해도)
       await C.goto(BASE + '/settings/notifications').catch(() => {});
       const now = await sw.getAttribute('aria-checked', { timeout: 20000 }).catch(() => null);
-      if (now && now !== before) { const back = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 }); await sw.click(); await back.catch(() => {}); }
+      if (now && now !== before) { const back = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 }); back.catch(() => {}); await sw.click().catch(() => {}); await back.catch(() => {}); }
     }
     expect(res.ok() && after !== before, '새로고침 뒤에도 바뀐 값', after);
   });
 
   await T('P22', '공고 참여 취소·공고 취소: C 공고 → A 참여 후 참여 취소 → B 참여 → C 공고 취소 → B 알림', [A, B, C], async ev => {
-    const msg = TAG + ' 취소 점검용 공고예요(' + (process.env.GITHUB_RUN_ID || 'local') + '). 참여하지 말아 주세요';
+    const msg = TAG + ' 취소 점검용 공고예요(' + (process.env.GITHUB_RUN_ID || 'local') + '-' + (process.env.GITHUB_RUN_ATTEMPT || '1') + '). 참여하지 말아 주세요';
     let open0 = false, cancelled = false;
     // 내 공고 시트(나의 공고 + 이번 문구)의 ⋯ → 취소하기 → 공고 취소하기
     const cancelMine = async () => {
@@ -653,8 +654,9 @@ async function run() {
     const g = C.getByRole('group', { name: '시간', exact: true });
     for (const n of ['오전 오후', '시', '분']) { const s = g.getByLabel(n, { exact: true }); const v = await s.evaluate(e => { const o = [...e.options].filter(o => !o.disabled); return o.length ? o[o.length - 1].value : null; }); if (v == null) skip('오늘 고를 수 있는 시각 없음'); await s.selectOption(v); }
     await C.getByLabel('만날 장소').fill('역삼역');
+    open0 = true; // 제출을 누른 순간부터 정리 대상(대기가 시간 초과돼도 finally 에서 취소)
     await C.getByRole('button', { name: /^(공고 등록하기|공고 업로드하기)$/ }).click();
-    await C.getByText('나의 공고', { exact: true }).waitFor(); open0 = true;
+    await C.getByText('나의 공고', { exact: true }).waitFor();
     const cardOf = p => p.locator('article, li, div').filter({ hasText: msg }).filter({ has: p.getByRole('button', { name: /참여하기|참여 취소하기/ }) }).last();
     const open = async p => { await p.goto(BASE + '/matching'); if (!(await appears(cardOf(p), 8000))) { await p.getByText(msg).first().click(); await sleep(800); } };
     await open(A); await cardOf(A).getByRole('button', { name: '참여하기' }).click();
