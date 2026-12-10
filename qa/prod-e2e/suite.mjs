@@ -181,6 +181,17 @@ async function waitNoti(p, re, ms = 60000) {
   while (Date.now() < end) { labels = await notiLabels(p); if (labels.some(l => re.test(l))) return labels; await sleep(5000); }
   return null;
 }
+// 카카오 지도 SDK 를 다 받기 전에 검색하면 "지도를 불러오는 중이에요" 안내만 뜬다. 사람처럼 잠시 뒤 다시 검색한다.
+async function searchPlace(p, q, ms = 30000) {
+  const s = p.getByPlaceholder('장소 검색하기'); const list = p.getByRole('list', { name: '장소 검색 결과' });
+  await s.fill(q);
+  const end = Date.now() + ms;
+  for (let i = 0; ; i++) {
+    await s.press('Enter');
+    if (await list.waitFor({ timeout: 4000 }).then(() => true, () => false)) { if (i) console.log('  장소 검색', p.label, q, (i + 1) + '번째에 결과'); return list; }
+    if (Date.now() > end) throw new Error('장소 검색 결과 없음(' + q + ', ' + (i + 1) + '번 검색)');
+  }
+}
 const stageBtn = p => p.getByRole('button', { name: STAGE_BTN });
 async function ready(room, next) {
   for (const p of room) await stageBtn(p).click();
@@ -213,7 +224,7 @@ async function run() {
     for (const [to, page] of [[B, A], [C, A]]) {
       const who = nameOf(to);
       await page.goto(BASE + '/members/search');
-      await page.getByPlaceholder('닉네임 2자 이상').fill(who);
+      await page.getByPlaceholder(/^(닉네임|이름) 2자 이상$/).fill(who);
       const send = page.getByRole('button', { name: who + '님에게 친구 요청' });
       const friend = page.getByRole('listitem').filter({ hasText: who }).getByText('친구', { exact: true });
       await send.or(friend).first().waitFor({ timeout: 15000 });
@@ -351,8 +362,7 @@ async function run() {
     if (!stage) skip('대기실 없음');
     await ready(all, 'location'); stage = 'location';
     for (const [p, q] of [[A, '강남역'], [B, '역삼역']]) {
-      const s = p.getByPlaceholder('장소 검색하기'); await s.fill(q); await s.press('Enter');
-      const list = p.getByRole('list', { name: '장소 검색 결과' }); await list.waitFor({ timeout: 15000 });
+      const list = await searchPlace(p, q);
       ev.note(p.label, q, '검색 결과', await list.getByRole('button').count() + '개');
       await list.getByRole('button').first().click(); await sleep(1500);
     }
@@ -445,8 +455,7 @@ async function run() {
     }
     await sleep(800); await ev.shot(A, 'time');
     await ready(pair, 'location');
-    const s = A.getByPlaceholder('장소 검색하기'); await s.fill('강남역'); await s.press('Enter');
-    await A.getByRole('list', { name: '장소 검색 결과' }).getByRole('button').first().click(); await sleep(1500);
+    await (await searchPlace(A, '강남역')).getByRole('button').first().click(); await sleep(1500);
     await ready(pair, 'location-vote');
     for (const p of pair) await p.locator('div.cursor-pointer').filter({ hasText: /강남/ }).first().click();
     await ready(pair, 'exclude-menu'); await ready(pair, 'menu'); await sleep(1500);
