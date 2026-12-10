@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 class ContentModeratedNotificationTest {
     private final NotificationCommandService notifications = mock(NotificationCommandService.class);
     private final NotificationTriggerRecorder recorder = new NotificationTriggerRecorder(notifications,
-            mock(MemberJpaRepository.class), mock(ArticleTagRepository.class), mock(ArticleRepository.class),
+            new MemberNames(mock(MemberJpaRepository.class)), mock(ArticleTagRepository.class), mock(ArticleRepository.class),
             mock(JdbcTemplate.class), Clock.systemUTC());
 
     @Test

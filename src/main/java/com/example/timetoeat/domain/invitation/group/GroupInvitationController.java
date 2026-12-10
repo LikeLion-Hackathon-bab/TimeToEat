@@ -8,7 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -37,7 +37,7 @@ public class GroupInvitationController {
 
     @PostMapping("/send")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<SentGroup> send(@AuthenticationPrincipal(expression = "memberId") Long viewer,
+    public ApiResponse<SentGroup> send(@LoginMemberId Long viewer,
                                        @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                        @RequestBody @Valid SendGroupRequest request) {
         long id = service.send(viewer == null ? null : new MemberId(viewer), request.inviteeIds(), request.message(), key);
@@ -45,41 +45,41 @@ public class GroupInvitationController {
     }
 
     @GetMapping("/{groupId:\\d+}")
-    public ApiResponse<GroupInvitationQuery.Detail> detail(@AuthenticationPrincipal(expression = "memberId") Long viewer,
+    public ApiResponse<GroupInvitationQuery.Detail> detail(@LoginMemberId Long viewer,
                                                            @PathVariable long groupId) {
         return ApiResponse.success(query.detail(viewer(viewer), groupId));
     }
 
     /** 들어갈 수 있는 그룹 대기실(확정됐고 결과 전). */
     @GetMapping("/rooms")
-    public ApiResponse<List<Long>> rooms(@AuthenticationPrincipal(expression = "memberId") Long viewer) {
+    public ApiResponse<List<Long>> rooms(@LoginMemberId Long viewer) {
         return ApiResponse.success(query.rooms(viewer(viewer)));
     }
 
     /** 지금 확정. 보낸 사람만. 수락한 친구가 없으면 409 INVITATION_GROUP_NO_ACCEPT. */
     @PostMapping("/{groupId}/confirm")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void confirm(@AuthenticationPrincipal(expression = "memberId") Long viewer, @PathVariable long groupId) {
+    public void confirm(@LoginMemberId Long viewer, @PathVariable long groupId) {
         service.confirm(viewer(viewer), groupId);
     }
 
     /** 그룹 전체 취소. 보낸 사람만. 확정 뒤면 대기실 해산. */
     @PostMapping("/{groupId}/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@AuthenticationPrincipal(expression = "memberId") Long viewer, @PathVariable long groupId) {
+    public void cancel(@LoginMemberId Long viewer, @PathVariable long groupId) {
         service.cancel(viewer(viewer), groupId);
     }
 
     @PostMapping("/{groupId}/enter")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void enter(@AuthenticationPrincipal(expression = "memberId") Long viewer, @PathVariable long groupId) {
+    public void enter(@LoginMemberId Long viewer, @PathVariable long groupId) {
         service.enter(viewer, groupId);
     }
 
     /** 대기실 나가기. 보낸 사람이 나가거나 수락한 사람이 모두 나가면 해산. */
     @PostMapping("/{groupId}/leave")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void leave(@AuthenticationPrincipal(expression = "memberId") Long viewer, @PathVariable long groupId) {
+    public void leave(@LoginMemberId Long viewer, @PathVariable long groupId) {
         service.leave(viewer(viewer), groupId);
     }
 

@@ -6,7 +6,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 @RequiredArgsConstructor
@@ -20,7 +20,7 @@ public class PreferenceCommandController {
     @PostMapping("/onboarding")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void saveOnboarding(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @Valid @RequestBody OnboardingPreferenceRequest req
     ) {
         commandService.saveOnboarding(meId, req);

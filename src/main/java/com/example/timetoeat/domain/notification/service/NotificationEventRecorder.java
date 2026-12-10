@@ -4,8 +4,6 @@ import com.example.timetoeat.domain.invitation.domain.Invitation;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationAcceptedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationRejectedEvent;
 import com.example.timetoeat.domain.invitation.domain.event.InvitationSentEvent;
-import com.example.timetoeat.domain.member.entity.MemberEntity;
-import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.notification.entity.NotificationType;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.AnnouncementCanceled;
 import com.example.timetoeat.domain.notification.event.NotificationEvents.MeetingCancelled;
@@ -33,7 +31,7 @@ import java.util.Set;
 public class NotificationEventRecorder {
 
     private final NotificationCommandService notifications;
-    private final MemberJpaRepository members;
+    private final MemberNames names;
     private final LoadParticipation loadParticipation;
     private final NotificationTriggerRecorder triggers;
 
@@ -59,7 +57,7 @@ public class NotificationEventRecorder {
         Long id = inv.invitationId().id();
         notifications.notifyOrRepoint(inv.inviteeId().getId(), NotificationType.INVITATION_SENT,
                 "식사 초대가 도착했어요",
-                nameOf(inv.inviterId()) + "님이 함께 밥 먹자고 초대했어요.",
+                names.of(inv.inviterId().getId()) + "님이 함께 밥 먹자고 초대했어요.",
                 INVITATION_URL + id,
                 // 같은 사람이 같은 친구에게 한 시간 안에 다시 보내면 알림은 한 번만(취소·재전송 반복 막기). 초대장은 목록에 보인다.
                 // 합칠 때는 남은 알림이 새 초대장을 가리키고 다시 안 읽음이 된다. 거절한 옛 초대장이 열리지 않게(#502).
@@ -87,7 +85,7 @@ public class NotificationEventRecorder {
         Long id = inv.invitationId().id();
         notifications.notify(inv.inviterId().getId(), NotificationType.INVITATION_ACCEPTED,
                 "초대를 수락했어요",
-                nameOf(inv.inviteeId()) + "님이 초대를 수락했어요. 약속을 조율해 보세요.",
+                names.of(inv.inviteeId().getId()) + "님이 초대를 수락했어요. 약속을 조율해 보세요.",
                 "/invitation/waiting/" + id,
                 "INVITATION_ACCEPTED:" + id);
     }
@@ -96,7 +94,7 @@ public class NotificationEventRecorder {
         Long id = inv.invitationId().id();
         notifications.notify(inv.inviterId().getId(), NotificationType.INVITATION_REJECTED,
                 "초대가 거절됐어요",
-                nameOf(inv.inviteeId()) + "님이 이번 초대는 어렵다고 했어요.",
+                names.of(inv.inviteeId().getId()) + "님이 이번 초대는 어렵다고 했어요.",
                 "/matching",
                 "INVITATION_REJECTED:" + id);
     }
@@ -134,9 +132,5 @@ public class NotificationEventRecorder {
                     "/announcement/waiting/" + postId,
                     "MATCHING_COMPLETED:" + postId + ":" + post.getExpiredAt() + ":" + receiver.getId()); // 재모집하면 expiredAt이 바뀌어 새 회차로 본다
         }
-    }
-
-    private String nameOf(MemberId memberId) {
-        return members.findById(memberId.getId()).map(MemberEntity::getUsername).orElse("친구");
     }
 }

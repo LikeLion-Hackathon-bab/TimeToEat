@@ -43,7 +43,7 @@ class SeatAlertRecorderTest {
             public Clock withZone(ZoneId zone) { return this; }
             public Instant instant() { return at.get(); }
         };
-        var recorder = new SeatAlertRecorder(notifications, subs, mock(MemberJpaRepository.class), jdbc, clock);
+        var recorder = new SeatAlertRecorder(notifications, subs, new MemberNames(mock(MemberJpaRepository.class)), jdbc, clock);
 
         recorder.onSeatOpened(new SeatOpened(7L));
         at.set(Instant.parse("2026-11-30T03:00:00.900Z")); // 같은 초
@@ -57,7 +57,7 @@ class SeatAlertRecorderTest {
     @Test
     void closedRequestSaysWhetherTheOwnerClosedOrTimeRanOut() {
         var notifications = mock(NotificationCommandService.class);
-        var recorder = new SeatAlertRecorder(notifications, mock(SubscriptionRepository.class), mock(MemberJpaRepository.class),
+        var recorder = new SeatAlertRecorder(notifications, mock(SubscriptionRepository.class), new MemberNames(mock(MemberJpaRepository.class)),
                 mock(JdbcTemplate.class), Clock.systemDefaultZone());
 
         recorder.onJoinClosed(new JoinClosed(7L, 70L, 3L, "강남역"));

@@ -6,7 +6,7 @@ import com.example.timetoeat.global.common.ApiResponse;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -24,7 +24,7 @@ public class FriendMealQueryController {
     // filter = ALL | HUNGRY(밥 안 먹음) | NOT_HUNGRY(밥 먹음)
     @GetMapping("/me/meals")
     public ApiResponse<List<FriendMealItemResponse>> getList(
-            @AuthenticationPrincipal(expression = "memberId") Long meId,
+            @LoginMemberId Long meId,
             @RequestParam(defaultValue = "ALL")
             @Pattern(regexp = "ALL|HUNGRY|NOT_HUNGRY") String filter
     ) {

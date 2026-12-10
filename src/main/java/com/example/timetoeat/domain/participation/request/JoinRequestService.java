@@ -29,8 +29,10 @@ import java.util.List;
 /**
  * 승인제 공고의 신청 목록·승인·거절(E2E-12). 작성자만 할 수 있다.
  *
- * 잠금: 공고 행을 FOR UPDATE로 먼저 잡는다. 바로 참여(ParticipationTransactionManager)·마감·만료·수정·취소·대기실 나가기와
+ * 잠금: 공고 행을 FOR UPDATE로 잡는다. 바로 참여(ParticipationTransactionManager)·마감·만료·수정·취소·대기실 나가기와
  * 같은 행에서 차례로 처리되므로 승인과 마지막 자리 참여가 동시에 와도 정원을 넘지 않는다.
+ * 승인은 신청자 회원 행을 공고 행보다 먼저 잠근다(회원 → 공고, MealTimeOverlapGuard). 신청자 id는 잠그기 전에
+ * 따로 짧게 읽는다(JoinRequestApplicants). 이 트랜잭션의 첫 일반 읽기가 잠금 뒤에 와야 그 사이 커밋된 참여를 센다.
  * 승인으로 인원이 차면 바로 참여와 똑같이 CLOSED(FULL) 후 매칭 완료 이벤트를 낸다.
  */
 @Service
@@ -56,6 +58,9 @@ public class JoinRequestService {
     private final GetPostUseCase getPost;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final JoinRequestApplicants applicants;
+    private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
+    private final org.springframework.transaction.support.TransactionTemplate tx;
     private final com.example.timetoeat.domain.plans.meeting.CompletedMeetingCounter meetingCounter;
     private final com.example.timetoeat.domain.friend.service.FriendDirectory friendDirectory;
 
@@ -77,8 +82,15 @@ public class JoinRequestService {
                 .toList();
     }
 
-    @Transactional
     public PostRes approve(Long viewer, long postId, long requestId) {
+        if (viewer == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        long applicant = applicants.of(requestId).orElseThrow(JoinRequestService::requestNotFound);
+        return tx.execute(s -> approve(viewer, postId, requestId, applicant));
+    }
+
+    private PostRes approve(Long viewer, long postId, long requestId, long applicant) {
+        // 회원 → 공고 순. 같은 시간대 검사가 신청자 행을 잡은 뒤 신청자의 공고를 잠그므로 공고를 먼저 잡으면 교착이 난다
+        members.findByIdForUpdate(applicant);
         PostEntity post = lockOwned(viewer, postId, "신청을 처리할 권한이 없습니다.");
         JoinRequestEntity request = pendingRequest(postId, requestId);
         LocalDateTime now = LocalDateTime.now(clock);
@@ -126,10 +138,14 @@ public class JoinRequestService {
     private JoinRequestEntity pendingRequest(long postId, long requestId) {
         JoinRequestEntity request = requests.findById(requestId)
                 .filter(r -> r.getPost().getId().equals(postId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "신청을 찾을 수 없습니다."));
+                .orElseThrow(JoinRequestService::requestNotFound);
         if (request.getStatus() != JoinRequestStatus.PENDING)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "이미 처리된 신청입니다.");
         return request;
+    }
+
+    private static ResponseStatusException requestNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "신청을 찾을 수 없습니다.");
     }
 
     private static void requireOwner(PostEntity post, Long viewer, String message) {

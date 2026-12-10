@@ -8,7 +8,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,13 +22,13 @@ public class ReportController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<ReportResponse> create(@AuthenticationPrincipal(expression = "memberId") Long meId,
+    public ApiResponse<ReportResponse> create(@LoginMemberId Long meId,
                                               @Valid @RequestBody CreateReportRequest req) {
         return ApiResponse.success(reportService.create(meId, req), "신고를 접수했습니다.");
     }
 
     @GetMapping("/me")
-    public ApiResponse<List<ReportResponse>> mine(@AuthenticationPrincipal(expression = "memberId") Long meId) {
+    public ApiResponse<List<ReportResponse>> mine(@LoginMemberId Long meId) {
         return ApiResponse.success(reportService.mine(meId));
     }
 }

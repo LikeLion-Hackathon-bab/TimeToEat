@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 
 /** 그룹 대기실 결과(#399). 그룹마다 하나. 표 모양만 알린다. db/invitation_group.sql */
 @Entity
-@Table(name = "confirmed_invitation_group_meeting")
+@Table(name = "confirmed_invitation_group_meeting", // 약속 리마인더가 1분마다 status, meeting_at 으로 찾는다(db/meeting_time_index.sql)
+        indexes = @Index(name = "idx_cigm_status_meeting_at", columnList = "status, meeting_at"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Getter
 public class ConfirmedInvitationGroupMeeting {

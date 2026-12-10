@@ -10,7 +10,7 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.example.timetoeat.global.auth.LoginMemberId;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,7 +28,7 @@ public class MealSuggestionController {
     @GetMapping
     public ResponseEntity<MealSuggestionResponse> get(
             @PathVariable @Positive Long articleId,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         return mealSuggestionService.get(articleId, meId)
                 .map(ResponseEntity::ok)
@@ -40,7 +40,7 @@ public class MealSuggestionController {
     public MealSuggestionResponse choose(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody MealSuggestionChooseRequest request,
-            @AuthenticationPrincipal(expression = "memberId") Long meId
+            @LoginMemberId Long meId
     ) {
         try {
             return mealSuggestionService.choose(articleId, meId, request.code(), request.customName(), request.revision());
