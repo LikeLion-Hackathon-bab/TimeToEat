@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -29,6 +30,9 @@ import java.util.List;
 
 @RequiredArgsConstructor
 @EnableWebSecurity
+// 컨트롤러의 @PreAuthorize 를 실제로 검사한다. 이전에는 이 설정이 없어 애너테이션이 아무 일도 하지 않았고,
+// URL 규칙(아래 authorizeHttpRequests)만 막고 있었다(SA-3). 거부는 CustomExceptionHandler 가 403 으로 답한다.
+@EnableMethodSecurity
 @Configuration
 public class SecurityConfig {
 

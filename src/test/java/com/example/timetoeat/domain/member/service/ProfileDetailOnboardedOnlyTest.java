@@ -27,7 +27,8 @@ class ProfileDetailOnboardedOnlyTest {
     private final AllergyVisibility allergy = mock(AllergyVisibility.class);
     private final MemberProfileQueryService service = new MemberProfileQueryService(members, prefs,
             mock(MemberCustomAllergyRepository.class), mock(MemberCustomFoodRepository.class), allergy,
-            mock(MemberPreferenceProfileRepository.class), friends);
+            mock(MemberPreferenceProfileRepository.class), friends,
+            mock(com.example.timetoeat.domain.block.service.BlockQueryService.class));
 
     private void target(long id) {
         MemberEntity m = mock(MemberEntity.class);

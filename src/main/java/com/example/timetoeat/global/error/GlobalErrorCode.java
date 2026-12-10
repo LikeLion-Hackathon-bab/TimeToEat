@@ -22,6 +22,7 @@ public enum GlobalErrorCode implements BaseError {
     PROVIDER_NOT_FOUND(HttpStatus.NOT_FOUND, "REQUEST_013", "지원하지 않는 로그인 방식입니다."),
     SESSION_REVOKED(HttpStatus.UNAUTHORIZED, "REQUEST_015", "모든 기기에서 로그아웃되었습니다. 다시 로그인해 주세요."),
     DEMO_LOGOUT_ALL_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "REQUEST_016", "시연 계정은 이 기기에서만 로그아웃할 수 있어요."),
+    PAYLOAD_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "REQUEST_017", "요청 내용이 너무 커요."),
 
     /**
      * 500 : 응답 실패
