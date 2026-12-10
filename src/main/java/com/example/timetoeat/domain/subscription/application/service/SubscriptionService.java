@@ -34,6 +34,7 @@ public class SubscriptionService implements SubscriptionUseCase {
     private final JoinRequestRepository joinRequests;
     private final Clock clock;
     private final com.example.timetoeat.domain.member.repository.MemberJpaRepository members;
+    private final com.example.timetoeat.domain.block.service.BlockQueryService blocks;
 
     static final int MAX_LIVE_SUBSCRIPTIONS = 50;
 
@@ -50,6 +51,9 @@ public class SubscriptionService implements SubscriptionUseCase {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다."));
         if (post.getMember().getId().equals(memberId.getId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "내 공고는 알림을 받을 수 없습니다.");
+        // 작성자와 차단 관계면 목록·상세처럼 없는 공고
+        if (blocks.isBlockedEitherWay(memberId.getId(), post.getMember().getId()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "공고를 찾을 수 없습니다.");
         boolean ended = post.getStatus() == Status.COMPLETED || post.getStatus() == Status.CANCELED
                 || !post.getMeetingAt().isAfter(LocalDateTime.now(clock));
         if (ended) throw new ResponseStatusException(HttpStatus.CONFLICT, "모집이 끝난 공고입니다.");
