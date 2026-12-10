@@ -2,6 +2,7 @@ package com.example.timetoeat.infra.ai;
 
 import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.dto.ai.FoodItem;
 import com.example.timetoeat.domain.article.dto.ai.InferenceResultDto;
 import tools.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
@@ -104,6 +105,7 @@ public class HttpAiGateway implements AiGateway {
                 .code(pick.code).label(pick.label).confidence(pick.confidence).timestamp(mealAtOffset)
                 .candidates(candidates)
                 .modelVersion(modelVersion)
+                .items(foodItems(root))
                 .build();
     }
 
@@ -171,6 +173,27 @@ public class HttpAiGateway implements AiGateway {
             top.add(0, decided);
         }
         return List.copyOf(top);
+    }
+
+    /** 사진 속 메뉴 여러 개로 받을 수 있는 수. food-clip 은 최대 4개를 준다. 더 와도 앞에서부터 이만큼만 쓴다. */
+    static final int MAX_ITEMS = 5;
+
+    /**
+     * items[](사진에서 찾은 메뉴 여러 개)를 꺼낸다. 옛 인식 서버처럼 없거나 배열이 아니면 빈 목록.
+     * 음식 코드(8자리, 식별불가 아님)만 남기고, 같은 코드는 신뢰도가 높은 쪽만 둔다. bbox 는 쓰지 않는다.
+     */
+    static List<FoodItem> foodItems(JsonNode root) {
+        JsonNode arr = root == null ? null : root.get("items");
+        if (arr == null || !arr.isArray()) return List.of();
+        Map<String, FoodItem> byCode = new LinkedHashMap<>();
+        for (JsonNode n : arr) {
+            FoodCandidate c = toCandidate(n);
+            if (c == null || !InferenceResultDto.isFoodCode(c.code())) continue;
+            FoodItem item = new FoodItem(c.code(), c.label(), c.confidence(), n.path("main").asBoolean(false));
+            byCode.merge(item.code(), item, (a, b) -> a.confidence() >= b.confidence() ? a : b);
+            if (byCode.size() >= MAX_ITEMS) break;
+        }
+        return List.copyOf(byCode.values());
     }
 
     private static FoodCandidate toCandidate(JsonNode n) {

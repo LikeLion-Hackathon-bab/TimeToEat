@@ -1,6 +1,7 @@
 package com.example.timetoeat.domain.article.entity;
 
 import com.example.timetoeat.domain.article.dto.ai.FoodCandidate;
+import com.example.timetoeat.domain.article.dto.ai.MealExtraCandidate;
 import com.example.timetoeat.global.util.BaseTimeEntity;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -17,7 +18,7 @@ import java.util.Optional;
 
 /**
  * 사진 인식이 내놓은 상위 후보(최대 3개), 인식 작업 상태, 글쓴이의 선택. 글 하나에 한 행.
- * 운영 DB 표는 db/meal_suggestion.sql 로 만들고 db/meal_suggestion_manual.sql 로 열을 더한다(ddl-auto=validate).
+ * 운영 DB 표는 db/meal_suggestion.sql 로 만들고 db/meal_suggestion_manual.sql·db/meal_suggestion_extras.sql 로 열을 더한다(ddl-auto=validate).
  */
 @Getter
 @Entity
@@ -41,6 +42,11 @@ public class MealSuggestion extends BaseTimeEntity {
     @Convert(converter = MealSuggestionCandidatesConverter.class)
     @Column(name = "candidates_json", nullable = false, length = 1000)
     private List<FoodCandidate> candidates;
+
+    /** 같이 먹었을 수 있는 메뉴 후보(사진 인식 items 중 대표와 다른 코드, 최대 5개). 글쓴이가 고르기 전에는 기록이 아니다. */
+    @Convert(converter = MealExtraCandidatesConverter.class)
+    @Column(name = "extra_candidates_json", nullable = false, length = 1000)
+    private List<MealExtraCandidate> extraCandidates = List.of();
 
     // 값이 늘 때마다 ALTER 하지 않도록 ENUM 대신 VARCHAR(article.upload_method 와 같은 방식)
     @Enumerated(EnumType.STRING)
@@ -69,26 +75,34 @@ public class MealSuggestion extends BaseTimeEntity {
     @Column(name = "version", nullable = false)
     private long version;
 
-    private MealSuggestion(Article article, List<FoodCandidate> candidates, MealAnalysisStatus analysisStatus) {
+    private MealSuggestion(Article article, List<FoodCandidate> candidates, List<MealExtraCandidate> extraCandidates,
+                           MealAnalysisStatus analysisStatus) {
         this.article = Objects.requireNonNull(article);
         this.candidates = List.copyOf(candidates);
+        this.extraCandidates = List.copyOf(extraCandidates);
         this.status = MealSuggestionStatus.PENDING;
         this.analysisStatus = Objects.requireNonNull(analysisStatus);
     }
 
     /** 인식이 끝나 후보가 나왔다(없을 수도 있다). */
     public static MealSuggestion pending(Article article, List<FoodCandidate> candidates) {
-        return new MealSuggestion(article, candidates, MealAnalysisStatus.SUCCEEDED);
+        return pending(article, candidates, List.of());
+    }
+
+    /** 인식이 끝나 대표 후보와 같이 먹었을 수 있는 메뉴 후보가 나왔다(둘 다 없을 수도 있다). */
+    public static MealSuggestion pending(Article article, List<FoodCandidate> candidates,
+                                         List<MealExtraCandidate> extraCandidates) {
+        return new MealSuggestion(article, candidates, extraCandidates, MealAnalysisStatus.SUCCEEDED);
     }
 
     /** 인식 작업을 막 시작하거나 기다리는 중. 후보는 아직 없다. */
     public static MealSuggestion analyzing(Article article, MealAnalysisStatus analysisStatus) {
-        return new MealSuggestion(article, List.of(), analysisStatus);
+        return new MealSuggestion(article, List.of(), List.of(), analysisStatus);
     }
 
     /** 인식 기록이 없는 글(예전 글, 인식 꺼짐)에 글쓴이가 직접 고를 때. */
     public static MealSuggestion manual(Article article) {
-        return new MealSuggestion(article, List.of(), MealAnalysisStatus.SKIPPED);
+        return new MealSuggestion(article, List.of(), List.of(), MealAnalysisStatus.SKIPPED);
     }
 
     /** 작업 상태를 바꾼다. 이미 끝난(SUCCEEDED) 작업은 늦게 온 중간 상태로 되돌리지 않는다. */
@@ -115,6 +129,24 @@ public class MealSuggestion extends BaseTimeEntity {
         this.modelVersion = version;
     }
 
+    /**
+     * 같이 먹었을 수 있는 메뉴 후보를 바꾼다. 글쓴이가 아직 대표를 정하지 않았으면 늘 바꾼다.
+     * 이미 정했으면 비어 있을 때만 채운다(먼저 고른 뒤에 인식이 끝난 경우). 고른 뒤 다시 온 같은 사진 결과가 화면을 흔들지 않게 한다.
+     */
+    public void refreshExtraCandidates(List<MealExtraCandidate> next) {
+        if (isSettledByAuthor() && !extraCandidates.isEmpty()) return;
+        this.extraCandidates = List.copyOf(next);
+    }
+
+    public Optional<MealExtraCandidate> findExtraCandidate(String code) {
+        return extraCandidates.stream().filter(c -> c.code().equals(code)).findFirst();
+    }
+
+    /** 글쓴이가 같이 먹은 메뉴 목록을 바꿨다. 다른 기기의 낡은 화면이 덮어쓰지 못하게 revision 을 올린다. */
+    public void markExtrasChanged() {
+        this.revision++;
+    }
+
     public Optional<FoodCandidate> findCandidate(String code) {
         return candidates.stream().filter(c -> c.code().equals(code)).findFirst();
     }
@@ -133,6 +165,7 @@ public class MealSuggestion extends BaseTimeEntity {
     public void resetForNewPhoto() {
         this.candidates = List.of();
         this.modelVersion = null;
+        this.extraCandidates = List.of();
         this.status = MealSuggestionStatus.PENDING;
         this.chosenCode = null;
         this.analysisStatus = MealAnalysisStatus.PENDING;

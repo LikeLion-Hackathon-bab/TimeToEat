@@ -95,7 +95,7 @@
 
 ### AI 호출 로그
 
-AI 서버 호출마다 `ai_call` 한 줄이 남는다. 보는 법과 하루 요약 명령은 [docs/ai-call-log.md](docs/ai-call-log.md). `model_version`(사진 인식 모델 버전)이 들어간 버전부터는 서버 배포 전에 `db/meal_suggestion_model_version.sql`을 한 번 적용한다(`meal_suggestion_manual.sql` 뒤, 열이 있으면 건너뜀).
+AI 서버 호출마다 `ai_call` 한 줄이 남는다. 보는 법과 하루 요약 명령은 [docs/ai-call-log.md](docs/ai-call-log.md). `model_version`(사진 인식 모델 버전)이 들어간 버전부터는 서버 배포 전에 `db/meal_suggestion_model_version.sql`을 한 번 적용한다(`meal_suggestion_manual.sql` 뒤, 열이 있으면 건너뜀). 같이 먹은 메뉴(extras)가 들어간 버전부터는 그 뒤에 `db/meal_suggestion_extras.sql`, `db/meal_extra.sql`을 이 순서로 서버 배포 전에 적용한다(있으면 건너뜀). SQL보다 서버를 먼저 올리면 스키마 검증에서 서버가 뜨지 않는다.
 
 ### 공고 대기실 연결
 
