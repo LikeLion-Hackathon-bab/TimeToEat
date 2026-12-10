@@ -24,7 +24,14 @@ public class MatchingPostService {
     private final String socketBaseUrl;
     private final String roomKey;
 
-    public MatchingPostService(WebClient webClient, @Value("${matching.socket-base-url}") String socketBaseUrl, @Value("${ROOM_RESULT_KEY:}") String roomKey) {
+    /** Spring → Socket 방향 키(SPRING_TO_SOCKET_KEY), 없으면 예전 ROOM_RESULT_KEY(RX-6). */
+    @org.springframework.beans.factory.annotation.Autowired
+    public MatchingPostService(WebClient webClient, @Value("${matching.socket-base-url}") String socketBaseUrl,
+                               @Value("${SPRING_TO_SOCKET_KEY:}") String roomKey, @Value("${ROOM_RESULT_KEY:}") String legacyKey) {
+        this(webClient, socketBaseUrl, com.example.timetoeat.global.security.InternalKeys.outgoing(roomKey, legacyKey));
+    }
+
+    public MatchingPostService(WebClient webClient, String socketBaseUrl, String roomKey) {
         this.roomKey = roomKey;
         this.webClient = webClient;
         this.socketBaseUrl = socketBaseUrl.replaceFirst("/+$", "");
