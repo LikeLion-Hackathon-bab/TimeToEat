@@ -20,6 +20,15 @@ class DeployFilesTest {
     }
 
     @Test
+    void JVM은_OOM이_나면_바로_끝난다() throws Exception {
+        // 반쯤 고장 난 채 남지 않고 끝나야 restart 정책이 다시 띄운다(RS-3)
+        String dockerfile = Files.readString(Path.of("Dockerfile"));
+        Matcher m = Pattern.compile("(?m)^ENV\\s+JAVA_TOOL_OPTIONS=\"([^\"]*)\"").matcher(dockerfile);
+        assertThat(m.find()).as("Dockerfile 에 JAVA_TOOL_OPTIONS 기본값이 있어야 한다").isTrue();
+        assertThat(m.group(1)).contains("-XX:+ExitOnOutOfMemoryError").contains("-Xmx");
+    }
+
+    @Test
     void 운영_compose는_nginx_말고는_포트를_로컬에만_연다() throws Exception {
         String compose = Files.readString(Path.of("docker-compose.prod.yml"));
         Matcher m = Pattern.compile("\"(\\d[^\"]*:\\d+)\"").matcher(compose);

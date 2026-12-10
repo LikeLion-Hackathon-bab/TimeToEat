@@ -14,6 +14,8 @@ public enum CouponErrorCode implements BaseError {
     COUPON_NOT_STARTED(HttpStatus.CONFLICT, "COUPON_NOT_STARTED", "아직 사용 기간이 아니에요."),
     COUPON_OUTSIDE_HOURS(HttpStatus.CONFLICT, "COUPON_OUTSIDE_HOURS", "지금은 쓸 수 없는 시간이에요."),
     CODE_ISSUE_BUSY(HttpStatus.CONFLICT, "COUPON_CODE_ISSUE_BUSY", "사용 코드를 만들지 못했어요. 잠시 후 다시 시도해 주세요."),
+    // 예전 본인 사용 처리(POST /coupons/{id}/use)는 닫았다. 사용 코드 + 직원 승인으로만 쓴다(SA-5)
+    COUPON_LEGACY_USE_CLOSED(HttpStatus.GONE, "COUPON_LEGACY_USE_CLOSED", "매장에서 사용 코드로 확인받아 주세요."),
 
     NOT_MERCHANT_STAFF(HttpStatus.FORBIDDEN, "NOT_MERCHANT_STAFF", "가맹점 직원만 쓸 수 있어요."),
     CODE_NOT_FOUND(HttpStatus.NOT_FOUND, "COUPON_CODE_NOT_FOUND", "코드를 찾을 수 없어요. 숫자를 다시 확인해 주세요."),

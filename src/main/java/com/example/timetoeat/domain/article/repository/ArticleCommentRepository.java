@@ -34,6 +34,10 @@ public interface ArticleCommentRepository extends JpaRepository<ArticleComment, 
     @Query("select c from ArticleComment c where c.id = :id")
     Optional<ArticleComment> findByIdForUpdate(@Param("id") Long id);
 
+    /** 같은 사람의 같은 작성 요청(Idempotency-Key)으로 이미 만든 댓글. */
+    @Query("select c from ArticleComment c where c.author.id = :authorId and c.idempotencyKey = :key")
+    Optional<ArticleComment> findByAuthorIdAndIdempotencyKey(@Param("authorId") Long authorId, @Param("key") String key);
+
     /** 관리자 숨김·복구. 이 칸만 바꾼다. */
     @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
     @Query("update ArticleComment c set c.hiddenAt = :at where c.id = :id")
