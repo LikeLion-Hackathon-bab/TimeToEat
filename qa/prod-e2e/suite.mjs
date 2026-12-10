@@ -434,7 +434,7 @@ async function run() {
   });
 
   // 5. 초대: A → B 초대장, B 수락 → 두 사람 초대 대기실 → 날짜·시간·장소·메뉴·식당 → 확정
-  let invRoom = false;
+  let invRoom = false, invId = null, invDone = false;
   await T('P13', '초대장 보내기 → 받은 사람 알림·읽기 → 수락 → 두 사람 같은 초대 대기실', [A, B], async ev => {
     if (!friended) skip('P02 친구 맺기 실패');
     await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
@@ -461,7 +461,7 @@ async function run() {
       await p.waitForURL(/invitation\/waiting\/\d+$/); const r = new URL(p.url()).pathname.split('/').pop();
       expect(!id || r === id, '같은 방', r); id = r;
     }
-    invRoom = true; await ev.shot(A, 'invite-waiting');
+    invRoom = true; invId = id; await ev.shot(A, 'invite-waiting');
   });
   await T('P14', '초대방: 날짜(공통 1일) → 시간 드래그 → 장소 검색 → 투표 → 메뉴 → 식당 → 확정', [A, B], async ev => {
     if (!invRoom) skip('초대 대기실 실패');
@@ -494,12 +494,20 @@ async function run() {
     await ev.shot(A, 'invite-finish');
     for (const p of pair) { await p.goto(BASE + '/meeting'); await sleep(2000); }
     const t = await bodyText(B); ev.note('B 내 밥약', t.slice(0, 160)); await ev.shot(B, 'invite-meeting');
+    invDone = true;
   });
 
   // 6. 더 넓은 기능: AI 인식·추천, 글 고치기·신고·차단·삭제, 알림 설정, 공고 참여 취소·공고 취소, 밥약 빠지기·취소
   const dlg = p => p.getByRole('dialog').last();
   const morePost = (p, mine) => p.getByRole('button', { name: mine ? '내 밥 인증 더보기' : nameOf(B) + '님 밥 인증 더보기' }).first();
   const toast = (p, re, ms = 10000) => appears(p.getByText(re), ms);
+  async function unblockAll(p, who) {
+    await p.goto(BASE + '/settings/blocks');
+    const b = p.getByRole('button', { name: who + '님 차단 해제' });
+    if (!(await appears(b, 10000))) return;
+    await b.first().click(); await dlg(p).getByRole('button', { name: '차단 해제', exact: true }).click();
+    await b.first().waitFor({ state: 'detached', timeout: 15000 });
+  }
 
   await T('P16', 'AI 음식 인식: 올린 사람 글 상세에 사진으로 찾은 메뉴 카드 → 후보 고르기', [B], async ev => {
     if (!postUrl) skip('P04 게시물 주소 없음');
@@ -568,11 +576,11 @@ async function run() {
     expect(!items.some(s => /수정하기|삭제하기/.test(s)), '남의 글 메뉴에 수정·삭제 없음', items);
     await C.getByRole('menuitem', { name: '신고하기' }).click();
     const d = dlg(C); await d.waitFor();
-    await d.getByText('스팸·광고', { exact: true }).click();
-    const box = d.getByPlaceholder('어떤 점이 문제인지 알려 주세요.');
-    if (await appears(box, 2000)) await box.fill(TAG + ' 운영 점검용 신고예요. 처리하지 말아 주세요');
+    // 기타는 글 칸이 필수라 [테스트] 표시가 늘 붙는다. 스팸 등 실제 사유로 쌓이지 않게 한다
+    await d.getByText('기타(직접 입력)', { exact: true }).click();
+    await d.getByPlaceholder('어떤 점이 문제인지 알려 주세요.').fill(TAG + ' 운영 점검용 신고예요. 처리하지 말아 주세요');
     await ev.shot(C, 'report');
-    await d.getByRole('button', { name: '신고하기' , exact: true }).click();
+    await d.getByRole('button', { name: '신고하기', exact: true }).click();
     await d.waitFor({ state: 'hidden', timeout: 15000 });
     await C.goto(BASE + '/settings/reports');
     const list = C.getByRole('list', { name: '내 신고 내역' });
@@ -583,20 +591,26 @@ async function run() {
 
   await T('P20', '차단·해제: 남의 글 ⋯ → 차단하기 → 차단한 회원 목록 → 해제', [C], async ev => {
     if (!postUrl) skip('P04 게시물 주소 없음');
-    const who = nameOf(B);
+    const who = nameOf(B); let blocked = false;
+    try {
     await C.goto(postUrl);
     await morePost(C, false).click(); await C.getByRole('menuitem', { name: who + '님 차단하기' }).click();
-    await dlg(C).getByRole('button', { name: '차단하기' , exact: true }).click();
+    blocked = true;
+    await dlg(C).getByRole('button', { name: '차단하기', exact: true }).click();
     const done = await toast(C, who + '님을 차단했어요.'); ev.note('차단 안내', done ? '있음' : '없음');
     await C.goto(BASE + '/settings/blocks');
     const unblock = C.getByRole('button', { name: who + '님 차단 해제' });
     await unblock.waitFor({ timeout: 15000 }); await ev.shot(C, 'blocked');
-    await unblock.click(); await dlg(C).getByRole('button', { name: '차단 해제' , exact: true }).click();
+    await unblock.click(); await dlg(C).getByRole('button', { name: '차단 해제', exact: true }).click();
     await unblock.waitFor({ state: 'detached', timeout: 15000 });
     await C.reload(); await sleep(2000);
     const left = await C.getByRole('button', { name: who + '님 차단 해제' }).count();
-    await ev.shot(C, 'unblocked');
+    await ev.shot(C, 'unblocked'); if (left === 0) blocked = false;
     expect(left === 0, '해제 뒤 목록에서 빠짐', left);
+    } finally {
+      // 중간에 실패해도 차단을 남기지 않는다
+      if (blocked) await unblockAll(C, who).catch(e => console.log('  차단 정리 실패', String(e).slice(0, 120)));
+    }
   });
 
   await T('P21', '알림 설정: 묶음 스위치 바꾸기 → 새로고침해도 유지 → 되돌리기', [C], async ev => {
@@ -606,23 +620,41 @@ async function run() {
     if (await sw.isDisabled()) skip('푸시 알림이 꺼져 있어 묶음 스위치가 막힘');
     const before = await sw.getAttribute('aria-checked');
     const saved = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 });
-    await sw.click(); const res = await saved; ev.note('저장 응답', res.status());
-    await C.reload(); await sw.waitFor({ timeout: 20000 });
-    const after = await sw.getAttribute('aria-checked'); ev.note('동네 소식', before, '→', after); await ev.shot(C, 'noti-settings');
-    const back = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 });
-    await sw.click(); await back;
+    let res, after;
+    try {
+      await sw.click(); res = await saved; ev.note('저장 응답', res.status());
+      await C.reload(); await sw.waitFor({ timeout: 20000 });
+      after = await sw.getAttribute('aria-checked'); ev.note('동네 소식', before, '→', after); await ev.shot(C, 'noti-settings');
+    } finally {
+      // 처음 값으로 되돌린다(실패해도)
+      await C.goto(BASE + '/settings/notifications').catch(() => {});
+      const now = await sw.getAttribute('aria-checked', { timeout: 20000 }).catch(() => null);
+      if (now && now !== before) { const back = C.waitForResponse(r => /\/notifications\/settings$/.test(new URL(r.url()).pathname) && r.request().method() === 'PATCH', { timeout: 15000 }); await sw.click(); await back.catch(() => {}); }
+    }
     expect(res.ok() && after !== before, '새로고침 뒤에도 바뀐 값', after);
   });
 
   await T('P22', '공고 참여 취소·공고 취소: C 공고 → A 참여 후 참여 취소 → B 참여 → C 공고 취소 → B 알림', [A, B, C], async ev => {
-    const msg = TAG + ' 취소 점검용 공고예요. 참여하지 말아 주세요';
+    const msg = TAG + ' 취소 점검용 공고예요(' + (process.env.GITHUB_RUN_ID || 'local') + '). 참여하지 말아 주세요';
+    let open0 = false, cancelled = false;
+    // 내 공고 시트(나의 공고 + 이번 문구)의 ⋯ → 취소하기 → 공고 취소하기
+    const cancelMine = async () => {
+      await C.goto(BASE + '/matching'); await C.getByRole('button', { name: '공고 패널 열기' }).click();
+      await C.getByText('나의 공고', { exact: true }).waitFor();
+      const sheet = C.locator('div').filter({ has: C.getByText('나의 공고', { exact: true }) }).filter({ hasText: msg }).filter({ has: C.getByRole('button', { name: '더보기', exact: true }) }).last();
+      await sheet.getByRole('button', { name: '더보기', exact: true }).first().click(); await C.getByRole('menuitem', { name: '취소하기' }).click();
+      await dlg(C).getByRole('button', { name: '공고 취소하기', exact: true }).click();
+      await dlg(C).waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {});
+      cancelled = true;
+    };
+    try {
     await C.goto(BASE + '/matching'); await C.getByRole('button', { name: '공고 패널 열기' }).click();
     await C.getByPlaceholder(/친구들에게 전할 메시지/).fill(msg);
     const g = C.getByRole('group', { name: '시간', exact: true });
     for (const n of ['오전 오후', '시', '분']) { const s = g.getByLabel(n, { exact: true }); const v = await s.evaluate(e => { const o = [...e.options].filter(o => !o.disabled); return o.length ? o[o.length - 1].value : null; }); if (v == null) skip('오늘 고를 수 있는 시각 없음'); await s.selectOption(v); }
     await C.getByLabel('만날 장소').fill('역삼역');
     await C.getByRole('button', { name: /^(공고 등록하기|공고 업로드하기)$/ }).click();
-    await C.getByText('나의 공고', { exact: true }).waitFor();
+    await C.getByText('나의 공고', { exact: true }).waitFor(); open0 = true;
     const cardOf = p => p.locator('article, li, div').filter({ hasText: msg }).filter({ has: p.getByRole('button', { name: /참여하기|참여 취소하기/ }) }).last();
     const open = async p => { await p.goto(BASE + '/matching'); if (!(await appears(cardOf(p), 8000))) { await p.getByText(msg).first().click(); await sleep(800); } };
     await open(A); await cardOf(A).getByRole('button', { name: '참여하기' }).click();
@@ -631,42 +663,36 @@ async function run() {
     await A.getByText('참여를 취소했어요.').first().waitFor({ timeout: 15000 }); await ev.shot(A, 'withdrawn');
     await open(B); await cardOf(B).getByRole('button', { name: '참여하기' }).click();
     await B.getByText(/참여했어요/).first().waitFor({ timeout: 15000 });
-    await C.goto(BASE + '/matching'); await C.getByRole('button', { name: '공고 패널 열기' }).click();
-    await C.getByText('나의 공고', { exact: true }).waitFor();
-    await C.getByRole('button', { name: '더보기', exact: true }).first().click(); await C.getByRole('menuitem', { name: '취소하기' }).click();
-    await dlg(C).getByRole('button', { name: '공고 취소하기' , exact: true }).click();
-    await dlg(C).waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {}); await ev.shot(C, 'cancelled');
+    await cancelMine(); await ev.shot(C, 'cancelled');
     const l = await waitNoti(B, /참여한 공고가 취소됐어요/, 45000); ev.note('B 취소 알림', l ? '있음' : '없음');
     expect(l, 'B 알림에 "참여한 공고가 취소됐어요"', '없음');
+    } finally {
+      // 실패해도 공개 공고를 열어 두지 않는다
+      if (open0 && !cancelled) await cancelMine().catch(e => console.log('  공고 정리 실패', String(e).slice(0, 120)));
+    }
   });
 
-  // 밥약 목록에서 종류(ANNOUNCEMENT·INVITATION)가 맞는 상세를 연다. 상세 주소는 ?detail=종류:번호
-  async function openMeeting(p, type) {
-    await p.goto(BASE + '/meeting'); await sleep(2500);
-    const cards = p.locator('button.shadow-drop-1.w-full');
-    const n = await cards.count();
-    for (let i = 0; i < n; i++) {
-      await cards.nth(i).click(); await p.waitForURL(/detail=/, { timeout: 10000 });
-      const key = decodeURIComponent(new URL(p.url()).searchParams.get('detail') || '');
-      if (key.startsWith(type + ':')) return key;
-      await p.goBack(); await sleep(1200);
-    }
-    throw new Error(type + ' 밥약 상세 없음(카드 ' + n + '개)');
+  // 이번 실행에서 만든 밥약만 연다. 공고 밥약 번호는 대기실 번호(공고 번호), 초대 밥약은 초대 번호. 상세 주소는 ?detail=종류:번호
+  async function openMeeting(p, key) {
+    await p.goto(BASE + '/meeting?detail=' + encodeURIComponent(key)); await sleep(2500);
+    // 목록에 그 밥약이 없으면 상세가 열리지 않는다(목록으로 버튼이 없다). 그때는 아무것도 누르지 않는다
+    if (!(await appears(p.getByRole('button', { name: '밥약 목록으로' }), 10000))) throw new Error(key + ' 밥약 상세가 열리지 않음');
+    return key;
   }
   await T('P23', '밥약에서 빠지기: 확정된 공고 밥약 → C 빠지기 → A 알림', [A, C], async ev => {
-    if (stage !== 'finish') skip('공고 밥약 확정 실패');
-    const key = await openMeeting(C, 'ANNOUNCEMENT'); ev.note('상세', key);
-    await C.getByRole('button', { name: '밥약에서 빠지기' , exact: true }).click();
-    await dlg(C).getByRole('button', { name: '밥약에서 빠지기' , exact: true }).click();
+    if (stage !== 'finish' || !roomUrl) skip('공고 밥약 확정 실패');
+    const key = await openMeeting(C, 'ANNOUNCEMENT:' + roomUrl); ev.note('상세', key);
+    await C.getByRole('button', { name: '밥약에서 빠지기', exact: true }).click();
+    await dlg(C).getByRole('button', { name: '밥약에서 빠지기', exact: true }).click();
     await C.waitForURL(u => !/detail=/.test(String(u)), { timeout: 15000 }).catch(() => {}); await ev.shot(C, 'left');
     const l = await waitNoti(A, /참가자가 밥약에서 빠졌어요/, 45000); ev.note('A 알림', l ? '있음' : '없음');
     expect(l, 'A 알림에 "참가자가 밥약에서 빠졌어요"', '없음');
   });
   await T('P24', '밥약 취소: 확정된 초대 밥약 → B 취소 → A 알림·목록에 취소됨', [A, B], async ev => {
-    if (!invRoom) skip('초대 밥약 없음');
-    const key = await openMeeting(B, 'INVITATION'); ev.note('상세', key);
-    await B.getByRole('button', { name: '밥약 취소하기' , exact: true }).click();
-    await dlg(B).getByRole('button', { name: '밥약 취소하기' , exact: true }).click();
+    if (!invDone || !invId) skip('P14 초대 밥약 확정 실패');
+    const key = await openMeeting(B, 'INVITATION:' + invId); ev.note('상세', key);
+    await B.getByRole('button', { name: '밥약 취소하기', exact: true }).click();
+    await dlg(B).getByRole('button', { name: '밥약 취소하기', exact: true }).click();
     await sleep(2000); await ev.shot(B, 'cancelled');
     const l = await waitNoti(A, /밥약이 취소됐어요/, 45000); ev.note('A 알림', l ? '있음' : '없음');
     expect(l, 'A 알림에 "밥약이 취소됐어요"', '없음');
@@ -676,7 +702,7 @@ async function run() {
     if (!postUrl) skip('P04 게시물 주소 없음');
     await B.goto(postUrl);
     await morePost(B, true).click(); await B.getByRole('menuitem', { name: '삭제하기' }).click();
-    await dlg(B).getByRole('button', { name: '삭제하기' , exact: true }).click();
+    await dlg(B).getByRole('button', { name: '삭제하기', exact: true }).click();
     await B.waitForURL(u => !/\/post\/\d+$/.test(new URL(u).pathname), { timeout: 15000 }).catch(() => {});
     await sleep(1500); await B.goto(postUrl); await sleep(3000);
     const still = await morePost(B, true).count(); const t = await bodyText(B);
