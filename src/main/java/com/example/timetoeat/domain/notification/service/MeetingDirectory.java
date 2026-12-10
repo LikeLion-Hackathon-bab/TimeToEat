@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.notification.service;
 
 import com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKind;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -20,8 +21,8 @@ final class MeetingDirectory {
     /** 확정 약속. code 는 dedup 키·이동 경로에 쓰는 종류 글자(A 공고, I 초대, G 그룹). receivers 는 지금 명단. */
     record Meeting(String code, LocalDateTime meetingAt, String restaurant, String url, List<Long> receivers) {}
 
-    /** 리마인더 대상. */
-    record Target(RoomKind kind, Long id) {}
+    /** 리마인더 대상. meetingAt 은 대상을 찾을 때 읽은 만날 시각이다(같은 대상인지 볼 때 쓴다). */
+    record Target(RoomKind kind, Long id, LocalDateTime meetingAt) {}
 
     /** 공고 대기실. round 는 마감 회차(expired_at)라 다시 모집하면 바뀐다. */
     record AnnouncementRoom(Long ownerId, String location, LocalDateTime round) {}
@@ -61,19 +62,20 @@ final class MeetingDirectory {
                 "/meeting?type=INVITATION&id=" + id, invitationMembers(id)));
     }
 
-    /** status=CONFIRMED 이고 from < meeting_at <= until 인 약속. */
+    /** status=CONFIRMED 이고 from < meeting_at <= until 인 약속. (status, meeting_at)·(meeting_at) 색인만 읽고 끝난다. */
     List<Target> confirmedBetween(LocalDateTime from, LocalDateTime until) {
         var out = new ArrayList<Target>();
-        for (Long id : jdbc.queryForList("select cm.post_id from confirmed_meeting cm join post p on p.id = cm.post_id "
-                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.ANNOUNCEMENT, id));
-        for (Long id : jdbc.queryForList("select invitation_id from confirmed_invitation_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.INVITATION, id));
-        for (Long id : jdbc.queryForList("select group_id from confirmed_invitation_group_meeting "
-                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", Long.class, from, until))
-            out.add(new Target(RoomKind.INVITATION_GROUP, id));
+        out.addAll(jdbc.query("select cm.post_id, p.meeting_at from confirmed_meeting cm join post p on p.id = cm.post_id "
+                + "where cm.status = 'CONFIRMED' and p.meeting_at > ? and p.meeting_at <= ?", target(RoomKind.ANNOUNCEMENT), from, until));
+        out.addAll(jdbc.query("select invitation_id, meeting_at from confirmed_invitation_meeting "
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", target(RoomKind.INVITATION), from, until));
+        out.addAll(jdbc.query("select group_id, meeting_at from confirmed_invitation_group_meeting "
+                + "where status = 'CONFIRMED' and meeting_at > ? and meeting_at <= ?", target(RoomKind.INVITATION_GROUP), from, until));
         return out;
+    }
+
+    private static RowMapper<Target> target(RoomKind kind) {
+        return (rs, i) -> new Target(kind, rs.getLong(1), toLocal(rs.getObject(2)));
     }
 
     Optional<AnnouncementRoom> announcementRoom(Long postId) {

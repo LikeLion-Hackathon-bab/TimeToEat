@@ -11,6 +11,7 @@ import com.example.timetoeat.domain.notification.event.NotificationEvents.RoomKi
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -97,12 +98,7 @@ class NotificationTriggerRecorderMeetingTest {
 
     @Test
     void remindersUseTheirOwnTextAndKey() {
-        when(jdbc.queryForList(startsWith("select cm.post_id from confirmed_meeting cm join post p"), eq(Long.class), any(), any()))
-                .thenReturn(List.of(9L));
-        when(jdbc.queryForList(startsWith("select invitation_id from confirmed_invitation_meeting"), eq(Long.class), any(), any()))
-                .thenReturn(List.of(5L));
-        when(jdbc.queryForList(startsWith("select group_id from confirmed_invitation_group_meeting"), eq(Long.class), any(), any()))
-                .thenReturn(List.of());
+        targets();
 
         org.junit.jupiter.api.Assertions.assertEquals(5, recorder.remindUpcoming());
         for (long r : new long[]{1L, 2L, 3L})
@@ -115,5 +111,48 @@ class NotificationTriggerRecorderMeetingTest {
             verify(notifications).notify(r, NotificationType.MEETING_REMINDER, "내일 밥약이 있어요",
                     "내일 12:30 초밥집 밥약이 있어요. 못 가게 되면 미리 알려 주세요.", "/meeting?type=INVITATION&id=5",
                     "MEETING_REMINDER_D1:I:5:" + AT + ":" + r);
+    }
+
+    private void targets() {
+        when(jdbc.query(startsWith("select cm.post_id, p.meeting_at from confirmed_meeting cm join post p"), any(RowMapper.class), any(), any()))
+                .thenReturn(List.of(new MeetingDirectory.Target(RoomKind.ANNOUNCEMENT, 9L, AT)));
+        when(jdbc.query(startsWith("select invitation_id, meeting_at from confirmed_invitation_meeting"), any(RowMapper.class), any(), any()))
+                .thenReturn(List.of(new MeetingDirectory.Target(RoomKind.INVITATION, 5L, AT)));
+        when(jdbc.query(startsWith("select group_id, meeting_at from confirmed_invitation_group_meeting"), any(RowMapper.class), any(), any()))
+                .thenReturn(List.of());
+    }
+
+    /** 모두 확인한 약속은 다음 실행에서 명단·dedup 을 다시 보지 않는다. 만날 시각이 바뀌면 다시 본다. */
+    @Test
+    void reminderSkipsMeetingsAlreadyCheckedUntilTimeChanges() {
+        targets();
+        org.junit.jupiter.api.Assertions.assertEquals(5, recorder.remindUpcoming());
+        clearInvocations(notifications, jdbc);
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, recorder.remindUpcoming());
+        verifyNoInteractions(notifications);
+        verify(jdbc, times(3)).query(anyString(), any(RowMapper.class), any(), any()); // 확정 목록 SQL 3개뿐
+        verifyNoMoreInteractions(jdbc);
+
+        // 같은 공고의 만날 시각이 바뀌면(키가 달라짐) 다시 확인한다
+        when(jdbc.query(startsWith("select cm.post_id, p.meeting_at from confirmed_meeting cm join post p"), any(RowMapper.class), any(), any()))
+                .thenReturn(List.of(new MeetingDirectory.Target(RoomKind.ANNOUNCEMENT, 9L, AT.plusMinutes(10))));
+        org.junit.jupiter.api.Assertions.assertEquals(3, recorder.remindUpcoming());
+    }
+
+    /** 확인 중 예외가 나면 기억하지 않아 다음 실행에서 다시 본다. */
+    @Test
+    void failedReminderIsCheckedAgainNextRun() {
+        targets();
+        doThrow(new RuntimeException("db down")).when(notifications)
+                .notify(eq(2L), eq(NotificationType.MEETING_REMINDER), any(), any(), any(), startsWith("MEETING_REMINDER:I:5:"));
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, recorder::remindUpcoming);
+        doNothing().when(notifications).notify(anyLong(), any(), any(), any(), any(), anyString());
+        clearInvocations(notifications);
+        // 공고(9)는 끝났고 초대(5)만 다시 본다
+        org.junit.jupiter.api.Assertions.assertEquals(2, recorder.remindUpcoming());
+        verify(notifications, times(2)).notify(anyLong(), eq(NotificationType.MEETING_REMINDER), any(), any(),
+                eq("/meeting?type=INVITATION&id=5"), startsWith("MEETING_REMINDER:I:5:"));
+        verifyNoMoreInteractions(notifications);
     }
 }
