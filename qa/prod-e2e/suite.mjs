@@ -379,8 +379,9 @@ async function run() {
     for (const [p, q] of [[A, '강남역'], [B, '역삼역']]) {
       const list = await searchPlace(p, q);
       ev.note(p.label, q, '검색 결과', await list.getByRole('button').count() + '개');
-      // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어 앞 두 글자가 든 결과를 고른다
-      const hit = list.getByRole('button').filter({ hasText: q.slice(0, 2) });
+      // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어가 그대로 든 결과를 고른다
+      // (앞 두 글자만 보면 강남역의 지번 주소 '역삼동'이 '역삼'에 걸려 강남역을 또 누른다)
+      const hit = list.getByRole('button').filter({ hasText: q });
       await ((await hit.count()) ? hit : list.getByRole('button')).first().click(); await sleep(1500);
     }
     await sleep(1500); await ev.shot(C, 'candidates');
@@ -415,16 +416,16 @@ async function run() {
     const texts = []; for (const p of all) texts.push(await bodyText(p));
     ev.note('A 내 밥약', texts[0].slice(0, 160));
     expect(texts.every(t => /강남/.test(t)), '세 사람 내 밥약에 강남 약속', texts.map(t => t.slice(0, 60)));
-    const conf = await waitNoti(B, /식사 약속이 확정됐어요/, 30000); ev.note('B 확정 알림', conf ? '있음' : '없음');
-    expect(conf, '참여자 알림에 "식사 약속이 확정됐어요"', '없음');
+    const conf = await waitNoti(B, /(식사 약속|밥약)이 확정됐어요/, 30000); ev.note('B 확정 알림', conf ? '있음' : '없음');
+    expect(conf, '참여자 알림에 "밥약이 확정됐어요"', '없음');
   });
-  await T('P12', '약속 전 알림: 1시간 안 약속 → "곧 식사 약속이 있어요"(1분 주기 스케줄러)', all, async ev => {
+  await T('P12', '약속 전 알림: 1시간 안 약속 → "곧 밥약이 있어요"(1분 주기 스케줄러)', all, async ev => {
     if (stage !== 'finish') skip('확정 실패');
     ev.note('공고 시각', meetAt);
     const got = [];
-    for (const p of all) { const l = await waitNoti(p, /곧 식사 약속이 있어요/, p === A ? 180000 : 30000); got.push(!!l); if (l) await ev.shot(p, 'reminder-' + p.label); }
+    for (const p of all) { const l = await waitNoti(p, /곧 (식사 약속|밥약)이 있어요/, p === A ? 180000 : 30000); got.push(!!l); if (l) await ev.shot(p, 'reminder-' + p.label); }
     ev.note('받은 사람', JSON.stringify(got));
-    expect(got.every(Boolean), '세 사람 모두 "곧 식사 약속이 있어요"', got);
+    expect(got.every(Boolean), '세 사람 모두 "곧 밥약이 있어요"', got);
   });
 
   // 5. 초대: A → B 초대장, B 수락 → 두 사람 초대 대기실 → 날짜·시간·장소·메뉴·식당 → 확정
