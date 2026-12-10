@@ -132,6 +132,9 @@ async function demoLogin(p, account) {
 }
 
 const nextBtn = p => p.getByRole('button', { name: /^다음(\s|$)/ });
+// 경로가 바뀌어도 다음 화면 조각을 받는 동안 앞 화면이 그대로 보인다(지연 로딩).
+// 그때 "다음"을 누르면 앞 화면 버튼이 눌린다. 화면 제목이 바뀐 걸 보고 누른다.
+const onScreen = (p, title) => p.getByRole('heading', { name: title }).first().waitFor({ timeout: 30000 });
 async function onboard(p, name) {
   const step = (...a) => console.log('  가입', p.label, ...a);
   await p.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
@@ -141,24 +144,19 @@ async function onboard(p, name) {
     await p.getByRole('button', { name: '동의하고 시작하기' }).click();
     await p.waitForURL(u => new URL(u).pathname === '/onboarding');
   }
+  await onScreen(p, /프로필을 만들어/);
   step('프로필', safePath(p));
   await p.getByPlaceholder(/^이름을 입력해 ?주세요\.$/).fill(name);
   const chooser = p.waitForEvent('filechooser');
   await p.getByRole('button', { name: '앨범에서 사진 선택' }).click();
   await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: makePng(240, 240, name.length) });
   await nextBtn(p).click(); await p.waitForURL(BASE + '/prefer-menu');
+  await onScreen(p, /좋아하는 메뉴/);
   step('좋아하는 음식');
   await p.getByText('한식', { exact: true }).first().click();
   await nextBtn(p).click(); await p.waitForURL(BASE + '/allergic-menu');
+  await onScreen(p, /알레르기나 못 먹는/);
   step('알레르기');
-  await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  // 저장 직전 상태(이름은 길이만): 이름이 비면 앱은 저장하지 않고 /onboarding 으로 돌려보낸다
-  step('저장 전', await p.evaluate(() => {
-    let d = null; try { d = JSON.parse(sessionStorage.getItem('register-draft') || 'null'); } catch {}
-    let tok = false; try { tok = !!JSON.parse(localStorage.getItem('auth-storage') || '{}').state?.accessToken; } catch {}
-    const v = d && (d.value || d);
-    return JSON.stringify({ draft: !!d, nameLen: v && typeof v.userName === 'string' ? v.userName.length : null, liked: v && v.likedCodes ? v.likedCodes.length : null, photo: v ? !!v.hadPhoto : null, token: tok });
-  }).catch(e => 'read fail ' + String(e).slice(0, 80)));
   await nextBtn(p).click();
   // 눌린 뒤 5초 동안 뜨는 안내 문구를 모은다(토스트는 3초 뒤 사라진다)
   const seen = new Set();
