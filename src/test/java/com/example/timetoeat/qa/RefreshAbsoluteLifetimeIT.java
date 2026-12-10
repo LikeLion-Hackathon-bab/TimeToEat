@@ -23,7 +23,7 @@ class RefreshAbsoluteLifetimeIT extends QaIntegrationSupport {
 
     private String loginAged(long memberId, int days) {
         String token = jwtService.issueForMember(memberId).getRefreshToken();
-        jdbc.update("update refresh_token set created_at=? where token=?", LocalDateTime.now().minusDays(days), token);
+        jdbc.update("update refresh_token set created_at=? where token_hash = sha2(?, 256)", LocalDateTime.now().minusDays(days), token);
         return token;
     }
 

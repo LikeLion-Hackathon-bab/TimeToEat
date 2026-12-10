@@ -41,11 +41,12 @@ public class JwtService {
     @org.springframework.beans.factory.annotation.Value("${jwt.refresh-absolute-lifetime-days:30}")
     private long absoluteLifetimeDays = 30;
     /**
-     * refresh 토큰 원문도 DB 에 남길지(#653). 1단계는 true: 이전 버전 서버가 겹치기 배포 중 원문으로 행을 찾는다.
-     * 2단계에서 false 로 바꿔 해시만 남긴다. 읽을 때는 이 값과 상관없이 원문·해시 둘 다 본다.
+     * refresh 토큰 원문도 DB 에 남길지(#653). 1단계는 true 였다: 이전 버전 서버가 겹치기 배포 중 원문으로 행을 찾았다.
+     * 2단계부터 false: 해시와 암호문만 남긴다. 1단계 서버도 해시로 찾으므로 겹치기 배포 중에도 된다.
+     * 읽을 때는 이 값과 상관없이 원문·해시 둘 다 본다(원문이 남은 행은 2단계 SQL 이 비운다).
      */
-    @org.springframework.beans.factory.annotation.Value("${jwt.refresh-keep-raw-token:true}")
-    private boolean keepRawToken = true;
+    @org.springframework.beans.factory.annotation.Value("${jwt.refresh-keep-raw-token:false}")
+    private boolean keepRawToken = false;
 
     @Transactional
     public TokenDto doTokenGenerationProcess(CustomOauth2User principal) {
