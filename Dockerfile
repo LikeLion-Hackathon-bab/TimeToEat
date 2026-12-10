@@ -9,4 +9,9 @@ COPY build/libs/*.jar app.jar
 
 USER 10001:10001
 
+# JVM 기본값. 운영 compose 가 JAVA_TOOL_OPTIONS 를 주면 이 줄 전체가 그 값으로 바뀐다(합쳐지지 않는다).
+# 그래서 운영 compose 값에도 -XX:+ExitOnOutOfMemoryError 를 넣어야 한다.
+# ExitOnOutOfMemoryError: OOM 이 나면 반쯤 고장 난 채 남지 않고 바로 끝나서 restart 정책이 다시 띄운다(RS-3).
+ENV JAVA_TOOL_OPTIONS="-Xms256m -Xmx640m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"
+
 ENTRYPOINT ["java", "-jar", "app.jar"]
