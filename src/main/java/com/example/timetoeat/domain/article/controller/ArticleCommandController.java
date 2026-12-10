@@ -18,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import com.example.timetoeat.global.auth.LoginMemberId;
+import com.example.timetoeat.global.ratelimit.ActionLimiter;
+import com.example.timetoeat.global.ratelimit.ActionType;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -33,6 +35,7 @@ public class ArticleCommandController {
 
     private final ArticleCommandService articleCommandService;
     private final com.example.timetoeat.domain.article.service.ArticleEditService articleEditService;
+    private final ActionLimiter actionLimiter;
 
     // 게시글 업로드
     @PostMapping
@@ -157,6 +160,14 @@ public class ArticleCommandController {
             String idempotencyKey
     ) {
 
+        // 같은 키로 다시 보낸 요청은 횟수를 세지 않고 처음 댓글을 돌려준다(다른 글·부모면 422)
+        if (idempotencyKey != null) {
+            var replay = articleCommandService.findCommentReplay(meId, idempotencyKey, articleId,
+                    createCommentRequest.getParentCommentId());
+            if (replay.isPresent()) return ResponseEntity.status(HttpStatus.CREATED).body(replay.get());
+        }
+        // 댓글마다 글쓴이에게 알림이 간다. 회원마다 1분 20개·24시간 300개까지(429 COMMENT_TOO_MANY)
+        actionLimiter.check(ActionType.COMMENT, meId);
         Long id;
         try {
             id = articleCommandService.addComment(articleId, meId, createCommentRequest, idempotencyKey);
