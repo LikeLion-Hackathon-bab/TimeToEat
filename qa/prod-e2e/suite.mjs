@@ -105,9 +105,13 @@ async function newPage(label) {
     console.log('NET', label, m, where(u), res.status()); });
   p.on('request', rq => { if (rq.method() === 'GET') return; let u; try { u = new URL(rq.url()); } catch { return; }
     if (u.pathname.endsWith('/auth/demo-login')) return; console.log('REQ', label, rq.method(), kind(u) ? where(u) : u.pathname); });
+  // 카카오 지도 SDK·타일 응답(주소에 앱 키가 있어 호스트·경로만)
+  p.on('response', res => { let u; try { u = new URL(res.url()); } catch { return; } if (!/kakao\.com$|daumcdn\.net$/.test(u.hostname)) return;
+    if (/\/sdk\.js$|\/libs\//.test(u.pathname) || res.status() >= 400) console.log('KAKAO', label, res.status(), u.hostname + u.pathname); });
   p.on('requestfailed', rq => { let u; try { u = new URL(rq.url()); } catch { return; }
     console.log('NET FAIL', label, rq.method(), kind(u) ? where(u) : u.pathname, (rq.failure() || {}).errorText || ''); });
   p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', label, m.text().replace(/[?#][^\s'"]*/g, '?…').slice(0, 200)); });
+  p.on('framenavigated', fr => { if (fr === p.mainFrame()) { try { console.log('NAV', label, new URL(fr.url()).pathname); } catch {} } });
   p.on('websocket', ws => ws.on('framereceived', ev => { const raw = String(ev.payload); if (raw.startsWith('44')) console.log('WS refused', label, raw.slice(0, 160)); }));
   p.setDefaultTimeout(20000);
   const goto0 = p.goto.bind(p);
@@ -131,6 +135,9 @@ async function demoLogin(p, account) {
 }
 
 const nextBtn = p => p.getByRole('button', { name: /^다음(\s|$)/ });
+// 경로가 바뀌어도 다음 화면 조각을 받는 동안 앞 화면이 그대로 보인다(지연 로딩).
+// 그때 "다음"을 누르면 앞 화면 버튼이 눌린다. 화면 제목이 바뀐 걸 보고 누른다.
+const onScreen = (p, title) => p.getByRole('heading', { name: title }).first().waitFor({ timeout: 30000 });
 async function onboard(p, name) {
   const step = (...a) => console.log('  가입', p.label, ...a);
   await p.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
@@ -140,18 +147,28 @@ async function onboard(p, name) {
     await p.getByRole('button', { name: '동의하고 시작하기' }).click();
     await p.waitForURL(u => new URL(u).pathname === '/onboarding');
   }
+  await onScreen(p, /프로필을 만들어/);
   step('프로필', safePath(p));
   await p.getByPlaceholder(/^이름을 입력해 ?주세요\.$/).fill(name);
   const chooser = p.waitForEvent('filechooser');
   await p.getByRole('button', { name: '앨범에서 사진 선택' }).click();
   await (await chooser).setFiles({ name: 'me.png', mimeType: 'image/png', buffer: makePng(240, 240, name.length) });
   await nextBtn(p).click(); await p.waitForURL(BASE + '/prefer-menu');
+  await onScreen(p, /좋아하는 메뉴/);
   step('좋아하는 음식');
   await p.getByText('한식', { exact: true }).first().click();
   await nextBtn(p).click(); await p.waitForURL(BASE + '/allergic-menu');
+  await onScreen(p, /알레르기나 못 먹는/);
   step('알레르기');
-  await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await nextBtn(p).click(); await p.waitForURL(BASE + '/finish-register');
+  await nextBtn(p).click();
+  // 눌린 뒤 5초 동안 뜨는 안내 문구를 모은다(토스트는 3초 뒤 사라진다)
+  const seen = new Set();
+  for (let i = 0; i < 10 && new URL(p.url()).pathname === '/allergic-menu'; i++) {
+    const live = await p.locator('[role=alert],[role=status],[aria-live]').evaluateAll(els => els.map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean)).catch(() => []);
+    live.forEach(t => seen.add(t.slice(0, 80))); await sleep(500);
+  }
+  if (seen.size) step('누른 뒤 안내', [...seen].join(' · '));
+  await p.waitForURL(BASE + '/finish-register');
   step('가입 완료');
   await shot(p, 'onboard-finish-' + p.label);
   await p.getByText(/^(먼저 둘러볼게요|친구 추가하러 가기)$/).first().click();
@@ -166,6 +183,21 @@ async function waitNoti(p, re, ms = 60000) {
   const end = Date.now() + ms; let labels = [];
   while (Date.now() < end) { labels = await notiLabels(p); if (labels.some(l => re.test(l))) return labels; await sleep(5000); }
   return null;
+}
+// 카카오 지도 SDK 를 다 받기 전에 검색하면 "지도를 불러오는 중이에요" 안내만 뜬다. 사람처럼 잠시 뒤 다시 검색한다.
+async function searchPlace(p, q, ms = 30000) {
+  const s = p.getByPlaceholder('장소 검색하기'); const list = p.getByRole('list', { name: '장소 검색 결과' });
+  await s.fill(q);
+  const end = Date.now() + ms;
+  for (let i = 0; ; i++) {
+    await s.press('Enter');
+    if (await list.waitFor({ timeout: 4000 }).then(() => true, () => false)) { if (i) console.log('  장소 검색', p.label, q, (i + 1) + '번째에 결과'); return list; }
+    if (Date.now() > end) {
+      const k = await p.evaluate(() => ({ kakao: typeof window.kakao, maps: !!(window.kakao && window.kakao.maps), services: !!(window.kakao && window.kakao.maps && window.kakao.maps.services), sdk: [...document.scripts].filter(x => /dapi\.kakao\.com/.test(x.src)).length })).catch(() => null);
+      throw new Error('장소 검색 결과 없음(' + q + ', ' + (i + 1) + '번 검색, 지도 SDK ' + JSON.stringify(k) + ')');
+    }
+    await s.fill(q);
+  }
 }
 const stageBtn = p => p.getByRole('button', { name: STAGE_BTN });
 async function ready(room, next) {
@@ -196,14 +228,20 @@ async function run() {
 
   // 2. 친구 요청·수락(회원 검색 → 요청 → 받은 요청함에서 수락)
   const friended = await T('P02', '친구 찾기 → 친구 요청 → 받은 사람이 수락 → 양쪽 친구', [A, B, C], async ev => {
+    // 시연 회원끼리는 서버가 처음부터 친구로 본다(FriendDirectory.exactFriendIds 의 시연 회원 규칙).
+    // 그래서 요청·수락은 시연 회원끼리 시험할 수 없다. 둘 다 이미 친구면 친구 목록만 확인한다.
+    let already = 0;
     for (const [to, page] of [[B, A], [C, A]]) {
       const who = nameOf(to);
       await page.goto(BASE + '/members/search');
-      await page.getByPlaceholder('닉네임 2자 이상').fill(who);
-      const send = page.getByRole('button', { name: who + '님에게 친구 요청' });
+      await page.getByPlaceholder(/^(닉네임|이름) 2자 이상$/).fill(who);
+      const send = page.getByRole('button', { name: who + '님에게 친구 요청', exact: true });
       const friend = page.getByRole('listitem').filter({ hasText: who }).getByText('친구', { exact: true });
-      await send.or(friend).first().waitFor({ timeout: 15000 });
-      if (await friend.count()) { ev.note(who, '이미 친구(앞 실행 데이터)'); continue; }
+      // 요청 버튼이 있으면 보낸다. "친구" 글자는 같은 줄의 다른 칸에도 있을 수 있어 버튼이 끝내 없을 때만 이미 친구로 본다
+      const canSend = await send.first().waitFor({ timeout: 15000 }).then(() => true, () => false);
+      if (!canSend) {
+        if (!(await friend.count())) throw new Error(who + ' 검색 결과에 친구 요청 버튼도 친구 표시도 없음'); ev.note(who, '이미 친구(앞 실행 데이터)'); console.log('  친구', page.label, '→', to.label, '요청 버튼 없음, 이미 친구로 봄'); already++; continue;
+      }
       await send.first().click();
       await page.getByText('친구 요청을 보냈어요.').first().waitFor({ timeout: 10000 });
       await ev.shot(page, 'sent-' + to.label);
@@ -216,9 +254,11 @@ async function run() {
       await ev.shot(to, 'accepted-' + to.label);
       expect(labels, to.label + ' 알림에 "친구 요청이 왔어요"', '없음');
     }
-    const acc = await waitNoti(A, /친구가 됐어요/, 30000);
-    ev.note('보낸 사람 알림 "친구가 됐어요"', acc ? '있음' : '없음'); await ev.shot(A, 'noti-friend');
-    expect(acc, '보낸 사람 알림에 "친구가 됐어요"', '없음');
+    if (already < 2) {
+      const acc = await waitNoti(A, /친구가 됐어요/, 30000);
+      ev.note('보낸 사람 알림 "친구가 됐어요"', acc ? '있음' : '없음'); await ev.shot(A, 'noti-friend');
+      expect(acc, '보낸 사람 알림에 "친구가 됐어요"', '없음');
+    } else { ev.note('시연 회원은 처음부터 서로 친구(설계). 요청·수락 흐름은 이 계정들로 시험 못 함'); console.log('  친구 요청·수락은 시연 회원끼리 시험 불가(처음부터 친구)'); }
     // 초대장 탭 친구 목록에 두 사람
     await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
     for (const to of [B, C]) await A.getByText(nameOf(to), { exact: true }).first().waitFor({ timeout: 10000 });
@@ -337,10 +377,11 @@ async function run() {
     if (!stage) skip('대기실 없음');
     await ready(all, 'location'); stage = 'location';
     for (const [p, q] of [[A, '강남역'], [B, '역삼역']]) {
-      const s = p.getByPlaceholder('장소 검색하기'); await s.fill(q); await s.press('Enter');
-      const list = p.getByRole('list', { name: '장소 검색 결과' }); await list.waitFor({ timeout: 15000 });
+      const list = await searchPlace(p, q);
       ev.note(p.label, q, '검색 결과', await list.getByRole('button').count() + '개');
-      await list.getByRole('button').first().click(); await sleep(1500);
+      // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어 앞 두 글자가 든 결과를 고른다
+      const hit = list.getByRole('button').filter({ hasText: q.slice(0, 2) });
+      await ((await hit.count()) ? hit : list.getByRole('button')).first().click(); await sleep(1500);
     }
     await sleep(1500); await ev.shot(C, 'candidates');
     const t = await bodyText(C); ev.note('C 화면', t.slice(0, 160));
@@ -365,7 +406,7 @@ async function run() {
     const first = (await card.first().innerText()).trim(); ev.note('고른 식당', first);
     for (const p of all) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
     await ready(all, 'finish');
-    for (const p of all) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    for (const p of all) await p.getByText(/약속이 확정되었어요|밥약이 확정됐어요/).first().waitFor({ timeout: 20000 });
     await ev.shot(A, 'finish'); stage = 'finish';
   });
   await T('P11', '완료 → 내 밥약에서 확인하기 → 세 사람 내 밥약에 같은 약속', all, async ev => {
@@ -392,7 +433,8 @@ async function run() {
     if (!friended) skip('P02 친구 맺기 실패');
     await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
     const s = A.getByPlaceholder('친구 검색하기'); await s.fill(nameOf(B)); await s.press('Enter');
-    await A.locator('a[href^="/send-invitation/"]').filter({ hasText: nameOf(B) }).first().click();
+    // 초대장 링크는 아이콘만 있고 이름은 aria-label("QA서연에게 초대장 보내기")에 있다
+    await A.getByRole('link', { name: new RegExp(nameOf(B) + '.*초대장 보내기') }).first().click();
     await A.waitForURL(/send-invitation/);
     { const d = A.getByRole('button', { name: /^초대장 디자인 \d+(로 바꾸기)?$/ }); if (await appears(d, 5000)) await d.first().click(); }
     await A.getByText('메시지 문구 수정하기').click(); const inp = A.locator('input[type=text]').last(); await inp.fill(TAG + ' 밥 먹을래요?'); await inp.press('Enter');
@@ -431,8 +473,7 @@ async function run() {
     }
     await sleep(800); await ev.shot(A, 'time');
     await ready(pair, 'location');
-    const s = A.getByPlaceholder('장소 검색하기'); await s.fill('강남역'); await s.press('Enter');
-    await A.getByRole('list', { name: '장소 검색 결과' }).getByRole('button').first().click(); await sleep(1500);
+    await (await searchPlace(A, '강남역')).getByRole('button').first().click(); await sleep(1500);
     await ready(pair, 'location-vote');
     for (const p of pair) await p.locator('div.cursor-pointer').filter({ hasText: /강남/ }).first().click();
     await ready(pair, 'exclude-menu'); await ready(pair, 'menu'); await sleep(1500);
@@ -443,7 +484,7 @@ async function run() {
     const first = (await card.first().innerText()).trim(); ev.note('식당', first);
     for (const p of pair) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
     await ready(pair, 'finish');
-    for (const p of pair) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    for (const p of pair) await p.getByText(/약속이 확정되었어요|밥약이 확정됐어요/).first().waitFor({ timeout: 20000 });
     await ev.shot(A, 'invite-finish');
     for (const p of pair) { await p.goto(BASE + '/meeting'); await sleep(2000); }
     const t = await bodyText(B); ev.note('B 내 밥약', t.slice(0, 160)); await ev.shot(B, 'invite-meeting');
