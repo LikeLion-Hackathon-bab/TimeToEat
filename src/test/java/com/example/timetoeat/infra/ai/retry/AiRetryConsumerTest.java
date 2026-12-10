@@ -54,6 +54,6 @@ class AiRetryConsumerTest {
     void transientFailureIsRethrownForRedelivery() throws Exception {
         doThrow(new IllegalStateException("down"))
                 .when(runner).inferAndSave(anyLong(), anyLong(), anyString(), any());
-        assertThrows(IllegalStateException.class, () -> consumer.consume(msg("https://cdn.example.invalid/a.jpg")));
+        assertThrows(AiRetryFailedException.class, () -> consumer.consume(msg("https://cdn.example.invalid/a.jpg")));
     }
 }
