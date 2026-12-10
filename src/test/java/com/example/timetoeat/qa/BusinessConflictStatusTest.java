@@ -39,7 +39,7 @@ class BusinessConflictStatusTest {
                 mock(com.example.timetoeat.domain.subscription.adap.out.persistence.SubscriptionRepository.class), posts,
                 mock(com.example.timetoeat.domain.participation.adap.out.persistence.ParticipationRepository.class),
                 mock(com.example.timetoeat.domain.participation.request.JoinRequestRepository.class),
-                java.time.Clock.systemDefaultZone(), members);
+                java.time.Clock.systemDefaultZone(), members, mock(com.example.timetoeat.domain.block.service.BlockQueryService.class));
 
         assertThatThrownBy(() -> service.subscribe(new MemberId(1L), new PostId(2L)))
                 .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
