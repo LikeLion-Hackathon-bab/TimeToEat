@@ -18,7 +18,10 @@ import java.util.Objects;
         indexes = {
                 @Index(name = "idx_comment_article", columnList = "article_id"),
                 @Index(name = "idx_comment_parent",  columnList = "parent_id")
-        })
+        },
+        // 같은 사람의 같은 작성 요청(Idempotency-Key)은 한 번만 저장한다. 키가 없는 댓글(NULL)은 여러 건이어도 된다.
+        uniqueConstraints = @UniqueConstraint(name = "uk_comment_author_idempotency_key",
+                columnNames = {"author_id", "idempotency_key"}))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class ArticleComment extends BaseTimeEntity {
 
@@ -55,12 +58,18 @@ public class ArticleComment extends BaseTimeEntity {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    /** 작성 요청의 Idempotency-Key. 응답을 못 받은 앱이 다시 보내도 댓글이 하나만 생기게 한다. 없으면 NULL. */
+    @Column(name = "idempotency_key", length = 64)
+    private String idempotencyKey;
+
     @Builder
-    private ArticleComment(MemberEntity author, Article article, ArticleComment parentComment, String content) {
+    private ArticleComment(MemberEntity author, Article article, ArticleComment parentComment, String content,
+                           String idempotencyKey) {
         this.author = Objects.requireNonNull(author, "author must not be null");
         this.article = Objects.requireNonNull(article, "article must not be null");
         this.parentComment = parentComment;
         this.content = Objects.requireNonNull(content, "content must not be null");
+        this.idempotencyKey = idempotencyKey; // 선택값
     }
 
     // 본인 댓글인지

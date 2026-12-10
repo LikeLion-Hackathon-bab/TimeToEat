@@ -22,6 +22,8 @@ public enum ArticleErrorCode implements BaseError {
     COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "댓글을 찾을 수 없습니다."),
     PARENT_COMMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "부모 댓글을 찾을 수 없습니다."),
     PARENT_COMMENT_NOT_IN_ARTICLE(HttpStatus.FORBIDDEN, "부모 댓글이 해당 게시글에 속하지 않습니다."),
+    // 같은 Idempotency-Key 를 다른 글·다른 부모 댓글에 다시 썼다. 앱은 키를 버리고 새 키로 보내면 된다.
+    COMMENT_IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "다른 댓글에 쓴 요청 값입니다. 화면을 새로 고친 뒤 다시 시도해 주세요."),
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     NO_PERMISSION(HttpStatus.FORBIDDEN, "권한이 없습니다."),
     INVALID_MEAL_CANDIDATE(HttpStatus.BAD_REQUEST, "고를 수 없는 메뉴입니다."),
