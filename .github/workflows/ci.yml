@@ -37,7 +37,20 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      # Gradle 의존성·래퍼 캐시(actions/cache, MIT). build.gradle 이 바뀌어 같은 키가 없으면
+      # restore-keys 로 가장 최근 캐시에서 시작해 바뀐 의존성만 받는다(#640). 저장은 이 job 만 한다.
+      - name: Gradle cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/modules-2.lock
+            !~/.gradle/caches/modules-2/gc.properties
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/*.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Grant Execute permission for gradlew
         run: chmod +x gradlew
@@ -136,7 +149,19 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      # build job 이 저장한 Gradle 캐시를 읽기만 한다(같은 키를 여러 job 이 동시에 저장하지 않게)
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/modules-2.lock
+            !~/.gradle/caches/modules-2/gc.properties
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/*.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Grant Execute permission for gradlew
         run: chmod +x gradlew
@@ -189,7 +214,19 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      # build job 이 저장한 Gradle 캐시를 읽기만 한다(같은 키를 여러 job 이 동시에 저장하지 않게)
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            !~/.gradle/caches/modules-2/modules-2.lock
+            !~/.gradle/caches/modules-2/gc.properties
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/*.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Download coverage data
         uses: actions/download-artifact@v7
