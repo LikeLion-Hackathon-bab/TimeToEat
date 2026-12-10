@@ -10,6 +10,8 @@ name: Server ops
 #                       병합 전 파일도 미리 넣을 수 있고(migrate.sh 는 없는 파일을 건너뜀), 이미 있으면 건너뛰고, 바꾸기 전 ORDER.bak-<시각> 을 남긴다
 #   cdn-upload        : 서버 코드의 ops/cdn/<묶음>/ 파일을 미디어 버킷에 올린다(sql 대신 bundle 입력). menu/p/*.avif|webp 먼저, categories.json 마지막.
 #                       사진은 새 이름이라 오래 캐시, categories.json 은 5분. 서버 역할(media-put)로 올리고 HEAD 로 확인한다
+#   infra-limits      : 서버 코드의 ops/server/infra-limits.sh 를 돌린다. Caddy 결과 저장 차단에 그룹 초대 경로, Redis·RabbitMQ 메모리 한도,
+#                       컨테이너 메모리 한도, MySQL 느린 쿼리 기록. 지금 실행 중인 것에 바로 반영하고 다시 만들지 않는다
 #   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
 #                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
 on:
@@ -19,7 +21,7 @@ on:
         description: 할 일
         required: true
         type: choice
-        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add, cdn-upload]
+        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add, cdn-upload, infra-limits]
       bundle:
         description: cdn-upload 때만. ops/cdn 아래 폴더 이름(예 menu-photo-v5)
         required: false
@@ -170,6 +172,12 @@ jobs:
           fi
           f=$(cd "$D" && find menu -type f -name "*.avif" | sort | head -n1)
           aws s3api head-object --bucket "$B" --key "$f" --query "[ContentType,CacheControl,ContentLength]" --output text || echo "head-object 확인 못 함(읽기 권한 없음일 수 있음), 업로드는 끝남"
+          ' ;;
+            infra-limits)
+              body='
+          S=src/timetoeat/ops/server/infra-limits.sh
+          [ -f "$S" ] || { echo "서버 코드에 없음: $S (main 병합·배포 뒤 실행)"; exit 1; }
+          bash "$S"
           ' ;;
             backup-stop)
               body='
