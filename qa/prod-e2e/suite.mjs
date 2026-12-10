@@ -228,16 +228,19 @@ async function run() {
 
   // 2. 친구 요청·수락(회원 검색 → 요청 → 받은 요청함에서 수락)
   const friended = await T('P02', '친구 찾기 → 친구 요청 → 받은 사람이 수락 → 양쪽 친구', [A, B, C], async ev => {
+    // 시연 회원끼리는 서버가 처음부터 친구로 본다(FriendDirectory.exactFriendIds 의 시연 회원 규칙).
+    // 그래서 요청·수락은 시연 회원끼리 시험할 수 없다. 둘 다 이미 친구면 친구 목록만 확인한다.
+    let already = 0;
     for (const [to, page] of [[B, A], [C, A]]) {
       const who = nameOf(to);
       await page.goto(BASE + '/members/search');
       await page.getByPlaceholder(/^(닉네임|이름) 2자 이상$/).fill(who);
-      const send = page.getByRole('button', { name: who + '님에게 친구 요청' });
+      const send = page.getByRole('button', { name: who + '님에게 친구 요청', exact: true });
       const friend = page.getByRole('listitem').filter({ hasText: who }).getByText('친구', { exact: true });
       // 요청 버튼이 있으면 보낸다. "친구" 글자는 같은 줄의 다른 칸에도 있을 수 있어 버튼이 끝내 없을 때만 이미 친구로 본다
       const canSend = await send.first().waitFor({ timeout: 15000 }).then(() => true, () => false);
       if (!canSend) {
-        if (!(await friend.count())) throw new Error(who + ' 검색 결과에 친구 요청 버튼도 친구 표시도 없음'); ev.note(who, '이미 친구(앞 실행 데이터)'); console.log('  친구', page.label, '→', to.label, '요청 버튼 없음, 이미 친구로 봄'); continue;
+        if (!(await friend.count())) throw new Error(who + ' 검색 결과에 친구 요청 버튼도 친구 표시도 없음'); ev.note(who, '이미 친구(앞 실행 데이터)'); console.log('  친구', page.label, '→', to.label, '요청 버튼 없음, 이미 친구로 봄'); already++; continue;
       }
       await send.first().click();
       await page.getByText('친구 요청을 보냈어요.').first().waitFor({ timeout: 10000 });
@@ -251,9 +254,11 @@ async function run() {
       await ev.shot(to, 'accepted-' + to.label);
       expect(labels, to.label + ' 알림에 "친구 요청이 왔어요"', '없음');
     }
-    const acc = await waitNoti(A, /친구가 됐어요/, 30000);
-    ev.note('보낸 사람 알림 "친구가 됐어요"', acc ? '있음' : '없음'); await ev.shot(A, 'noti-friend');
-    expect(acc, '보낸 사람 알림에 "친구가 됐어요"', '없음');
+    if (already < 2) {
+      const acc = await waitNoti(A, /친구가 됐어요/, 30000);
+      ev.note('보낸 사람 알림 "친구가 됐어요"', acc ? '있음' : '없음'); await ev.shot(A, 'noti-friend');
+      expect(acc, '보낸 사람 알림에 "친구가 됐어요"', '없음');
+    } else { ev.note('시연 회원은 처음부터 서로 친구(설계). 요청·수락 흐름은 이 계정들로 시험 못 함'); console.log('  친구 요청·수락은 시연 회원끼리 시험 불가(처음부터 친구)'); }
     // 초대장 탭 친구 목록에 두 사람
     await A.goto(BASE + '/matching'); await A.getByText('초대장', { exact: true }).first().click();
     for (const to of [B, C]) await A.getByText(nameOf(to), { exact: true }).first().waitFor({ timeout: 10000 });
@@ -374,7 +379,9 @@ async function run() {
     for (const [p, q] of [[A, '강남역'], [B, '역삼역']]) {
       const list = await searchPlace(p, q);
       ev.note(p.label, q, '검색 결과', await list.getByRole('button').count() + '개');
-      await list.getByRole('button').first().click(); await sleep(1500);
+      // 가까운 순이라 첫 결과가 검색어와 다른 곳일 수 있다. 검색어 앞 두 글자가 든 결과를 고른다
+      const hit = list.getByRole('button').filter({ hasText: q.slice(0, 2) });
+      await ((await hit.count()) ? hit : list.getByRole('button')).first().click(); await sleep(1500);
     }
     await sleep(1500); await ev.shot(C, 'candidates');
     const t = await bodyText(C); ev.note('C 화면', t.slice(0, 160));
@@ -399,7 +406,7 @@ async function run() {
     const first = (await card.first().innerText()).trim(); ev.note('고른 식당', first);
     for (const p of all) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
     await ready(all, 'finish');
-    for (const p of all) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    for (const p of all) await p.getByText(/약속이 확정되었어요|밥약이 확정됐어요/).first().waitFor({ timeout: 20000 });
     await ev.shot(A, 'finish'); stage = 'finish';
   });
   await T('P11', '완료 → 내 밥약에서 확인하기 → 세 사람 내 밥약에 같은 약속', all, async ev => {
@@ -476,7 +483,7 @@ async function run() {
     const first = (await card.first().innerText()).trim(); ev.note('식당', first);
     for (const p of pair) await p.locator('button[aria-pressed].line-clamp-2').filter({ hasText: first }).first().click();
     await ready(pair, 'finish');
-    for (const p of pair) await p.getByText('약속이 확정되었어요', { exact: false }).waitFor({ timeout: 20000 });
+    for (const p of pair) await p.getByText(/약속이 확정되었어요|밥약이 확정됐어요/).first().waitFor({ timeout: 20000 });
     await ev.shot(A, 'invite-finish');
     for (const p of pair) { await p.goto(BASE + '/meeting'); await sleep(2000); }
     const t = await bodyText(B); ev.note('B 내 밥약', t.slice(0, 160)); await ev.shot(B, 'invite-meeting');
