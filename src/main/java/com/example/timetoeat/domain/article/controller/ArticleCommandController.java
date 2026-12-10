@@ -150,10 +150,22 @@ public class ArticleCommandController {
     public ResponseEntity<Long> addComment(
             @PathVariable @Positive Long articleId,
             @Valid @RequestBody CreateCommentRequest createCommentRequest,
-            @LoginMemberId Long meId
+            @LoginMemberId Long meId,
+            // 선택. 글쓰기와 같은 형식. 응답을 못 받아 다시 보낼 때 같은 값을 보내면 댓글이 하나만 생긴다.
+            @RequestHeader(value = IDEMPOTENCY_KEY, required = false)
+            @Pattern(regexp = CreateArticleRequest.IDEMPOTENCY_KEY_PATTERN, message = "Idempotency-Key 형식이 올바르지 않습니다.")
+            String idempotencyKey
     ) {
 
-        Long id = articleCommandService.addComment(articleId, meId, createCommentRequest);
+        Long id;
+        try {
+            id = articleCommandService.addComment(articleId, meId, createCommentRequest, idempotencyKey);
+        } catch (DataIntegrityViolationException e) {
+            // 같은 키의 요청이 동시에 와서 늦은 쪽이 유일 키에 걸렸다. 먼저 저장된 댓글을 돌려준다(다른 글·부모면 422).
+            if (idempotencyKey == null) throw e;
+            id = articleCommandService.findCommentReplay(meId, idempotencyKey, articleId,
+                    createCommentRequest.getParentCommentId()).orElseThrow(() -> e);
+        }
 
         return ResponseEntity.status(HttpStatus.CREATED).body(id);
     }
