@@ -4,7 +4,7 @@
 #   jvm-oom       : application 의 JAVA_TOOL_OPTIONS 에 -XX:+ExitOnOutOfMemoryError 를 더한다.
 #                   메모리가 모자라 반쯤 죽은 채로 남지 않고 끝나서 restart: unless-stopped 로 다시 뜬다.
 #                   compose 파일을 고친 뒤 application 을 deploy.sh 처럼 겹쳐 띄워 바꾼다(끊김 없음).
-#   split-keys    : 서버 간 키를 방향별로 나눈다(docs/DEPLOY.md 4장 2~4번). 새 키는 서버에서 만들고 출력하지 않는다.
+#   split-keys    : 서버 간 키를 방향별로 나눈다(2026-12-11 운영 반영 끝, 새 서버는 처음부터 두 키를 넣는다). 새 키는 서버에서 만들고 출력하지 않는다.
 #                   받는 쪽을 먼저 다시 띄운다. SPRING_TO_SOCKET_KEY -> socket, application 순서
 #                   SOCKET_TO_SPRING_KEY -> application, socket 순서, 마지막에 ROOM_RESULT_KEY 를 지운다.
 #                   socket 은 그 자리에서 다시 만든다(몇 초 끊기고 브라우저가 다시 붙는다).
