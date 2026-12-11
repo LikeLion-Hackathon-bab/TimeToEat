@@ -17,10 +17,10 @@ public final class DisplayText {
     // 제어 문자(줄바꿈 포함), 서식 문자(방향 바꾸기 U+202A~202E·U+2066~2069·0폭 문자 등), 줄·문단 구분자, 한글 채움 문자.
     // 0폭 이음(U+200D)은 가족·직업 이모지를 만드는 데 쓰여 남긴다(보이는 글자가 꼭 있어야 하므로 그것만으로는 통과하지 못한다)
     private static final Pattern NAME_FORBIDDEN =
-            Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0&&[^\\u200D]]");
+            Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u2800&&[^\\u200D]]");
     // 소개는 여러 줄을 쓸 수 있어 줄바꿈만 남기고 같은 문자를 지운다
     private static final Pattern BIO_FORBIDDEN =
-            Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0&&[^\\n\\u200D]]");
+            Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\u115F\\u1160\\u3164\\uFFA0\\u2800&&[^\\n\\u200D]]");
     private static final Pattern VISIBLE = Pattern.compile("[\\p{L}\\p{N}\\p{S}\\p{P}]");
     // 결합 문자를 한 글자 위에 끝없이 쌓으면 위아래 줄을 덮는다. 실제 언어는 3개를 넘지 않는다
     private static final Pattern MARK_PILE = Pattern.compile("\\p{M}{4,}");

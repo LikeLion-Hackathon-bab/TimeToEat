@@ -55,4 +55,21 @@ class NicknameTextIT extends QaIntegrationSupport {
         assertEquals("밥먹자👍🏻", name(me));
         assertEquals("안녕하세요\n반가워요", jdbc.queryForObject("select bio from member where id=?", String.class, me.getId()));
     }
+
+    @Test
+    void 규칙_전에_저장된_이름은_그대로_보내면_소개를_바꿀_수_있다() throws Exception {
+        MemberEntity me = member("김하늘");
+        jdbc.update("update member set username=? where id=?", "밥ㅤ", me.getId());
+        save(me, "밥ㅤ", "새 소개").andExpect(status().is2xxSuccessful());
+        assertEquals("밥ㅤ", name(me));
+        assertEquals("새 소개", jdbc.queryForObject("select bio from member where id=?", String.class, me.getId()));
+        // 다른 이름으로 바꿀 때는 새 규칙을 따른다
+        save(me, "ㅤ", null).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 점자_빈칸만으로_된_이름은_400() throws Exception {
+        MemberEntity me = member("박지우");
+        save(me, "⠀⠀", null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_USERNAME"));
+    }
 }
