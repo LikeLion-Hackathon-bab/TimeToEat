@@ -2,7 +2,7 @@
 POST /v1/infer (multipart: user_id, image) → {request_id, user_id, decided, candidates, all_detections, inference_time_ms}
   + model_version, items(같이 찍힌 메뉴 여러 개, multifood.py). 예전 필드는 그대로라 Spring 옛 코드도 그대로 읽는다.
 모델: SigLIP 다국어(Apache-2.0) 제로샷. 메뉴 문장 임베딩은 data/text_emb.npy 에 미리 만들어 둔다."""
-import asyncio, hashlib, io, json, os, time, uuid, warnings
+import asyncio, hashlib, io, json, os, struct, time, uuid, warnings
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -129,7 +129,10 @@ def _prepare(raw: bytes):
         img = ImageOps.exif_transpose(img)  # 휴대폰 세로 사진의 회전 정보를 반영
         img = img.convert("RGB")
         img.thumbnail((1024, 1024))
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning):
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, Image.DecompressionBombWarning,
+            # 깨진 머리말·EXIF, 풀면 너무 큰 글 조각(zTXt·iCCP)은 Pillow 가 ValueError·SyntaxError·struct.error 로 알린다.
+            # 사진 탓이므로 400. 500 이면 Spring 이 같은 사진을 여러 번 다시 보낸다
+            ValueError, SyntaxError, EOFError, struct.error):
         raise HTTPException(400, "unsupported image")
     return img, w, h
 
