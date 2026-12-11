@@ -76,6 +76,7 @@ running_lacks() { # 서비스, 키. 컨테이너에 키가 아직 남아 있는�
 env_set_new() { # 키 이름. 값은 화면에 내지 않는다
   local v
   v=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+  [ -z "$(tail -c1 .env)" ] || echo >> .env   # 마지막 줄에 줄바꿈이 없으면 붙어 버린다
   printf '%s=%s\n' "$1" "$v" >> .env
   unset v
   echo ".env: $1 넣음(값은 출력 안 함)"
@@ -114,7 +115,7 @@ PY
     docker compose config -q || { cp -p "docker-compose.yml.bak-$TS" docker-compose.yml; echo "compose 검사 실패, 되돌림"; exit 1; }
     echo "JAVA_TOOL_OPTIONS: $(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["application"]["environment"]["JAVA_TOOL_OPTIONS"])')"
     if [ "$r" = same ]; then
-      rm -f "docker-compose.yml.bak-$TS"; echo "compose 는 이미 맞음"
+      echo "compose 는 이미 맞음"
       [ "$DRY" = 1 ] && exit 0
       for id in $(docker compose ps -q application); do
         if docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -q '^JAVA_TOOL_OPTIONS=.*ExitOnOutOfMemoryError'; then
@@ -131,26 +132,45 @@ PY
     fi
     # 중간에 멈췄다 다시 돌려도 순서가 지켜지게, .env 에 있어도 실행 중인 컨테이너가 모르면 다시 띄운다
     sk() { [ "$DRY" = 1 ] || running_has "$1" "$2"; }
+    need() { sk "$1" "$2" || { echo "$1 이 $2 를 아직 모름, 멈춤"; return 1; }; }
+    # 실패하면 받는 쪽이 아직 모르는 새 키를 .env 에서 뺀다. 그래야 나중 배포로 보내는 쪽만 새 키를 쓰는 일이 없다
+    undo() {
+      [ "$DRY" = 1 ] && return 0
+      grep -q '^ROOM_RESULT_KEY=' .env || { echo "실패: ROOM_RESULT_KEY 가 이미 없어 새 키는 그대로 둠(.env.bak-keys-$TS 참고)"; return 0; }
+      running_has socket SPRING_TO_SOCKET_KEY || { sed -i '/^SPRING_TO_SOCKET_KEY=/d' .env; echo "실패: SPRING_TO_SOCKET_KEY 를 .env 에서 뺌"; }
+      running_has application SOCKET_TO_SPRING_KEY || { sed -i '/^SOCKET_TO_SPRING_KEY=/d' .env; echo "실패: SOCKET_TO_SPRING_KEY 를 .env 에서 뺌"; }
+    }
+    trap 'rc=$?; [ "$rc" = 0 ] || undo' EXIT
     echo "1) Spring -> Socket 키: 받는 socket 먼저"
     env_has SPRING_TO_SOCKET_KEY || env_set_new SPRING_TO_SOCKET_KEY
+    env_has SPRING_TO_SOCKET_KEY || { echo ".env 에 SPRING_TO_SOCKET_KEY 가 안 보임"; false; }
     sk socket SPRING_TO_SOCKET_KEY || roll_socket
+    need socket SPRING_TO_SOCKET_KEY
     sk application SPRING_TO_SOCKET_KEY || roll_app
+    need application SPRING_TO_SOCKET_KEY
     echo "2) Socket -> Spring 키: 받는 application 먼저"
     env_has SOCKET_TO_SPRING_KEY || env_set_new SOCKET_TO_SPRING_KEY
+    env_has SOCKET_TO_SPRING_KEY || { echo ".env 에 SOCKET_TO_SPRING_KEY 가 안 보임"; false; }
     sk application SOCKET_TO_SPRING_KEY || roll_app
+    need application SOCKET_TO_SPRING_KEY
     sk socket SOCKET_TO_SPRING_KEY || roll_socket
-    echo "3) 예전 ROOM_RESULT_KEY 지우기"
+    need socket SOCKET_TO_SPRING_KEY
+    echo "3) 예전 ROOM_RESULT_KEY 지우기(두 서버가 두 키를 다 가진 것을 확인한 뒤)"
+    for svc in socket application; do for k in SPRING_TO_SOCKET_KEY SOCKET_TO_SPRING_KEY; do need "$svc" "$k"; done; done
+    env_has SPRING_TO_SOCKET_KEY && env_has SOCKET_TO_SPRING_KEY
     sed -i '/^ROOM_RESULT_KEY=/d' .env
     if [ "$DRY" != 1 ]; then
       running_lacks socket ROOM_RESULT_KEY || roll_socket
       running_lacks application ROOM_RESULT_KEY || roll_app
     fi
+    trap - EXIT
     echo ".env 키 이름: $(grep -oE '^(SPRING_TO_SOCKET_KEY|SOCKET_TO_SPRING_KEY|ROOM_RESULT_KEY)=' .env | tr -d = | tr '\n' ' ')" ;;
 
   restore-image)
     f=ops/restore-mysql.sh
     [ -f "$f" ] || { echo "$f 없음"; exit 1; }
     if grep -q 'mysql:8.0-debian' "$f"; then
+      docker run --rm --entrypoint mysqlbinlog percona/percona-server:8.4 --version || { echo "percona 8.4 에서 mysqlbinlog 가 안 돌아 그대로 둠"; exit 1; }
       cp -p "$f" "$f.bak-$TS"
       sed -i 's#mysql:8\.0-debian#percona/percona-server:8.4#g' "$f"
       sed -i 's#--rm --volumes-from#--rm --user root --volumes-from#g' "$f"
