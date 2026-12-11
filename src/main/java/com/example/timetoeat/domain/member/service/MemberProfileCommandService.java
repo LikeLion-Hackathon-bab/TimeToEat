@@ -68,10 +68,12 @@ public class MemberProfileCommandService {
     }
 
     private void updateProfile(MemberEntity me, String userName, String profileImageUrl, String bio) {
-        String u = userName == null ? null : userName.trim();
-        if (u != null && u.isEmpty()) {
-            throw new CustomException(MemberErrorCode.INVALID_USERNAME);
-        }
+        // 닉네임은 알림·채팅·목록에 그대로 붙는다. 줄바꿈·방향 바꾸기·0폭 문자, 보이는 글자가 없는 이름은 받지 않는다
+        // 지금 저장된 이름을 그대로 보낸 것은 검사하지 않는다. 규칙 전에 저장된 이름이어도 소개·사진만 바꾸는 저장이 막히지 않게
+        String u = userName == null ? null
+                : userName.trim().equals(me.getUsername()) ? me.getUsername()
+                : com.example.timetoeat.global.text.DisplayText.name(userName)
+                        .orElseThrow(() -> new CustomException(MemberErrorCode.INVALID_USERNAME));
         // 새 프로필 사진 주소는 업로드 CDN(허용 호스트) https 이고 내가 올린 프로필 경로(profiles/{내 번호}/...)만.
         // 남의 프로필·글 사진 주소로 다른 회원인 척하지 못하게 한다.
         // 지금 값(카카오 기본 사진, 예전 주소 등)을 그대로 다시 보내거나 비우는 것은 허용. 카카오 사진은 로그인 때 서버가 직접 바꾼다.
@@ -82,7 +84,7 @@ public class MemberProfileCommandService {
         me.updateProfile(
                 u,
                 image,
-                norm(bio)
+                norm(com.example.timetoeat.global.text.DisplayText.bio(bio))
         );
     }
 
