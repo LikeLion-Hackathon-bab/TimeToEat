@@ -44,7 +44,8 @@ public class KakaoUser extends Oauth2Provider {
     public String getUsername() {
         String name = text(getProfile(), "nickname");
         if (name == null) name = text(getProperties(), "nickname");
-        return name != null ? name : DEFAULT_NAME;
+        // 카카오 닉네임에도 줄바꿈·방향 바꾸기 문자가 있을 수 있다. 지우고도 쓸 수 없으면 기본 이름
+        return com.example.timetoeat.global.text.DisplayText.nameOrDefault(name, DEFAULT_NAME);
     }
 
     @Override

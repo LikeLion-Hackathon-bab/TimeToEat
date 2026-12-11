@@ -87,7 +87,8 @@ public class MenuRecommendationService {
                                                 Collection<String> recentCodes) {
         Instant now = Instant.now(clock);
         List<String> exclude = excludeCodes == null ? List.of() : excludeCodes;
-        Set<String> recent = recentCodes == null ? Set.of() : new HashSet<>(recentCodes);
+        // 같은 음식(감자탕·뼈해장국, 이름이 같은 두 코드 등)은 한 메뉴로 본다
+        Set<String> recent = menuProfiles.withSameDish(recentCodes);
         Taste taste = loadTaste(meId);
 
         MenuRecommendationResponse ai;
@@ -107,7 +108,8 @@ public class MenuRecommendationService {
         List<MenuRecommendationResponse.Item> candidates = ai.items() == null ? List.of() : ai.items();
         Set<String> seenLabels = new HashSet<>();
         Set<String> seenCodes = new HashSet<>();
-        Set<String> excluded = new HashSet<>(exclude);
+        Set<String> excluded = menuProfiles.withSameDish(exclude);
+        Set<String> seenDishes = new HashSet<>();
         for (int i = 0; i < candidates.size(); i++) {
             MenuRecommendationResponse.Item item = candidates.get(i);
             if (excluded.contains(item.code())) continue; // 추천 서버가 빼지 않았어도 뺀다
@@ -115,6 +117,7 @@ public class MenuRecommendationService {
             if (p != null && !p.meal()) continue; // 반찬·김치·떡·국은 한 끼 추천에서 뺀다
             if (blocked(item, p, taste)) continue;
             if (!seenLabels.add(item.label())) continue; // 이름이 같은 메뉴는 한 번만
+            if (!seenDishes.add(menuProfiles.dishOf(item.code()))) continue; // 같은 음식(감자탕·뼈해장국)도 한 번만
             seenCodes.add(item.code());
             ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(item.code(), 0L), i));
         }
@@ -128,9 +131,11 @@ public class MenuRecommendationService {
             for (MenuProfiles.Extra e : extras) {
                 if (taste.hasAllergy() && !e.allergyKnown()) continue;
                 if (excluded.contains(e.code()) || seenCodes.contains(e.code())) continue;
+                if (seenDishes.contains(menuProfiles.dishOf(e.code()))) continue;
                 MenuRecommendationResponse.Item item = new MenuRecommendationResponse.Item(e.code(), e.label(), null, List.of());
                 MenuProfiles.Profile p = e.profile(); // 싫어하는 종류·재료면 뒤로(-2)
                 if (blocked(item, p, taste) || !seenLabels.add(e.label())) continue;
+                seenDishes.add(menuProfiles.dishOf(e.code()));
                 ranked.add(new Ranked(item, p, tasteScore(item, p, taste), eaters.getOrDefault(e.code(), 0L), order++));
             }
         }
@@ -164,6 +169,16 @@ public class MenuRecommendationService {
                 .map(m -> new MenuRecommendationResponse.Item(m.code(), m.label(), null, List.of()))
                 .toList();
         return new MenuRecommendationResponse(items, new ArrayList<>(exclude));
+    }
+
+    /** codes 와 같은 음식 묶음 코드까지 담은 집합(최근 먹은 메뉴·다시 추천에서 본 메뉴를 같은 음식까지 넓힐 때). */
+    public Set<String> withSameDish(Collection<String> codes) {
+        return menuProfiles.withSameDish(codes);
+    }
+
+    /** 같은 음식 묶음 코드들(자기 포함). */
+    public List<String> sameDish(String code) {
+        return menuProfiles.sameDish(code);
     }
 
     /** 다시 추천에서 본 메뉴를 건너뛴 뒤 고른 k 개에도 같은 섞기 규칙을 쓴다. */

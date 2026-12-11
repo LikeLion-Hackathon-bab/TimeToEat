@@ -97,7 +97,7 @@ class NotificationEventRecorderTest {
     void rejectedGoesToInviter() {
         recorder.record(new InvitationRejectedEvent(invitation(InvitationStatus.REJECTED)));
         verify(notifications).notify(1L, NotificationType.INVITATION_REJECTED, "초대가 거절됐어요",
-                "나래님이 이번 초대는 어렵다고 했어요.", "/matching", "INVITATION_REJECTED:7");
+                "나래님이 이번 초대는 어렵다고 했어요.", "/matching?tab=invitation", "INVITATION_REJECTED:7");
     }
 
     @Test
