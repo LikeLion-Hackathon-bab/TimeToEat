@@ -58,13 +58,15 @@ roll_socket() {
 }
 
 env_has() { grep -qE "^$1=.+" .env; }
-# 실행 중인 그 서비스 컨테이너가 모두 이 키를 가졌는지(지금 .env 와 같은 값인지는 보지 않는다, 이름만)
+# 실행 중인 그 서비스 컨테이너가 모두 .env 와 같은 값의 키를 가졌는지(값은 해시로만 견주고 출력하지 않는다)
 running_has() {
-  local id any=0
+  local id any=0 want
+  want=$(sed -n "s/^$2=//p" .env | tail -n1 | sha256sum)
   for id in $(docker compose ps -q "$1"); do
-    any=1; docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | grep -qE "^$2=.+" || return 1
+    any=1
+    [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" | sed -n "s/^$2=//p" | tail -n1 | sha256sum)" = "$want" ] || return 1
   done
-  [ "$any" = 1 ]
+  [ "$any" = 1 ] && grep -qE "^$2=.+" .env
 }
 running_lacks() { # 서비스, 키. 컨테이너에 키가 아직 남아 있는지
   local id
@@ -139,8 +141,10 @@ PY
       grep -q '^ROOM_RESULT_KEY=' .env || { echo "실패: ROOM_RESULT_KEY 가 이미 없어 새 키는 그대로 둠(.env.bak-keys-$TS 참고)"; return 0; }
       running_has socket SPRING_TO_SOCKET_KEY || { sed -i '/^SPRING_TO_SOCKET_KEY=/d' .env; echo "실패: SPRING_TO_SOCKET_KEY 를 .env 에서 뺌"; }
       running_has application SOCKET_TO_SPRING_KEY || { sed -i '/^SOCKET_TO_SPRING_KEY=/d' .env; echo "실패: SOCKET_TO_SPRING_KEY 를 .env 에서 뺌"; }
+      [ -n "$(docker compose ps -q socket)" ] || { echo "socket 이 없어 다시 올림"; docker compose up -d --no-deps socket || true; }
     }
     trap 'rc=$?; [ "$rc" = 0 ] || undo' EXIT
+    trap 'exit 143' TERM INT
     echo "1) Spring -> Socket 키: 받는 socket 먼저"
     env_has SPRING_TO_SOCKET_KEY || env_set_new SPRING_TO_SOCKET_KEY
     env_has SPRING_TO_SOCKET_KEY || { echo ".env 에 SPRING_TO_SOCKET_KEY 가 안 보임"; false; }
@@ -157,7 +161,8 @@ PY
     need socket SOCKET_TO_SPRING_KEY
     echo "3) 예전 ROOM_RESULT_KEY 지우기(두 서버가 두 키를 다 가진 것을 확인한 뒤)"
     for svc in socket application; do for k in SPRING_TO_SOCKET_KEY SOCKET_TO_SPRING_KEY; do need "$svc" "$k"; done; done
-    env_has SPRING_TO_SOCKET_KEY && env_has SOCKET_TO_SPRING_KEY
+    env_has SPRING_TO_SOCKET_KEY || exit 1
+    env_has SOCKET_TO_SPRING_KEY || exit 1
     sed -i '/^ROOM_RESULT_KEY=/d' .env
     if [ "$DRY" != 1 ]; then
       running_lacks socket ROOM_RESULT_KEY || roll_socket
