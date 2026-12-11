@@ -249,7 +249,7 @@
   "author": "Bennie",
   "license": "CC BY-SA 2.5",
   "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.5",
-  "changes": "정사각형으로 자르고 480·360·240px로 줄임, 채도 5% 올림, WebP·AVIF 변환",
+  "changes": "달래무침 부분을 정사각형으로 자르고 480·360·240px로 크기 조정(늘림), 채도 5% 올림, WebP·AVIF 변환",
   "substituteOf": "달래무침(삼겹살 위)"
  },
  {
