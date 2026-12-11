@@ -240,6 +240,41 @@ class AuthorizationMatrixIT extends QaIntegrationSupport {
     }
 
     @Test
+    void 남에게_보이는_응답에는_이메일_카카오_번호가_없다() throws Exception {
+        Fx f = fixture();
+        String email = f.owner().getEmail();
+        String local = email.substring(0, email.indexOf('@'));
+        jdbc.update("update member set bio='안녕' where id=?", f.owner().getId());
+        String viewer = token(f.friend());
+        List<String> paths = List.of(
+                "/api/v1/members/" + f.owner().getId() + "/profile",
+                "/api/v1/members/" + f.owner().getId() + "/profile/detail",
+                "/api/v1/members/" + f.owner().getId() + "/articles",
+                "/api/v1/members/search?q={q}",
+                "/api/v1/friends/suggestions",
+                "/api/v1/friends/relation/" + f.owner().getId(),
+                "/api/v1/friends/me/meals",
+                "/api/v1/articles/home",
+                "/api/v1/articles/" + f.article(),
+                "/api/v1/articles/" + f.article() + "/comments",
+                "/api/v1/articles/" + f.article() + "/tags",
+                "/api/v1/posts",
+                "/api/v1/posts/" + f.post(),
+                "/api/v1/invitations",
+                "/api/v1/invitations/" + f.invitation());
+        List<String> leaks = new ArrayList<>();
+        for (String path : paths) {
+            var res = mvc.perform(request(HttpMethod.GET, path, f.owner().getUsername()).header("Authorization", "Bearer " + viewer))
+                    .andReturn().getResponse();
+            String body = res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            if (res.getStatus() / 100 != 2) leaks.add(path + " -> " + res.getStatus() + " (응답을 못 받음)");
+            for (String bad : List.of(local, "\"email\"", "replyEmail", "providerId", "kakaoId", "\"sv\"", "sessionVersion"))
+                if (body.contains(bad)) leaks.add(path + " 에 " + bad);
+        }
+        assertEquals(List.of(), leaks, "남에게 필요 이상 정보를 보임");
+    }
+
+    @Test
     void 일반_회원은_관리자_API_를_못_쓴다() throws Exception {
         Fx f = fixture();
         String t = token(f.friend());
