@@ -51,6 +51,36 @@ class MenuProfilesTest {
     }
 
     @Test
+    void sameDishGroupsFromTableAndSameName() {
+        assertEquals(List.of("04012004", "04013003", "04013024"), profiles.sameDish("04013003"), "뼈다귀해장국·감자탕·뼈해장국");
+        assertEquals(List.of("01015017", "04011009"), profiles.sameDish("04011009"), "이름이 같은 소머리국밥 두 코드");
+        assertEquals(List.of("02011012", "96010013"), profiles.sameDish("96010013"), "메밀국수·냉모밀");
+        assertEquals(List.of("06012005"), List.of(profiles.dishOf("06012008")), "불고기·소불고기는 같은 값");
+        assertEquals(List.of("02011029"), profiles.sameDish("02011029"), "묶음이 없으면 자기 하나");
+        assertEquals(Set.of("05012003", "94010009", "02011029"), profiles.withSameDish(List.of("94010009", "02011029")));
+    }
+
+    /** 묶음의 코드는 모두 식사 메뉴이고 menus.tsv 에 있다(오타 막기) */
+    @Test
+    void sameDishCodesAreKnownMeals() throws IOException {
+        Map<String, String> names = names();
+        try (var r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/same-dish.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            int groups = 0;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                groups++;
+                for (String code : line.split("\t")[0].split(",")) {
+                    assertTrue(names.containsKey(code.trim()), "menus.tsv 에 없는 코드: " + code);
+                    assertTrue(profiles.isMeal(code.trim()), "식사 메뉴가 아닌 코드: " + code);
+                }
+            }
+            assertTrue(groups >= 5);
+        }
+    }
+
+    @Test
     void mealMenusWithDairyInTheNameHaveDairy() throws IOException {
         List<String> missing = new ArrayList<>();
         int checked = 0;
