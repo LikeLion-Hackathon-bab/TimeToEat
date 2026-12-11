@@ -115,7 +115,11 @@ public class RecommendationHistoryService {
     private Map<String, Integer> seenCodes(List<MenuRecommendation> rows) {
         Map<String, Integer> seen = new HashMap<>();
         for (int age = 0; age < rows.size(); age++) {
-            for (RecommendedItem it : readItems(rows.get(age))) if (it.code() != null) seen.putIfAbsent(it.code(), age);
+            // 같은 음식(감자탕·뼈해장국)도 본 메뉴로 친다. 다시 추천에 이름만 바뀐 같은 음식이 나오지 않게
+            for (RecommendedItem it : readItems(rows.get(age))) {
+                if (it.code() == null) continue;
+                for (String c : menus.sameDish(it.code())) seen.putIfAbsent(c, age);
+            }
         }
         return seen;
     }
@@ -142,7 +146,8 @@ public class RecommendationHistoryService {
                 : menus.diversifyItems(preferUnseen(all, seen, all.size()), k);
         List<String> excluded = answer.excludedCodes() == null ? exclude : answer.excludedCodes();
         // 그다음 PENALIZE 면 고른 k 개 안에서 최근 먹은 메뉴를 뒤로 보낸다
-        List<RecommendedItem> items = RecommendedItem.rank(ranked, recent, mode);
+        // 같은 음식을 최근에 먹었으면 그 메뉴도 '최근에 먹은 메뉴'로 본다
+        List<RecommendedItem> items = RecommendedItem.rank(ranked, menus.withSameDish(recent), mode);
         boolean degraded = answer.degraded();
         // 후보가 모자라 같은 조건·같은 결과가 또 나왔다. 같은 줄을 기록에 쌓지 않고, 더 보여 줄 메뉴가 없다고 알린다(#526).
         // 대신 추천(degraded)은 메뉴 표에서 무작위로 고른 것이라 "더 없음"이 성립하지 않아 비교하지 않는다
