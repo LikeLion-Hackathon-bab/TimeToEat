@@ -1,0 +1,13 @@
+{
+  "_note": "multifood.py 설정. 문턱은 실사진 멀티 dev 175장(사진 묶음 2-fold 교차검증)과 합성 모자이크 dev 에서만 골랐다. test 는 보지 않았다.",
+  "grid": 2,
+  "win": 0.6,
+  "item_threshold": 0.8,
+  "dense": true,
+  "dense_threshold": 0.97,
+  "dense_pool": 3,
+  "max_items": 4,
+  "major_dedup": true,
+  "side_policy": "keep",
+  "side_majors": ["08", "09", "11", "12", "13"]
+}

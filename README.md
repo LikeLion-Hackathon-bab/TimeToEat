@@ -89,12 +89,7 @@
                       
   챌린지(Challenge) / 쿠폰(Coupon) / 추천 코드(Referral) 기능 구현
 
-### 사진 주소 허용 호스트
+-------
+## ⚙️ 배포 설정
 
-`AI_IMAGE_ALLOWED_HOSTS`에는 사진을 올리는 CloudFront 도메인과 S3 버킷 호스트를 쉼표로 넣는다(예: `dxxxx.cloudfront.net,<버킷>.s3.ap-northeast-2.amazonaws.com`). 게시물 사진·프로필 사진 주소를 저장할 때와 AI가 게시물 사진을 내려받을 때 이 호스트의 https 주소만 받는다. 지금 프로필 사진(카카오 기본 사진 등)을 그대로 다시 보내는 것은 허용한다. 새 프로필 사진은 내가 올린 `profiles/{내 회원 번호}/` 주소만 받고, 글 사진에 업로드 경로(`articles/…`, `profiles/…`)가 있으면 `articles/{내 회원 번호}/` 만 받는다. 비워 두면 https인지만 확인하고, 운영 프로필에서는 시작할 때 WARN 로그를 남긴다.
-
-### 공고 대기실 연결
-
-`SOCKET_BASE_URL`은 Spring에서 접근할 수 있는 Socket 서버 주소다. `ROOM_RESULT_KEY`는 두 서버에 같은 값으로 설정한다. 웹 클라이언트에는 배포하지 않는다. 기존 DB는 서버 배포 전에 `db/confirmed_meeting.sql`, `db/notification.sql`, `db/invitation_cancel.sql`, `db/post_close_reason.sql`을 차례로 한 번씩 적용한다. 글 작성 키(Idempotency-Key)가 들어간 버전부터는 `db/article_idempotency_key.sql`도 서버 배포 전에 먼저 적용한다(열이 비어도 되는 값이라 예전 서버도 그대로 돈다). 직접 입력 음식(customLikedFoods·customDislikedFoods)이 들어간 버전부터는 `db/member_custom_food.sql`도 서버 배포 전에 먼저 적용한다(새 표라 예전 서버도 그대로 돈다). 친구 요청이 들어간 버전부터는 `db/notification_type_varchar.sql`, `db/friend_unlink.sql`, `db/report_block.sql`, `db/friend_request.sql`을 이 순서로 서버 배포 전에 적용한다. 알림 type 열이 아직 ENUM인 DB만 `db/notification_friend_types.sql`을 더 적용한다(VARCHAR면 아무것도 안 한다). 운영 프로필은 시작 시 스키마를 검증한다. 빈 검증용 DB에서만 `SPRING_JPA_HIBERNATE_DDL_AUTO=create`로 초기화한다.
-
-프론트 주소가 다른 환경은 `CLIENT_LOGIN_REDIRECT`에 로그인 후 돌아갈 홈 URL을 설정한다. `AUTH_COOKIE_DOMAIN`은 기본이 빈 값(호스트 전용 쿠키)이다. Client와 API가 같은 상위 도메인을 쓸 때만 그 도메인을 넣는다. `AUTH_COOKIE_SAMESITE`(refresh 쿠키 SameSite)는 기본 `Lax`다. 운영 Client는 Vercel rewrite로 API를 같은 출처에서 부르므로 Lax로 동작하고, 다른 사이트에서 보낸 로그아웃·갱신 POST에는 쿠키가 실리지 않는다. Client가 다른 사이트 주소에서 API를 직접 부르는 환경만 `None`으로 둔다. 운영 Client 주소는 `CORS_ALLOWED_ORIGINS`에 넣는다.
+운영 환경 변수(사진 주소 허용 호스트, Socket 서버 키, 로그인 쿠키·CORS)와 DB 반영 방법은 [docs/DEPLOY.md](docs/DEPLOY.md)에 있어요. AI 호출 로그 보는 법은 [docs/ai-call-log.md](docs/ai-call-log.md)에 있어요.
