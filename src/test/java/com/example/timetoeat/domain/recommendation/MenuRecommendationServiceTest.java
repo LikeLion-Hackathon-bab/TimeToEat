@@ -254,6 +254,44 @@ class MenuRecommendationServiceTest {
         assertEquals(405, new MenuProfiles(new ObjectMapper()).size());
     }
 
+    // 같은 음식 묶음(same-dish.tsv)과 이름이 같은 두 코드
+    private static final Item GAMJATANG = item("04013003", "감자탕");
+    private static final Item BONE_SOUP = item("04013024", "뼈해장국");
+    private static final Item SOMEORI_A = item("01015017", "소머리국밥");
+    private static final Item SOMEORI_B = item("04011009", "소머리국밥");
+
+    @Test
+    void sameDishAsRecentMealIsExcludedToo() {
+        // 감자탕을 먹었으면 뼈해장국도 최근에 먹은 메뉴다
+        when(mealLogs.findCodesSince(anyLong(), any())).thenReturn(List.of("04013003"));
+        aiReturns(BONE_SOUP, BULGOGI);
+
+        var res = service.recommendForMe(7L, 5);
+
+        assertEquals(List.of("불고기"), labels(res));
+    }
+
+    @Test
+    void sameDishShowsOnlyOnce() {
+        aiReturns(BONE_SOUP, GAMJATANG, BULGOGI);
+
+        var res = service.recommendForMe(7L, 5);
+
+        assertEquals(List.of("뼈해장국", "불고기"), labels(res));
+    }
+
+    @Test
+    void otherCodeWithSameNameIsNotCalledNotEaten() {
+        // 최근 먹은 메뉴를 빼지 않는 경우(PENALIZE). 같은 이름 다른 코드에 '안 먹은 메뉴'를 붙이지 않는다
+        aiReturns(SOMEORI_B, BULGOGI);
+
+        var res = service.recommend(7L, 5, List.of(), 0, List.of("01015017"));
+
+        assertEquals(List.of("소머리국밥", "불고기"), labels(res));
+        assertFalse(res.items().get(0).reasons().contains("최근 3일 동안 안 먹은 메뉴"), res.items().get(0).reasons().toString());
+        assertTrue(res.items().get(1).reasons().contains("최근 3일 동안 안 먹은 메뉴"));
+    }
+
     private static Item item(String code, String label) {
         return new Item(code, label, null, List.of());
     }
