@@ -46,6 +46,8 @@ public class MenuProfiles {
     private final Map<String, Profile> extraByCode;
     /** 프로필이 있는 식사 메뉴 중 이름(menus.tsv)을 아는 것. 추천 서버가 실패했을 때 후보로 쓴다(#516). */
     private final List<Meal> localMeals;
+    /** 같은 음식 묶음: 코드 → 묶음의 코드들(자기 포함). 묶음이 없는 코드는 없다(same-dish.tsv + 이름이 같은 코드). */
+    private final Map<String, List<String>> sameDish;
 
     /** 추천 서버 없이 쓸 수 있는 식사 메뉴. */
     public record Meal(String code, String label) {
@@ -65,6 +67,58 @@ public class MenuProfiles {
             if (e.getValue().meal() && label != null) meals.add(new Meal(e.getKey(), label));
         }
         this.localMeals = List.copyOf(meals);
+        this.sameDish = Map.copyOf(loadSameDish(names));
+    }
+
+    /**
+     * same-dish.tsv 의 묶음과, menus.tsv 에서 이름이 똑같은 코드 묶음. 둘이 겹치면 합친다.
+     */
+    private static Map<String, List<String>> loadSameDish(Map<String, String> names) {
+        List<List<String>> groups = new ArrayList<>();
+        Map<String, List<String>> byLabel = new java.util.TreeMap<>();
+        for (var e : new java.util.TreeMap<>(names).entrySet()) {
+            byLabel.computeIfAbsent(e.getValue(), k -> new ArrayList<>()).add(e.getKey());
+        }
+        for (List<String> codes : byLabel.values()) if (codes.size() > 1) groups.add(codes);
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/same-dish.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                List<String> codes = codes(line.split("\t", -1)[0]);
+                if (codes.size() < 2) throw new IllegalStateException("same-dish.tsv 묶음은 코드가 둘 이상이어야 해요: " + line);
+                groups.add(codes);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("same-dish.tsv 를 읽지 못했어요", e);
+        }
+        Map<String, java.util.Set<String>> merged = new java.util.HashMap<>();
+        for (List<String> g : groups) {
+            java.util.Set<String> all = new java.util.TreeSet<>(g);
+            for (String c : g) if (merged.containsKey(c)) all.addAll(merged.get(c));
+            for (String c : all) merged.put(c, all);
+        }
+        Map<String, List<String>> out = new java.util.HashMap<>();
+        merged.forEach((c, all) -> out.put(c, List.copyOf(all)));
+        return out;
+    }
+
+    /** 같은 음식 묶음의 코드들(자기 포함). 묶음이 없으면 자기 하나. */
+    public List<String> sameDish(String code) {
+        if (code == null) return List.of();
+        return sameDish.getOrDefault(code, List.of(code));
+    }
+
+    /** 같은 음식이면 같은 값(묶음의 가장 작은 코드). 묶음이 없으면 코드 그대로. */
+    public String dishOf(String code) {
+        return sameDish(code).isEmpty() ? code : sameDish(code).get(0);
+    }
+
+    /** codes 와 그 같은 음식 묶음 코드를 모두 담은 집합. */
+    public java.util.Set<String> withSameDish(java.util.Collection<String> codes) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (codes != null) for (String c : codes) if (c != null) out.addAll(sameDish(c));
+        return out;
     }
 
     /** menus.tsv 의 코드 → 이름. 이름이 코드와 같은 줄(이름을 모르는 코드)은 뺀다. */
