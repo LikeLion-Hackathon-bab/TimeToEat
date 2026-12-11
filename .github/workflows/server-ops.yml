@@ -14,6 +14,9 @@ name: Server ops
 #                       컨테이너 메모리 한도, MySQL 느린 쿼리 기록. 지금 실행 중인 것에 바로 반영하고 다시 만들지 않는다
 #   upgrade-rabbitmq  : RabbitMQ 3.13 -> 4.2 -> 4.4 (데이터 폴더 백업 뒤, 단계마다 기능 플래그 켬). 1~3분 끊김
 #   upgrade-mysql     : MySQL 8.0 -> 8.4 LTS (S3 백업 성공 뒤에만). 1~3분 끊김. 8.4 는 8.0 으로 그 자리에서 못 내린다
+#   jvm-oom           : application JAVA_TOOL_OPTIONS 에 -XX:+ExitOnOutOfMemoryError 를 더하고 겹쳐 띄운다(ops/server/finish-ops.sh)
+#   split-keys        : 서버 간 키를 방향별로 나눈다. 새 키는 서버에서 만들고 출력하지 않는다. socket 이 몇 초 끊긴다(운영은 2026-12-11 끝남)
+#   restore-image     : ops/restore-mysql.sh 의 mysqlbinlog 이미지를 8.4 로 바꾼다(파일만)
 #   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
 #                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
 on:
@@ -23,7 +26,7 @@ on:
         description: 할 일
         required: true
         type: choice
-        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add, cdn-upload, infra-limits, upgrade-rabbitmq, upgrade-mysql]
+        options: [status, food-ai-rebuild, stop-grace, backup-stop, start, order-add, cdn-upload, infra-limits, upgrade-rabbitmq, upgrade-mysql, jvm-oom, split-keys, restore-image]
       bundle:
         description: cdn-upload 때만. ops/cdn 아래 폴더 이름(예 menu-photo-v5)
         required: false
@@ -180,6 +183,14 @@ jobs:
           S=src/timetoeat/ops/server/infra-limits.sh
           [ -f "$S" ] || { echo "서버 코드에 없음: $S (main 병합·배포 뒤 실행)"; exit 1; }
           bash "$S"
+          ' ;;
+            jvm-oom|split-keys|restore-image)
+              body="
+          PART='${TASK}'
+          "'
+          S=src/timetoeat/ops/server/finish-ops.sh
+          [ -f "$S" ] || { echo "서버 코드에 없음: $S (main 병합·배포 뒤 실행)"; exit 1; }
+          bash "$S" "$PART"
           ' ;;
             upgrade-rabbitmq|upgrade-mysql)
               body="

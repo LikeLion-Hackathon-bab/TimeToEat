@@ -26,7 +26,7 @@
 
 - 방향별 키는 두 서버에 같은 값으로 넣어요.
 - 웹 클라이언트에는 넣지 않아요.
-- 예전 `ROOM_RESULT_KEY` 에서 방향별 키로 옮기는 순서는 아래 4장에 있어요.
+- 운영은 2026-12-11 방향별 키로 옮겼고 `ROOM_RESULT_KEY` 는 지웠어요. 옮기는 순서는 Server ops `split-keys`(ops/server/finish-ops.sh)에 있어요.
 
 ### 로그인 쿠키·CORS
 
@@ -51,16 +51,3 @@
 ## 3. AI 호출 로그
 
 AI 서버 호출마다 `ai_call` 한 줄이 남아요. 보는 법과 하루 요약 명령은 [ai-call-log.md](ai-call-log.md)에 있어요.
-
-## 4. 서버 간 키 옮기기 (한 번만 하는 일)
-
-`ROOM_RESULT_KEY` 하나를 쓰던 서버에 방향별 키를 넣는 순서예요. 새 키는 받는 쪽이 먼저 알아야 해요. 두 컨테이너가 같은 `.env` 를 읽으므로 이 순서로 넣어요.
-
-1. 두 서버 코드 배포(순서 상관없음, 아직 새 키 없음)
-2. `SPRING_TO_SOCKET_KEY` 추가 → Socket을 먼저 다시 만들고(`up -d`) 그다음 Spring
-3. `SOCKET_TO_SPRING_KEY` 추가 → Spring을 먼저, 그다음 Socket
-4. `ROOM_RESULT_KEY` 삭제 → 순서 상관없음
-
-두 키를 한 번에 넣고 한쪽만 먼저 다시 띄우면 그 사이 한 방향이 403이에요. Spring→Socket 403이면 대기실 준비 메시지가 다시 시도 없이 dead-letter로 가고, Socket→Spring 403이면 결과 저장이 실패해요.
-
-운영은 1번까지 끝났어요(2026-12-10). 2~4번을 마치면 이 장은 지워도 돼요.
