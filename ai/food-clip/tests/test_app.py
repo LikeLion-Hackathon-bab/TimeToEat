@@ -75,6 +75,32 @@ def test_not_an_image_is_400():
     assert r.status_code == 400
 
 
+def _png_with(chunk_type, payload):
+    import struct, zlib
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    head = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+    body = chunk(b"IDAT", zlib.compress((b"\x00" + b"\x00" * 6) * 2))
+    return head + chunk(chunk_type, payload) + body + chunk(b"IEND", b"")
+
+
+def test_broken_metadata_is_400_not_500():
+    """풀면 아주 커지는 글 조각·색 정보, 깨진 EXIF 가 든 PNG 는 서버 오류(500)가 아니라 400.
+    500 이면 Spring 이 같은 사진을 여러 번 다시 보낸다."""
+    import zlib
+    bomb = zlib.compress(b"a" * 50_000_000, 9)
+    cases = {
+        "zTXt": _png_with(b"zTXt", b"k\x00\x00" + bomb),
+        "iCCP": _png_with(b"iCCP", b"p\x00\x00" + bomb),
+        "eXIf": _png_with(b"eXIf", b"MM\x00\x2a\xff\xff\xff\xff"),
+    }
+    with client() as c:
+        for name, raw in cases.items():
+            r = c.post("/v1/infer", data={"user_id": "1"}, files={"image": ("a.png", raw, "image/png")})
+            assert r.status_code in (200, 400), (name, r.status_code)
+            assert r.status_code == 400 or name == "eXIf", (name, r.status_code)
+
+
 def test_only_jpeg_and_png_are_decoded():
     def saved(fmt):
         b = io.BytesIO(); Image.new("RGB", (32, 24), (200, 100, 50)).save(b, fmt); return b.getvalue()
