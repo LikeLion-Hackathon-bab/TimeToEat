@@ -12,4 +12,8 @@ public interface ModerationActionRepository extends JpaRepository<ModerationActi
     List<ModerationAction> findByTargetTypeAndTargetIdOrderByIdDesc(ReportTargetType targetType, Long targetId);
 
     Page<ModerationAction> findAllByOrderByIdDesc(Pageable pageable);
+
+    /** 회원의 가장 최근 정지 기록. 이의 제기는 이 정지에 묶인다. */
+    java.util.Optional<ModerationAction> findFirstByTargetTypeAndTargetIdAndActionOrderByIdDesc(
+            ReportTargetType targetType, Long targetId, com.example.timetoeat.domain.moderation.entity.ModerationActionType action);
 }

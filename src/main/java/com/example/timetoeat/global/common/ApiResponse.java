@@ -51,6 +51,15 @@ public class ApiResponse<T> {
                 .build();
     }
 
+    /** 실패 응답에 화면이 꼭 필요한 값을 함께 준다(정지 회원의 이의 제기 토큰 등). */
+    public static <T> ApiResponse<T> failWithData(BaseError error, T data) {
+        return ApiResponse.<T>builder()
+                .code(error.getCode())
+                .message(error.getMessage())
+                .data(data)
+                .build();
+    }
+
     public static <T> ApiResponse<T> fail(BaseError error, String message) {
         return ApiResponse.<T>builder()
                 .code(error.getCode())

@@ -280,6 +280,10 @@ class AuthorizationMatrixIT extends QaIntegrationSupport {
         String t = token(f.friend());
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/reports", 403);
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/audit-logs", 403);
+        mvcAs(t, HttpMethod.GET, "/api/v1/admin/suspension-appeals", 403);
+        var d = request(HttpMethod.POST, "/api/v1/admin/suspension-appeals/1/decision")
+                .header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON).content("{\"accept\":true}");
+        assertEquals(403, mvc.perform(d).andReturn().getResponse().getStatus());
         var b = request(HttpMethod.PATCH, "/api/v1/admin/members/" + f.owner().getId() + "/status")
                 .header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":\"SUSPENDED\",\"reason\":\"x\"}");

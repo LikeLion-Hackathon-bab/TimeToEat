@@ -64,6 +64,7 @@ public class AdminModerationService {
     private final ModerationTargets targets;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final com.example.timetoeat.domain.moderation.repository.SuspensionAppealRepository appeals;
 
     @Transactional(readOnly = true)
     public void requireAdmin(Long adminId) {
@@ -173,6 +174,66 @@ public class AdminModerationService {
         if (reason == null) throw new CustomException(ModerationErrorCode.REASON_REQUIRED);
         hide(adminId, type, id, req.hidden(), null, null, reason, LocalDateTime.now(clock));
         return targets.preview(type, id);
+    }
+
+    /** 정지 이의 제기 목록. 대기 중은 먼저 온 것부터, 처리한 것은 최근 처리부터. */
+    @Transactional(readOnly = true)
+    public Page<AdminAppealItem> listAppeals(Long adminId, com.example.timetoeat.domain.moderation.entity.AppealStatus status,
+                                             int page, int size) {
+        adminGuard.requireAdmin(adminId);
+        var s = status == null ? com.example.timetoeat.domain.moderation.entity.AppealStatus.PENDING : status;
+        Sort sort = s == com.example.timetoeat.domain.moderation.entity.AppealStatus.PENDING
+                ? Sort.by("id").ascending() : Sort.by("decidedAt").descending().and(Sort.by("id").descending());
+        var rows = appeals.findByStatus(s, PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE), sort));
+        Map<Long, MemberEntity> byId = members.findAllById(rows.map(a -> a.getMemberId()).toSet()).stream()
+                .collect(Collectors.toMap(MemberEntity::getId, m -> m));
+        Map<Long, ModerationAction> suspensions = actions.findAllById(rows.map(a -> a.getSuspensionRef()).toSet()).stream()
+                .collect(Collectors.toMap(ModerationAction::getId, a -> a));
+        return rows.map(a -> {
+            MemberEntity m = byId.get(a.getMemberId());
+            ModerationAction sus = suspensions.get(a.getSuspensionRef());
+            return new AdminAppealItem(a.getId(), a.getMemberId(), m == null ? null : m.getUsername(),
+                    m == null ? null : m.getStatus(), a.getReason(), a.getStatus(), a.getCreatedAt(),
+                    sus == null ? null : sus.getCreatedAt(), sus == null ? null : sus.getReason(), sus == null ? null : sus.getReportId(),
+                    a.getDecisionNote(), a.getDecidedBy(), a.getDecidedAt());
+        });
+    }
+
+    /**
+     * 이의 제기 처리. 받아들이면 아직 정지 중일 때 정지를 풀고(MEMBER_ACTIVATE 기록) 회원에게 알린다.
+     * 받아들이지 않으면 note 가 회원의 정지 안내 화면에 보인다. 잠금 순서: 이의 제기 행 → 회원 행.
+     */
+    public AdminAppealItem decideAppeal(Long adminId, Long appealId, AppealDecisionRequest req) {
+        adminGuard.requireAdmin(adminId);
+        boolean accept = Boolean.TRUE.equals(req.accept());
+        String note = clean(com.example.timetoeat.global.text.DisplayText.bio(req.note()));
+        if (note != null && note.codePointCount(0, note.length()) > com.example.timetoeat.domain.moderation.entity.SuspensionAppeal.NOTE_MAX) {
+            throw new CustomException(ModerationErrorCode.APPEAL_NOTE_TOO_LONG);
+        }
+        if (!accept && note == null) throw new CustomException(ModerationErrorCode.REASON_REQUIRED);
+        var appeal = appeals.findByIdForUpdate(appealId).orElseThrow(() -> new CustomException(ModerationErrorCode.APPEAL_NOT_FOUND));
+        if (appeal.getStatus() != com.example.timetoeat.domain.moderation.entity.AppealStatus.PENDING) {
+            throw new CustomException(ModerationErrorCode.APPEAL_ALREADY_DECIDED);
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        Long memberId = appeal.getMemberId();
+        MemberStatus current = members.findStatusById(memberId).orElse(null);
+        boolean reactivated = false;
+        if (accept && current == MemberStatus.SUSPENDED) {
+            changeStatus(adminId, memberId, MemberStatus.ACTIVE, null, note == null ? "이의 제기 받아들임" : "이의 제기 받아들임: " + note, now);
+            reactivated = true;
+        }
+        appeal.decide(accept, adminId, note, now);
+        log(adminId, accept ? ModerationActionType.APPEAL_ACCEPT : ModerationActionType.APPEAL_REJECT, ReportTargetType.MEMBER,
+                memberId, null, "PENDING", appeal.getStatus().name(), note, now);
+        if (reactivated) events.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.MemberReactivated(memberId, appealId));
+        appeals.flush();
+        // 상태는 JPQL 로 바꿔 영속 엔티티에 아직 옛 값이 있다. 상태는 DB 에서 다시 읽는다
+        MemberEntity m = members.findById(memberId).orElse(null);
+        MemberStatus after = members.findStatusById(memberId).orElse(null);
+        return new AdminAppealItem(appeal.getId(), memberId, m == null ? null : m.getUsername(), after,
+                appeal.getReason(), appeal.getStatus(), appeal.getCreatedAt(), null, null, null,
+                appeal.getDecisionNote(), appeal.getDecidedBy(), appeal.getDecidedAt());
     }
 
     @Transactional(readOnly = true)
