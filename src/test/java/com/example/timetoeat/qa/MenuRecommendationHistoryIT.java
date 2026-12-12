@@ -73,6 +73,8 @@ class MenuRecommendationHistoryIT extends QaIntegrationSupport {
     @BeforeEach
     void answerWithFourMenus() {
         doReturn(List.of()).when(menuProfiles).extras();
+        // 시험 순서가 CI 시각(한국 아침이면 무거운 메뉴를 뒤로)에 따라 바뀌지 않게 한다. 아침 규칙은 MealTimeRecommendationTest
+        doReturn(false).when(menuProfiles).heavyForBreakfast(anyString());
         when(gateway.recommendForMember(anyLong(), anyInt(), anyInt(), anyList()))
                 .thenAnswer(inv -> answer(inv.getArgument(3), "03011010", "03011003", "08011008", "06011001"));
     }
