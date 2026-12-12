@@ -112,8 +112,10 @@ public class WaitingNudgeService {
 
     /** 받는 사람·대기실이 같은 알림이 쿨다운 안에 있었는지. dedup_key 유니크 색인의 앞부분만 읽는다. */
     private boolean recentlyNudged(String prefix, LocalDateTime now) {
-        Long n = jdbc.queryForObject("select count(*) from notification where dedup_key like ? and created_at > ?",
-                Long.class, prefix + "%", now.minus(COOLDOWN));
+        // WAITING_NUDGE 의 _ 는 LIKE 에서 아무 글자 하나라 그대로 두면 색인 범위가 넓어진다. ! 로 이스케이프한다
+        String like = prefix.replace("!", "!!").replace("_", "!_").replace("%", "!%") + "%";
+        Long n = jdbc.queryForObject("select count(*) from notification where dedup_key like ? escape '!' and created_at > ?",
+                Long.class, like, now.minus(COOLDOWN));
         return n != null && n > 0;
     }
 
