@@ -219,7 +219,12 @@ public class AdminModerationService {
         Long memberId = appeal.getMemberId();
         MemberStatus current = members.findStatusById(memberId).orElse(null);
         boolean reactivated = false;
-        if (accept && current == MemberStatus.SUSPENDED) {
+        // 이 이의 제기가 지금 정지에 대한 것일 때만 푼다. 풀었다가 다시 정지한 뒤 옛 이의 제기를 받아들여도 새 정지는 그대로
+        long latestRef = actions.findFirstByTargetTypeAndTargetIdAndActionOrderByIdDesc(
+                        ReportTargetType.MEMBER, memberId, ModerationActionType.MEMBER_SUSPEND)
+                .map(ModerationAction::getId).orElse(0L);
+        if (accept && current == MemberStatus.SUSPENDED && appeal.getSuspensionRef() != null
+                && latestRef == appeal.getSuspensionRef()) {
             changeStatus(adminId, memberId, MemberStatus.ACTIVE, null, note == null ? "이의 제기 받아들임" : "이의 제기 받아들임: " + note, now);
             reactivated = true;
         }

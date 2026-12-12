@@ -201,6 +201,27 @@ class SuspensionAppealIT extends QaIntegrationSupport {
     }
 
     @Test
+    void 옛_정지의_이의_제기를_받아들여도_새_정지는_풀리지_않는다() throws Exception {
+        var adm = admin("운영자5");
+        var m = onboarded(member("정하은"));
+        TokenDto t1 = jwtService.issueForMember(m.getId());
+        suspend(adm, m, "욕설");
+        String appeal = appealToken(t1);
+        mvc.perform(post(APPEAL).header(HDR, appeal).contentType(MediaType.APPLICATION_JSON).content(body("욕을 한 적이 없어요. 확인 부탁드려요")))
+                .andExpect(status().isCreated());
+        long oldId = appealIdOf(m);
+        // 운영자가 직접 풀었다가 다른 일로 다시 정지한다
+        mvc.perform(patch("/api/v1/admin/members/" + m.getId() + "/status").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"status\":\"ACTIVE\",\"reason\":\"기간 끝\"}")).andExpect(status().isOk());
+        suspend(adm, m, "다른 신고");
+        mvc.perform(post("/api/v1/admin/suspension-appeals/" + oldId + "/decision").with(as(adm)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accept\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.data.memberStatus").value("SUSPENDED"));
+        assertEquals("SUSPENDED", jdbc.queryForObject("select status from member where id=?", String.class, m.getId()));
+    }
+
+    @Test
     void 동시에_두_번_보내도_하나만_남는다() throws Exception {
         var adm = admin("운영자3");
         var m = onboarded(member("윤서준"));
