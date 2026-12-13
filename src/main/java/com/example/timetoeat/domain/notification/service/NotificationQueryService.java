@@ -9,8 +9,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -21,6 +23,7 @@ public class NotificationQueryService {
     private static final int MAX_SIZE = 100;
 
     private final NotificationRepository repository;
+    private final List<LocalNewsExtraSource> extras;
 
     public List<NotificationResponse> list(Long meId, NotificationCategory category,
                                            Collection<NotificationType> newsTypes, int size) {
@@ -31,7 +34,15 @@ public class NotificationQueryService {
                         .filter(t -> t.category() == NotificationCategory.LOCAL_NEWS).toList()
                     : newsTypes.stream().filter(t -> t.category() == NotificationCategory.LOCAL_NEWS).toList();
             if (types.isEmpty()) return List.of();
-            return repository.findLocalNews(meId, types, page).stream().map(NotificationResponse::from).toList();
+            List<NotificationResponse> notices = repository.findLocalNews(meId, types, page).stream()
+                    .map(NotificationResponse::from).toList();
+            if (extras.isEmpty()) return notices;
+            // 사장님 소식은 읽을 때 합친다(#805). 보인 시각(createdAt) 최신순으로 섞고 size 개만 준다
+            List<NotificationResponse> merged = new ArrayList<>(notices);
+            extras.forEach(x -> merged.addAll(x.localNews(types, page.getPageSize())));
+            merged.sort(Comparator.comparing(NotificationResponse::createdAt,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            return merged.size() > page.getPageSize() ? List.copyOf(merged.subList(0, page.getPageSize())) : merged;
         }
         return repository.findByReceiverIdAndCategoryOrderByIdDesc(meId, NotificationCategory.ALARM, page)
                 .stream().map(NotificationResponse::from).toList();

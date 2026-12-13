@@ -11,6 +11,8 @@ import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
 import com.example.timetoeat.domain.merchant.dto.MerchantDtos.*;
 import com.example.timetoeat.domain.merchant.entity.MerchantStaff;
+import com.example.timetoeat.domain.merchant.entity.MerchantStatus;
+import com.example.timetoeat.domain.merchant.exception.OwnerErrorCode;
 import com.example.timetoeat.domain.merchant.repository.MerchantStaffRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
 import lombok.RequiredArgsConstructor;
@@ -138,7 +140,11 @@ public class MerchantRedemptionService {
 
     private MerchantStaff staff(Long memberId) {
         if (memberId == null) throw new CustomException(CouponErrorCode.NOT_MERCHANT_STAFF);
-        return staffs.findByMemberId(memberId).orElseThrow(() -> new CustomException(CouponErrorCode.NOT_MERCHANT_STAFF));
+        MerchantStaff s = staffs.findByMemberId(memberId).orElseThrow(() -> new CustomException(CouponErrorCode.NOT_MERCHANT_STAFF));
+        // 정지된 가게는 쿠폰도 받지 못한다(#805). 승인 전 가게에는 직원이 붙지 않지만 혹시 붙어 있어도 막는다
+        if (s.getMerchant().getStatus() == MerchantStatus.SUSPENDED) throw new CustomException(OwnerErrorCode.MERCHANT_SUSPENDED);
+        if (!s.getMerchant().isApproved()) throw new CustomException(CouponErrorCode.NOT_MERCHANT_STAFF);
+        return s;
     }
 
     private static boolean acceptedHere(MemberCoupon c, MerchantStaff s) {
