@@ -48,6 +48,8 @@ public class MenuProfiles {
     private final List<Meal> localMeals;
     /** 같은 음식 묶음: 코드 → 묶음의 코드들(자기 포함). 묶음이 없는 코드는 없다(same-dish.tsv + 이름이 같은 코드). */
     private final Map<String, List<String>> sameDish;
+    /** 아침(한국 시각 5~10시 전)에 뒤로 보내는 무거운 메뉴(breakfast-heavy.tsv + 같은 음식 묶음). */
+    private final java.util.Set<String> breakfastHeavy;
 
     /** 추천 서버 없이 쓸 수 있는 식사 메뉴. */
     public record Meal(String code, String label) {
@@ -68,6 +70,28 @@ public class MenuProfiles {
         }
         this.localMeals = List.copyOf(meals);
         this.sameDish = Map.copyOf(loadSameDish(names));
+        this.breakfastHeavy = java.util.Set.copyOf(withSameDish(loadCodeList("menu/breakfast-heavy.tsv")));
+    }
+
+    /** 첫 칸이 메뉴 코드인 표(코드\t이름). # 줄과 빈 줄은 건너뛴다. */
+    private static List<String> loadCodeList(String path) {
+        List<String> out = new ArrayList<>();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource(path).getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                out.add(line.split("\t", -1)[0].trim());
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(path + " 를 읽지 못했어요", e);
+        }
+        return out;
+    }
+
+    /** 아침에 먹기엔 무거운 메뉴인가(치킨·피자·족발·고기구이·찜·회 등). 같은 음식 묶음도 같다. */
+    public boolean heavyForBreakfast(String code) {
+        return code != null && breakfastHeavy.contains(code);
     }
 
     /**

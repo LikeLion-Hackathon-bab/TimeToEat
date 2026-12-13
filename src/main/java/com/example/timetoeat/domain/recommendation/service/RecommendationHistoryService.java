@@ -77,7 +77,11 @@ public class RecommendationHistoryService {
         RecentMode mode = recentMode == null ? RecentMode.EXCLUDE : recentMode;
         List<String> recent = sorted(menus.recentCodes(meId));
         List<String> notInterested = sorted(feedbacks.findCodesSince(meId, FeedbackType.NOT_INTERESTED, now().minus(NOT_INTERESTED_TTL)));
-        String hash = RecommendationRequestHash.of(k, mode, recent, notInterested, preferenceRevision.of(meId));
+        // 아침에는 무거운 메뉴를 뒤로 보내 결과가 달라진다. 9시 59분에 받은 추천을 10시에 다시 쓰지 않게 해시에 넣는다
+        // (아침이 아닐 때는 예전과 같은 해시)
+        String taste = preferenceRevision.of(meId);
+        if (MenuRecommendationService.isBreakfast(clock.instant())) taste = (taste == null ? "" : taste) + "|breakfast";
+        String hash = RecommendationRequestHash.of(k, mode, recent, notInterested, taste);
 
         if (!refresh) {
             Optional<RecommendationResponse> hit = cached(meId, hash);
