@@ -2,6 +2,11 @@ package com.example.timetoeat.qa;
 
 import com.example.timetoeat.domain.coupon.service.CouponCommandService;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
+import com.example.timetoeat.domain.member.entity.RefreshToken;
+import com.example.timetoeat.domain.member.repository.RefreshTokenRepository;
+import com.example.timetoeat.domain.member.service.MemberWithdrawalService;
+import com.example.timetoeat.domain.member.service.WithdrawnPhotoClient;
+import com.example.timetoeat.domain.member.service.WithdrawnPhotoClient.OneResult;
 import com.example.timetoeat.domain.merchant.service.OwnerDocumentSweeper;
 import com.example.timetoeat.global.auth.jwt.JwtProvider;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -25,6 +31,10 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -43,6 +53,9 @@ class OwnerWebIT extends QaIntegrationSupport {
     @Autowired DataSource dataSource;
     @Autowired OwnerDocumentSweeper sweeper;
     @Autowired CouponCommandService coupons;
+    @Autowired MemberWithdrawalService withdrawal;
+    @Autowired RefreshTokenRepository sessions;
+    @MockitoBean WithdrawnPhotoClient photos;
 
     private static volatile boolean schemaReady;
     private MemberEntity admin;
@@ -58,6 +71,7 @@ class OwnerWebIT extends QaIntegrationSupport {
         var a = member("운영자");
         jdbc.update("update member set role='ROLE_ADMIN' where id=?", a.getId());
         admin = members.findById(a.getId()).orElseThrow();
+        when(photos.deleteUpload(anyLong(), anyString())).thenReturn(OneResult.DELETED);
     }
 
     // ---- 도움 함수 ----
@@ -79,14 +93,25 @@ class OwnerWebIT extends QaIntegrationSupport {
         return new ObjectMapper().readTree(r.andReturn().getResponse().getContentAsString()).path("code").asText();
     }
 
-    private static Map<String, Object> application(String name, String bn) {
+    /** 그 회원이 올린 사진 주소(Socket 의 글 사진 키 모양) */
+    private static String photoOf(MemberEntity m, String uuid) {
+        return "https://cdn.example.invalid/articles/" + m.getId() + "/2026-12-13/" + uuid + ".jpg";
+    }
+
+    private static final String CERT_UUID = "0f0e0d0c-0b0a-4909-8807-060504030201";
+
+    private static Map<String, Object> application(MemberEntity m, String name, String bn) {
+        return application(name, bn, photoOf(m, CERT_UUID));
+    }
+
+    private static Map<String, Object> application(String name, String bn, String cert) {
         return Map.of("merchantName", name, "address", "서울 마포구 월드컵로 1", "phone", "02-123-4567",
                 "kakaoPlaceUrl", "http://place.map.kakao.com/12345678", "businessNumber", bn,
-                "certificateImageUrl", "https://cdn.example.invalid/owner/cert.jpg", "termsAgreed", true);
+                "certificateImageUrl", cert, "termsAgreed", true);
     }
 
     private long apply(MemberEntity m, String name, String bn) throws Exception {
-        json(post("/api/v1/owner/applications"), m, application(name, bn)).andExpect(status().isCreated())
+        json(post("/api/v1/owner/applications"), m, application(m, name, bn)).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.state").value("PENDING"));
         return jdbc.queryForObject("select max(id) from owner_application where member_id=?", Long.class, m.getId());
     }
@@ -136,7 +161,7 @@ class OwnerWebIT extends QaIntegrationSupport {
         assertEquals("OWNER_NOT_APPROVED", code(json(post("/api/v1/owner/news"), m,
                 news("MEAL_NEWS", "오늘의 메뉴", null, LocalDateTime.now(KST).plusDays(1), null)).andExpect(status().isForbidden())));
         // 확인 중이면 다시 신청할 수 없다
-        assertEquals("OWNER_APPLICATION_PENDING", code(json(post("/api/v1/owner/applications"), m, application("두번째", BN))
+        assertEquals("OWNER_APPLICATION_PENDING", code(json(post("/api/v1/owner/applications"), m, application(m, "두번째", BN))
                 .andExpect(status().isConflict())));
 
         JsonNode decided = data(json(post("/api/v1/admin/owner-applications/" + appId + "/decision"), admin,
@@ -149,7 +174,7 @@ class OwnerWebIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.data.merchant.kakaoPlaceUrl").value("https://place.map.kakao.com/12345678"))
                 .andExpect(jsonPath("$.data.merchant.kakaoPlaceId").value("12345678"));
         // 이미 사장님이면 신청할 수 없다
-        assertEquals("OWNER_ALREADY_OWNER", code(json(post("/api/v1/owner/applications"), m, application("두번째", BN))
+        assertEquals("OWNER_ALREADY_OWNER", code(json(post("/api/v1/owner/applications"), m, application(m, "두번째", BN))
                 .andExpect(status().isConflict())));
 
         JsonNode n = postNews(m, "점심 할인");
@@ -233,7 +258,7 @@ class OwnerWebIT extends QaIntegrationSupport {
         for (JsonNode r : list.path("content")) if (r.path("id").asLong() == again) row = r;
         assertNotNull(row);
         assertTrue(row.path("sameBusinessCount").asLong() >= 1, "같은 사업자번호 신청 수");
-        assertEquals("https://cdn.example.invalid/owner/cert.jpg", row.path("certificateImageUrl").asText());
+        assertEquals(photoOf(m, CERT_UUID), row.path("certificateImageUrl").asText());
     }
 
     @Test
@@ -251,7 +276,7 @@ class OwnerWebIT extends QaIntegrationSupport {
         }
         // 검증 숫자가 틀리면 받지 않는다
         assertEquals("OWNER_INVALID_BUSINESS_NUMBER", code(json(post("/api/v1/owner/applications"), member("오사장"),
-                application("오가게", "220-81-23456")).andExpect(status().isBadRequest())));
+                application("오가게", "220-81-23456", "https://cdn.example.invalid/x.jpg")).andExpect(status().isBadRequest())));
     }
 
     @Test
@@ -330,7 +355,18 @@ class OwnerWebIT extends QaIntegrationSupport {
     }
 
     @Test
-    void 결정_30일_뒤_등록증_사진_주소를_지운다() throws Exception {
+    void 남이_올린_사진으로는_신청하지_못한다() throws Exception {
+        MemberEntity m = member("남사진");
+        MemberEntity other = member("사진주인");
+        for (String url : List.of(photoOf(other, CERT_UUID), "https://cdn.example.invalid/owner/cert.jpg",
+                "https://cdn.example.invalid/profiles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg")) {
+            assertEquals("OWNER_IMAGE_NOT_ALLOWED", code(json(post("/api/v1/owner/applications"), m, application("남사진가게", BN, url))
+                    .andExpect(status().isBadRequest())), url);
+        }
+    }
+
+    @Test
+    void 결정_30일_뒤_등록증_사진_파일과_주소를_지운다() throws Exception {
         MemberEntity m = member("사진사장");
         long id = apply(m, "사진가게", BN);
         json(post("/api/v1/admin/owner-applications/" + id + "/decision"), admin, Map.of("approve", false, "reason", "다시 신청"))
@@ -340,16 +376,127 @@ class OwnerWebIT extends QaIntegrationSupport {
         sweeper.purge();
         assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id),
                 "30일 전에는 남는다");
+        verify(photos, never()).deleteUpload(eq(m.getId()), anyString());
         jdbc.update("update owner_application set decided_at=? where id=?", LocalDateTime.now(KST).minusDays(31), id);
+
+        // Socket 이 실패하면 주소를 남겨 다음에 다시 지운다
+        String key = "articles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg";
+        when(photos.deleteUpload(m.getId(), key)).thenReturn(OneResult.FAILED);
+        sweeper.purge();
+        assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id),
+                "파일을 못 지우면 주소를 남긴다");
+
+        when(photos.deleteUpload(m.getId(), key)).thenReturn(OneResult.DELETED);
         assertTrue(sweeper.purge() >= 1);
+        verify(photos, times(2)).deleteUpload(m.getId(), key);
         Map<String, Object> row = jdbc.queryForMap("select certificate_image_url, certificate_purged_at from owner_application where id=?", id);
         assertNull(row.get("certificate_image_url"));
         assertNotNull(row.get("certificate_purged_at"));
+        sweeper.purge();
+        verify(photos, times(2)).deleteUpload(m.getId(), key);
+
         // 확인 중인 신청은 오래돼도 지우지 않는다
         MemberEntity p = member("대기사진");
         long pendingId = apply(p, "대기사진가게", BN);
         jdbc.update("update owner_application set created_at=? where id=?", LocalDateTime.now(KST).minusDays(90), pendingId);
         sweeper.purge();
         assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, pendingId));
+    }
+
+    @Test
+    void 예전_모양의_등록증_주소는_파일_없이_주소만_끊는다() throws Exception {
+        MemberEntity m = member("예전사진");
+        long id = apply(m, "예전가게", BN);
+        json(post("/api/v1/admin/owner-applications/" + id + "/decision"), admin, Map.of("approve", false, "reason", "다시"))
+                .andExpect(status().isOk());
+        jdbc.update("update owner_application set certificate_image_url='https://cdn.example.invalid/owner/cert.jpg', decided_at=? where id=?",
+                LocalDateTime.now(KST).minusDays(31), id);
+        sweeper.purge();
+        assertNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id));
+        verify(photos, never()).deleteUpload(eq(m.getId()), anyString());
+    }
+
+    @Test
+    void 지운_소식은_30일_뒤_행과_사진을_지우고_내린_소식은_남긴다() throws Exception {
+        MemberEntity owner = approvedOwner("소식정리", "정리가게");
+        long gone = postNews(owner, "지운 소식").path("id").asLong();
+        long shared = postNews(owner, "같은 사진 소식").path("id").asLong();
+        long hidden = postNews(owner, "내린 소식").path("id").asLong();
+        String photo = photoOf(owner, "11111111-2222-4333-8444-555555555555");
+        String key = "articles/" + owner.getId() + "/2026-12-13/11111111-2222-4333-8444-555555555555.jpg";
+        jdbc.update("update owner_news set image_url=? where id in (?, ?)", photo, gone, shared);
+        LocalDateTime old = LocalDateTime.now(KST).minusDays(31);
+        jdbc.update("update owner_news set status='DELETED', updated_at=? where id=?", old, gone);
+        jdbc.update("update owner_news set status='HIDDEN', updated_at=? where id=?", old, hidden);
+
+        // 같은 사진을 다른 소식이 쓰면 행만 지운다
+        assertTrue(sweeper.purgeNews() >= 1);
+        assertEquals(0, jdbc.queryForObject("select count(*) from owner_news where id=?", Integer.class, gone));
+        assertEquals(1, jdbc.queryForObject("select count(*) from owner_news where id=?", Integer.class, hidden), "운영자가 내린 기록은 남긴다");
+        verify(photos, never()).deleteUpload(owner.getId(), key);
+
+        // 마지막으로 쓰던 소식이 지워지고 30일이 지나면 사진도 지운다. 실패하면 행을 남긴다
+        jdbc.update("update owner_news set status='DELETED', updated_at=? where id=?", LocalDateTime.now(KST).minusDays(29), shared);
+        sweeper.purgeNews();
+        assertEquals(1, jdbc.queryForObject("select count(*) from owner_news where id=?", Integer.class, shared), "30일 전에는 남는다");
+        jdbc.update("update owner_news set updated_at=? where id=?", old, shared);
+        when(photos.deleteUpload(owner.getId(), key)).thenReturn(OneResult.FAILED);
+        sweeper.purgeNews();
+        assertEquals(1, jdbc.queryForObject("select count(*) from owner_news where id=?", Integer.class, shared), "사진을 못 지우면 남긴다");
+        when(photos.deleteUpload(owner.getId(), key)).thenReturn(OneResult.DELETED);
+        sweeper.purgeNews();
+        assertEquals(0, jdbc.queryForObject("select count(*) from owner_news where id=?", Integer.class, shared));
+        verify(photos, times(2)).deleteUpload(owner.getId(), key);
+    }
+
+    private void withdraw(MemberEntity m) {
+        var tokens = jwt.issueToken(m, new Date());
+        sessions.save(RefreshToken.create(m.getId(), tokens.getRefreshToken(), new Date(System.currentTimeMillis() + 3_600_000)));
+        withdrawal.withdraw(m.getId(), tokens.getRefreshToken(), true, null);
+    }
+
+    @Test
+    void 마지막_사장님이_탈퇴하면_가게_등록이_끝나고_소식이_내려간다() throws Exception {
+        MemberEntity owner = approvedOwner("마지막사장", "닫는가게");
+        long merchant = merchantOf(owner);
+        long newsId = postNews(owner, "닫는가게 소식").path("id").asLong();
+        MemberEntity viewer = member("구경꾼");
+        assertTrue(feedTitles(viewer).contains("닫는가게 소식"));
+
+        withdraw(owner);
+
+        Map<String, Object> m = jdbc.queryForMap("select name, status, address, phone, kakao_place_id, kakao_place_url from merchant where id=?", merchant);
+        assertEquals("CLOSED", m.get("status"));
+        assertEquals("닫는가게", m.get("name"), "쓰인 쿠폰 기록에 보일 이름은 남긴다");
+        assertNull(m.get("address"));
+        assertNull(m.get("phone"));
+        assertNull(m.get("kakao_place_id"));
+        assertNull(m.get("kakao_place_url"));
+        assertEquals("DELETED", jdbc.queryForObject("select status from owner_news where id=?", String.class, newsId));
+        assertEquals(0, jdbc.queryForObject("select count(*) from merchant_staff where merchant_id=?", Integer.class, merchant));
+        assertEquals(0, jdbc.queryForObject("select count(*) from owner_application where member_id=?", Integer.class, owner.getId()));
+        assertFalse(feedTitles(viewer).contains("닫는가게 소식"));
+        // 운영자도 닫힌 가게를 다시 정지·재개하지 못한다
+        json(post("/api/v1/admin/merchants/" + merchant + "/suspend"), admin, Map.of("reason", "닫힌 가게 정지 시도"))
+                .andExpect(status().is4xxClientError());
+        assertEquals("CLOSED", jdbc.queryForObject("select status from merchant where id=?", String.class, merchant));
+    }
+
+    @Test
+    void 다른_직원이_남으면_가게는_그대로이고_탈퇴한_사장님_소식만_내려간다() throws Exception {
+        MemberEntity owner = approvedOwner("떠나는사장", "남는가게");
+        long merchant = merchantOf(owner);
+        MemberEntity staff = member("남는직원");
+        jdbc.update("insert into merchant_staff (merchant_id, member_id, created_at, updated_at) values (?, ?, now(6), now(6))",
+                merchant, staff.getId());
+        long mine = postNews(owner, "떠나는 사장님 소식").path("id").asLong();
+        long theirs = postNews(staff, "남는 직원 소식").path("id").asLong();
+
+        withdraw(owner);
+
+        assertEquals("APPROVED", jdbc.queryForObject("select status from merchant where id=?", String.class, merchant));
+        assertNotNull(jdbc.queryForObject("select address from merchant where id=?", String.class, merchant));
+        assertEquals("DELETED", jdbc.queryForObject("select status from owner_news where id=?", String.class, mine));
+        assertEquals("POSTED", jdbc.queryForObject("select status from owner_news where id=?", String.class, theirs));
     }
 }

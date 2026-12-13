@@ -31,4 +31,13 @@ public interface OwnerNewsRepository extends JpaRepository<OwnerNews, Long> {
     @Query(value = "select n from OwnerNews n join fetch n.merchant where (:status is null or n.status = :status) order by n.id desc",
             countQuery = "select count(n) from OwnerNews n where (:status is null or n.status = :status)")
     Page<OwnerNews> findForAdmin(@Param("status") OwnerNewsStatus status, Pageable pageable);
+
+    /** 지운 지 기간이 지난 소식(행을 실제로 지운다, #805) */
+    @Query("select n from OwnerNews n where n.status = :status and n.updatedAt < :before order by n.id")
+    List<OwnerNews> findPurgeable(@Param("status") OwnerNewsStatus status, @Param("before") LocalDateTime before, Pageable pageable);
+
+    /** 같은 사진 주소를 쓰는 다른 소식·식사 인증 글 수. 0 일 때만 사진 파일을 지운다 */
+    @Query(value = "select (select count(*) from owner_news where image_url = :url and id <> :id) "
+            + "+ (select count(*) from article where image_url = :url)", nativeQuery = true)
+    long countOtherImageUses(@Param("url") String url, @Param("id") Long id);
 }

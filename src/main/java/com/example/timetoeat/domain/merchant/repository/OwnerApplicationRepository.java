@@ -31,9 +31,15 @@ public interface OwnerApplicationRepository extends JpaRepository<OwnerApplicati
     @Query("select count(a) from OwnerApplication a where a.businessNumberHash = :hash and a.id <> :id")
     long countSameBusiness(@Param("hash") String hash, @Param("id") Long id);
 
-    /** 결정 뒤 기간이 지난 신청의 등록증 사진 주소를 지운다 */
+    /** 결정 뒤 기간이 지나 등록증 사진을 지울 신청 */
+    @Query("select a from OwnerApplication a where a.decidedAt is not null and a.decidedAt < :before "
+            + "and a.certificateImageUrl is not null order by a.id")
+    java.util.List<OwnerApplication> findCertificatesDue(@Param("before") LocalDateTime before, Pageable pageable);
+
+    /** 저장소에서 지운 뒤 사진 주소를 끊는다 */
+    @org.springframework.transaction.annotation.Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update OwnerApplication a set a.certificateImageUrl = null, a.certificatePurgedAt = :now "
-            + "where a.decidedAt is not null and a.decidedAt < :before and a.certificateImageUrl is not null")
-    int purgeCertificates(@Param("before") LocalDateTime before, @Param("now") LocalDateTime now);
+            + "where a.id = :id and a.certificateImageUrl is not null")
+    int markCertificatePurged(@Param("id") Long id, @Param("now") LocalDateTime now);
 }

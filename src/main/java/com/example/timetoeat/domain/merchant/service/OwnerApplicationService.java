@@ -51,6 +51,8 @@ public class OwnerApplicationService {
                 .orElseThrow(() -> new CustomException(OwnerErrorCode.INVALID_BUSINESS_NUMBER));
         String photo = req.certificateImageUrl() == null ? null : req.certificateImageUrl().strip();
         if (photo == null || !imageUrlPolicy.isAllowed(photo)) throw new CustomException(OwnerErrorCode.IMAGE_NOT_ALLOWED);
+        // 본인이 올린 사진만 받는다. 30일 뒤 저장소에서 지울 때 남의 사진을 건드리지 않게(#805)
+        if (UploadKeys.ofMember(photo, meId).isEmpty()) throw new CustomException(OwnerErrorCode.IMAGE_NOT_ALLOWED);
         String status = statusChecker.check(number);
         if (BusinessStatusChecker.CLOSED.equals(status)) throw new CustomException(OwnerErrorCode.BUSINESS_CLOSED);
 
