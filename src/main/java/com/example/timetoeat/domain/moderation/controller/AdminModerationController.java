@@ -69,6 +69,21 @@ public class AdminModerationController {
         return ApiResponse.success(service.changeContent(meId, ReportTargetType.COMMENT, commentId, req));
     }
 
+    @GetMapping("/suspension-appeals")
+    public ApiResponse<Page<AdminAppealItem>> appeals(@LoginMemberId Long meId,
+                                                      @RequestParam(required = false) com.example.timetoeat.domain.moderation.entity.AppealStatus status,
+                                                      @RequestParam(defaultValue = "0") int page,
+                                                      @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.success(service.listAppeals(meId, status, page, size));
+    }
+
+    @PostMapping("/suspension-appeals/{appealId}/decision")
+    public ApiResponse<AdminAppealItem> decideAppeal(@LoginMemberId Long meId,
+                                                     @PathVariable Long appealId,
+                                                     @Valid @RequestBody AppealDecisionRequest req) {
+        return ApiResponse.success(service.decideAppeal(meId, appealId, req), "처리했습니다.");
+    }
+
     @GetMapping("/audit-logs")
     public ApiResponse<Page<AuditLogItem>> auditLogs(@LoginMemberId Long meId,
                                                      @RequestParam(defaultValue = "0") int page,

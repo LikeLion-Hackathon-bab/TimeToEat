@@ -106,6 +106,21 @@ public class JwtService {
         }
     }
 
+    /**
+     * 정지 회원의 refresh. 새 토큰 대신 이의 제기 화면에서만 쓰는 짧은 토큰을 응답에 담는다(403 MEMBER_SUSPENDED, data.appealToken).
+     * refresh 쿠키로 본인임을 확인한 뒤에만 나가므로, 정지 회원이 쓸 수 있는 곳은 이의 제기 API 뿐이다.
+     */
+    public static class SuspendedMemberException extends InactiveMemberException {
+        private final String appealToken;
+
+        SuspendedMemberException(String appealToken) {
+            super(com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED);
+            this.appealToken = appealToken;
+        }
+
+        public String getAppealToken() { return appealToken; }
+    }
+
     @Transactional(noRollbackFor = {DemoRefreshClosedException.class, SessionTooOldException.class, InactiveMemberException.class,
             RefreshReuseDetectedException.class})
     public TokenDto reissue(String refreshToken) {
@@ -134,6 +149,9 @@ public class JwtService {
         if (!member.isActive()) {
             // 탈퇴·정지 회원은 새 토큰을 받지 못한다. 남은 기기 행도 모두 지운다.
             refreshTokenRepository.deleteAllByMemberId(memberId);
+            if (member.getStatus() == com.example.timetoeat.domain.member.entity.MemberStatus.SUSPENDED) {
+                throw new SuspendedMemberException(jwtProvider.generateAppealToken(memberId, now));
+            }
             throw new InactiveMemberException(member.getStatus());
         }
         if (com.example.timetoeat.global.auth.demo.DemoAccounts.isDemoEmail(member.getEmail())
