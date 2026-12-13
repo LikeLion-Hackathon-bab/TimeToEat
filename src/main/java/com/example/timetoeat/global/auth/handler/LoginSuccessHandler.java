@@ -25,6 +25,9 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
     private final OnboardingStatus onboardingStatus;
     @org.springframework.beans.factory.annotation.Value("${CLIENT_LOGIN_REDIRECT:https://bab-muk-dang-client.vercel.app/}")
     private String loginRedirect;
+    /** 사장님 웹 주소. 비면 사장님 로그인도 기본 주소로 보낸다. */
+    @org.springframework.beans.factory.annotation.Value("${CLIENT_OWNER_LOGIN_REDIRECT:}")
+    private String ownerLoginRedirect;
 
     @Override
     public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
@@ -49,9 +52,20 @@ public class LoginSuccessHandler implements AuthenticationSuccessHandler {
         response.setHeader("Pragma", "no-cache");
         response.addHeader("X-Access-Token", tokenDto.getAccessToken());
 
+        if (isOwnerLogin(authentication) && ownerLoginRedirect != null && !ownerLoginRedirect.isBlank()) {
+            // 사장님 웹은 밥먹댕 가입 입력(이름·선호)을 받지 않는다. 늘 사장님 웹 첫 화면으로 보낸다.
+            response.sendRedirect(ownerLoginRedirect.trim());
+            return;
+        }
         response.sendRedirect(needsOnboarding(principal)
                 ? java.net.URI.create(loginRedirect).resolve("/onboarding").toString()
                 : loginRedirect);
+    }
+
+    static boolean isOwnerLogin(Authentication authentication) {
+        return authentication instanceof org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken token
+                && com.example.timetoeat.global.auth.model.provider.Oauth2Provider.KAKAO_OWNER
+                        .equals(token.getAuthorizedClientRegistrationId());
     }
 
     /**
