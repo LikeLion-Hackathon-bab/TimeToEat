@@ -132,6 +132,22 @@ class MealExtrasServiceTest {
     }
 
     @Test
+    void 대표와_같은_음식이나_서로_같은_음식은_같이_먹은_메뉴_후보에서_뺀다() {
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.empty());
+        var items = List.of(
+                new FoodItem("96010013", "냉모밀", 0.6, false),      // 대표 메밀국수와 같은 음식 → 빼기
+                new FoodItem("04013024", "뼈해장국", 0.5, false),    // 남김
+                new FoodItem("04013003", "감자탕", 0.4, false),      // 뼈해장국과 같은 음식 → 빼기
+                new FoodItem(DANMUJI, "단무지", 0.3, false));
+        service.saveInference(ARTICLE, inferred("02011012", items));
+
+        ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(c.capture());
+        assertEquals(List.of("04013024", DANMUJI),
+                c.getValue().getExtraCandidates().stream().map(MealExtraCandidate::code).toList());
+    }
+
+    @Test
     void items가_없는_옛_인식_서버면_후보도_없다() {
         when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.empty());
         service.saveInference(ARTICLE, InferenceResultDto.of(JJAJANG, "자장면", 0.9, NOW.toOffsetDateTime(), List.of()));
