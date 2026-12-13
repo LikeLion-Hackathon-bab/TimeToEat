@@ -96,9 +96,9 @@ public class MealSuggestionService {
             settled.moveAnalysis(MealAnalysisStatus.SUCCEEDED);
             return false;
         }
-        List<FoodCandidate> candidates = result.getCandidates() == null ? List.of() : result.getCandidates().stream()
+        List<FoodCandidate> candidates = sameDishOnce(result.getCandidates() == null ? List.of() : result.getCandidates().stream()
                 .filter(c -> c.confidence() >= MIN_CANDIDATE_CONFIDENCE)
-                .toList();
+                .toList());
         List<MealExtraCandidate> extraCandidates = extraCandidatesOf(result, result.isFood() ? result.getCode() : null);
         if (existing.isPresent()) {
             existing.get().refreshCandidates(candidates);
@@ -272,6 +272,20 @@ public class MealSuggestionService {
                 .toList();
     }
 
+    /**
+     * 같은 음식 묶음(menu/same-dish.tsv)의 후보는 신뢰도가 가장 높은 하나만 남긴다. 인식 서버가 신뢰도 순으로 주므로
+     * 앞의 것을 남긴다. 점수는 더하지 않는다(묶음 점수 합산은 평가에서 나아지지 않아 쓰지 않았다). decided 는 인식 서버 값 그대로다.
+     * 사람이 고르는 메뉴 목록은 그대로라 묶인 다른 이름도 직접 고를 수 있다.
+     */
+    private List<FoodCandidate> sameDishOnce(List<FoodCandidate> candidates) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<FoodCandidate> out = new ArrayList<>();
+        for (FoodCandidate c : candidates) {
+            if (seen.add(mealExtraKinds.dishOf(c.code()))) out.add(c);
+        }
+        return List.copyOf(out);
+    }
+
     private static List<MealExtraCandidate> extraCandidatesOf(MealSuggestion s, MealSuggestionResponse.Current current) {
         if (current == null) return s.getExtraCandidates();
         return s.getExtraCandidates().stream().filter(c -> !c.code().equals(current.code())).toList();
@@ -288,6 +302,10 @@ public class MealSuggestionService {
             if (item == null || !InferenceResultDto.isFoodCode(item.code())) continue;
             if (item.code().equals(mainCode) || item.confidence() < MIN_CANDIDATE_CONFIDENCE) continue;
             if (byCode.containsKey(item.code())) continue;
+            // 대표와 같은 음식(냉모밀·메밀국수 등)이거나 이미 넣은 후보와 같은 음식이면 뺀다
+            String dish = mealExtraKinds.dishOf(item.code());
+            if (mainCode != null && dish.equals(mealExtraKinds.dishOf(mainCode))) continue;
+            if (byCode.keySet().stream().anyMatch(c -> mealExtraKinds.dishOf(c).equals(dish))) continue;
             String label = menuCatalog.labelOf(item.code()).orElse(item.label());
             double confidence = Math.round(item.confidence() * 10_000) / 10_000.0; // 열 길이(1000자)를 아끼려고 넷째 자리까지
             byCode.put(item.code(), new MealExtraCandidate(item.code(), label, confidence, mealExtraKinds.of(item.code())));
