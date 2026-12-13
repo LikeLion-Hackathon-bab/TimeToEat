@@ -85,6 +85,8 @@ public final class OwnerText {
 
     /** 카카오 장소 링크. https 로 맞춘 링크와 장소 id 를 준다 */
     public static String[] kakaoPlace(String raw) {
+        // 링크는 고르지 않아도 된다(설계 2장). 비우면 id·링크 모두 없음
+        if (raw == null || raw.isBlank()) return new String[]{null, null};
         Matcher m = KAKAO_PLACE.matcher(raw == null ? "" : raw.strip());
         if (!m.matches()) throw invalid();
         return new String[]{m.group(1), "https://place.map.kakao.com/" + m.group(1)};

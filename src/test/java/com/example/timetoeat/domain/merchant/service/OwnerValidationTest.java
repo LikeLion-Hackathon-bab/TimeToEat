@@ -60,6 +60,8 @@ class OwnerValidationTest {
         String[] p = OwnerText.kakaoPlace("http://place.map.kakao.com/12345678");
         assertEquals("12345678", p[0]);
         assertEquals("https://place.map.kakao.com/12345678", p[1]);
+        assertArrayEquals(new String[]{null, null}, OwnerText.kakaoPlace(null));
+        assertArrayEquals(new String[]{null, null}, OwnerText.kakaoPlace("  "));
         assertEquals(OwnerErrorCode.INVALID_INPUT, errorOf(() -> OwnerText.kakaoPlace("https://evil.com/12345678")));
         assertEquals(OwnerErrorCode.INVALID_INPUT, errorOf(() -> OwnerText.kakaoPlace("https://place.map.kakao.com/12a")));
         assertEquals("02-123-4567", OwnerText.phone(" 02-123-4567 "));

@@ -61,9 +61,10 @@ public class WithdrawalDataEraser {
                     + "kakao_place_id = NULL, kakao_place_url = NULL WHERE status IN ('APPROVED', 'SUSPENDED') "
                     + "AND id IN (" + LAST_STAFF + ")"},
             new String[]{"merchant_staff", "DELETE FROM merchant_staff WHERE member_id = :id"},
-            // 사장님 웹(#805): 내가 쓴 게시 중 소식은 내리고, 확인 중이던 가게 신청은 반려로 닫은 뒤 신청 행(사업자번호 HMAC·등록증 사진 주소)을 지운다
+            // 사장님 웹(#805): 내가 쓴 게시 중 소식은 내리고, 확인 중·반려된 가게는 반려로 두고 주소·전화·지도 링크를 지운 뒤 신청 행(사업자번호 HMAC·등록증 사진 주소)을 지운다
             new String[]{"owner_news", "UPDATE owner_news SET status = 'DELETED', updated_at = NOW(6) WHERE author_id = :id AND status = 'POSTED'"},
-            new String[]{"owner_application", "UPDATE merchant SET status = 'REJECTED' WHERE status = 'PENDING' "
+            new String[]{"owner_application", "UPDATE merchant SET status = 'REJECTED', updated_at = NOW(6), address = NULL, phone = NULL, "
+                    + "kakao_place_id = NULL, kakao_place_url = NULL WHERE status IN ('PENDING', 'REJECTED') "
                     + "AND id IN (SELECT merchant_id FROM owner_application WHERE member_id = :id)"},
             new String[]{"owner_application", "DELETE FROM owner_application WHERE member_id = :id"},
             // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.

@@ -456,6 +456,23 @@ class OwnerWebIT extends QaIntegrationSupport {
     }
 
     @Test
+    void 카카오맵_링크_없이도_신청하고_확인_중에_탈퇴하면_가게_연락처를_지운다() throws Exception {
+        MemberEntity m = member("링크없는사장");
+        Map<String, Object> body = new java.util.HashMap<>(application(m, "링크없는가게", BN));
+        body.put("kakaoPlaceUrl", "");
+        json(post("/api/v1/owner/applications"), m, body).andExpect(status().isCreated());
+        long merchant = jdbc.queryForObject("select merchant_id from owner_application where member_id=?", Long.class, m.getId());
+        assertNull(jdbc.queryForObject("select kakao_place_url from merchant where id=?", String.class, merchant));
+
+        withdraw(m);
+
+        Map<String, Object> row = jdbc.queryForMap("select status, address, phone from merchant where id=?", merchant);
+        assertEquals("REJECTED", row.get("status"));
+        assertNull(row.get("address"), "신청한 사람이 탈퇴하면 가게 주소를 남기지 않는다");
+        assertNull(row.get("phone"));
+    }
+
+    @Test
     void 마지막_사장님이_탈퇴하면_가게_등록이_끝나고_소식이_내려간다() throws Exception {
         MemberEntity owner = approvedOwner("마지막사장", "닫는가게");
         long merchant = merchantOf(owner);
