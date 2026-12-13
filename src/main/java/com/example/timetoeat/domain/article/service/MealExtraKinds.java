@@ -18,4 +18,12 @@ public class MealExtraKinds {
     public MealExtraKind of(String code) {
         return menuProfiles.isMeal(code) ? MealExtraKind.MAIN : MealExtraKind.SIDE;
     }
+
+    /**
+     * 같은 음식이면 같은 값(menu/same-dish.tsv 와 이름이 같은 코드 묶음). 사진 인식 후보에서 냉모밀·메밀국수처럼
+     * 같은 음식이 두 칸을 차지하지 않게 할 때 쓴다. 사람이 고르는 메뉴 목록은 묶지 않는다.
+     */
+    public String dishOf(String code) {
+        return menuProfiles.dishOf(code);
+    }
 }

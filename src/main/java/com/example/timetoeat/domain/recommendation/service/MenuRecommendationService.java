@@ -20,6 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -54,6 +55,10 @@ public class MenuRecommendationService {
     static final int POPULAR_MIN_EATERS = 3;
     /** 화면에 한 번에 보이는 추천 수(Client TOP_K). 이 묶음마다 한 종류는 절반까지만 */
     static final int DIVERSITY_BLOCK = 5;
+    static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    // 아침 = 한국 시각 5시부터 10시 전(Client 홈 끼니 문구 mealLabel 과 같다)
+    static final int BREAKFAST_FROM_HOUR = 5;
+    static final int BREAKFAST_TO_HOUR = 10;
 
     private final RecommendGateway gateway;
     private final MealLogRepository mealLogRepository;
@@ -144,7 +149,7 @@ public class MenuRecommendationService {
                 .thenComparing(Comparator.comparingLong(Ranked::eaters).reversed())
                 .thenComparingInt(Ranked::order));
         // 다시 추천은 k 를 크게 부르므로(본 메뉴 수만큼 더) 섞는 묶음은 화면 한 번 크기로 둔다
-        ranked = diversify(ranked, Math.min(k, DIVERSITY_BLOCK));
+        ranked = forMealTime(ranked, Math.min(k, DIVERSITY_BLOCK), isBreakfast(now));
 
         boolean ateRecently = !recent.isEmpty();
         List<MenuRecommendationResponse.Item> items = ranked.stream().limit(k)
@@ -189,7 +194,29 @@ public class MenuRecommendationService {
             String kind = menuProfiles.kindOf(it.code());
             ranked.add(new Ranked(it, kind == null ? null : new MenuProfiles.Profile(1, List.of(kind), List.of()), 0, 0, i));
         }
-        return diversify(ranked, Math.min(k, DIVERSITY_BLOCK)).stream().limit(k).map(Ranked::item).toList();
+        return forMealTime(ranked, Math.min(k, DIVERSITY_BLOCK), isBreakfast(Instant.now(clock)))
+                .stream().limit(k).map(Ranked::item).toList();
+    }
+
+    /** 홈 끼니 문구(5~10시 전 아침)와 같은 경계. 서버 시각대와 상관없이 한국 시각으로 본다. */
+    static boolean isBreakfast(Instant now) {
+        int hour = now.atZone(SEOUL).getHour();
+        return hour >= BREAKFAST_FROM_HOUR && hour < BREAKFAST_TO_HOUR;
+    }
+
+    /**
+     * 아침이면 치킨·피자·족발 같은 무거운 메뉴를 맨 뒤로 보낸다. 빼지는 않는다:
+     * 가벼운 후보가 모자라면(알레르기·싫어하는 것이 많을 때) 무거운 메뉴로 채워 추천이 비지 않게 한다.
+     * 점심·저녁·야식은 그대로.
+     */
+    List<Ranked> forMealTime(List<Ranked> sorted, int block, boolean breakfast) {
+        if (!breakfast) return diversify(sorted, block);
+        List<Ranked> light = new ArrayList<>(sorted.size());
+        List<Ranked> heavy = new ArrayList<>();
+        for (Ranked r : sorted) (menuProfiles.heavyForBreakfast(r.item().code()) ? heavy : light).add(r);
+        List<Ranked> out = new ArrayList<>(diversify(light, block));
+        out.addAll(diversify(heavy, block));
+        return out;
     }
 
     /**
