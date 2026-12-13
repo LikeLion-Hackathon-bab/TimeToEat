@@ -21,13 +21,15 @@ class MeetingController {
     private final RoomEntryService roomEntry;
     private final MeetingCancelService cancels;
     private final MeetingAttendanceService attendance;
+    private final WaitingNudgeService nudges;
     MeetingController(MeetingService service, RoomEntryService roomEntry, MeetingCancelService cancels,
-                      MeetingAttendanceService attendance, @Value("${SOCKET_TO_SPRING_KEY:}") String key,
+                      MeetingAttendanceService attendance, WaitingNudgeService nudges, @Value("${SOCKET_TO_SPRING_KEY:}") String key,
                       @Value("${ROOM_RESULT_KEY:}") String legacyKey) {
         this.service = service;
         this.roomEntry = roomEntry;
         this.cancels = cancels;
         this.attendance = attendance;
+        this.nudges = nudges;
         this.key = key;
         this.legacyKey = legacyKey;
     }
@@ -103,6 +105,17 @@ class MeetingController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void enter(@LoginMemberId Long viewer, @PathVariable long id) {
         roomEntry.enter(id, viewer);
+    }
+    /** 재촉할 사람. 화면이 대기실에서 아직 준비하지 않은 친구 id 를 보낸다. */
+    record NudgeRequest(@NotNull @Size(min = 1, max = WaitingNudgeService.MAX_TARGETS) List<@NotNull Long> targets) {}
+    /**
+     * 대기실 재촉 알림. kind: announcement | invitation | group. 대기실 명단에 있는 사람만, 확정·취소 전에만.
+     * 같은 사람에게는 5분에 한 번(누가 보내든). 응답 sent 는 보낸 수, waiting 은 방금 받아 건너뛴 수.
+     */
+    @PostMapping("/waiting/{kind}/{id}/nudge")
+    ApiResponse<WaitingNudgeService.Result> nudge(@LoginMemberId Long viewer, @PathVariable String kind, @PathVariable long id,
+                                                  @Valid @RequestBody NudgeRequest body) {
+        return ApiResponse.success(nudges.nudge(viewer, kind, id, body.targets()), "재촉 알림");
     }
     @GetMapping("/rooms")
     ApiResponse<List<MeetingService.Room>> rooms(@LoginMemberId Long viewer) {
