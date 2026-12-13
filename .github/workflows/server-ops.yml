@@ -18,7 +18,7 @@ name: Server ops
 #   split-keys        : 서버 간 키를 방향별로 나눈다. 새 키는 서버에서 만들고 출력하지 않는다. socket 이 몇 초 끊긴다(운영은 2026-12-11 끝남)
 #   restore-image     : ops/restore-mysql.sh 의 mysqlbinlog 이미지를 8.4 로 바꾼다(파일만)
 #   start             : 꺼진 EC2 를 켜고 새 공인 IP 를 서버 .env 의 sslip 주소에 반영한 뒤 caddy·socket·application 을 다시 올린다
-#                       Client vercel.json, Vercel VITE_WEBSOCKET_URL, 저장소 변수 SMOKE_URL_* 는 따로 바꿔야 한다(출력에 새 주소를 보여 준다)
+#                       Client vercel.json, Vercel VITE_WEBSOCKET_URL 은 따로 바꿔야 한다. 배포 확인 주소는 CD 가 지금 IP 로 맞춘다(출력에 새 주소를 보여 준다)
 on:
   workflow_dispatch:
     inputs:
@@ -294,6 +294,6 @@ jobs:
             echo "### 새 주소"
             echo "- API: https://api.$NEW.sslip.io"
             echo "- WS: wss://ws.$NEW.sslip.io"
-            echo "- 따로 바꿀 것: Client vercel.json rewrite, Vercel VITE_WEBSOCKET_URL, 변수 SMOKE_URL_APPLICATION(TimeToEat)·SMOKE_URL_SOCKET(Socket)"
+            echo "- 따로 바꿀 것: Client vercel.json rewrite, Vercel VITE_WEBSOCKET_URL(배포 확인 주소는 CD 가 지금 IP 로 맞춤)"
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$api" = 401 ] && [ "$ws" = 200 ]
