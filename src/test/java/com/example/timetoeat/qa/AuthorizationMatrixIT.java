@@ -289,6 +289,10 @@ class AuthorizationMatrixIT extends QaIntegrationSupport {
         mvcAs(t, HttpMethod.POST, "/api/v1/admin/merchants/1/activate", 403);
         // 승인된 가게가 없는 회원은 사장님 소식·가게 API 를 못 쓴다
         mvcAs(t, HttpMethod.GET, "/api/v1/owner/news", 403);
+        mvcAs(t, HttpMethod.GET, "/api/v1/admin/suspension-appeals", 403);
+        var d = request(HttpMethod.POST, "/api/v1/admin/suspension-appeals/1/decision")
+                .header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON).content("{\"accept\":true}");
+        assertEquals(403, mvc.perform(d).andReturn().getResponse().getStatus());
         var b = request(HttpMethod.PATCH, "/api/v1/admin/members/" + f.owner().getId() + "/status")
                 .header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":\"SUSPENDED\",\"reason\":\"x\"}");

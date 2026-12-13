@@ -60,6 +60,31 @@ class MenuProfilesTest {
         assertEquals(Set.of("05012003", "94010009", "02011029"), profiles.withSameDish(List.of("94010009", "02011029")));
     }
 
+    /** 아침에 뒤로 보내는 표의 코드는 모두 식사 메뉴이고, 둘째 칸 이름이 menus.tsv 와 같다(오타 막기) */
+    @Test
+    void breakfastHeavyCodesAreKnownMealsWithSameName() throws IOException {
+        Map<String, String> names = names();
+        try (var r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/breakfast-heavy.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            int rows = 0;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                rows++;
+                String[] f = line.split("\t");
+                assertTrue(profiles.isMeal(f[0]), "식사 메뉴가 아닌 코드: " + line);
+                assertEquals(names.get(f[0]), f[1], "이름이 menus.tsv 와 달라요: " + line);
+                assertTrue(profiles.heavyForBreakfast(f[0]));
+            }
+            assertTrue(rows >= 30);
+        }
+        // 같은 음식 묶음도 같이 본다: 보쌈(94010009)이 무거우면 수육도
+        assertTrue(profiles.heavyForBreakfast("05012003"));
+        // 아침에도 흔한 메뉴는 넣지 않는다
+        for (String light : List.of("01015018", "01016020", "03011008", "04017001", "91010005", "91010023", "04012004"))
+            assertFalse(profiles.heavyForBreakfast(light), light);
+    }
+
     /** 묶음의 코드는 모두 식사 메뉴이고 menus.tsv 에 있다(오타 막기) */
     @Test
     void sameDishCodesAreKnownMeals() throws IOException {

@@ -99,6 +99,40 @@ public class JwtProvider {
                 .compact();
     }
 
+    /** 정지 회원 이의 제기 토큰의 typ. access 검증(validateAccess)은 typ 가 있는 토큰을 모두 막는다. */
+    public static final String APPEAL_TYP = "suspension-appeal";
+    /** 이의 제기 토큰 유효 시간. 로그인 한 번으로 이유를 적고 보낼 만큼만 준다. */
+    public static final long APPEAL_TOKEN_MILLIS = 30L * 60 * 1000;
+
+    /**
+     * 정지된 회원이 이의 제기 화면에서만 쓰는 짧은 토큰. 다른 API 는 이 토큰으로 열리지 않는다(typ 가 있어 access 검증에서 401).
+     * refresh 쿠키로 본인임이 확인된 뒤(JwtService.reissue)에만 나간다.
+     */
+    public String generateAppealToken(Long memberId, Date now) {
+        return Jwts.builder()
+                .subject(String.valueOf(memberId))
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + APPEAL_TOKEN_MILLIS))
+                .claim("typ", APPEAL_TYP)
+                .signWith(secretKey)
+                .compact();
+    }
+
+    /** 이의 제기 토큰을 검증하고 회원 번호를 돌려준다. 만료는 EXPIRED_TOKEN, 다른 종류·형식 오류는 INVALID_TOKEN(401). */
+    public Long validateAppeal(String token) {
+        Claims claims = verifiedClaims(token);
+        try {
+            if (!APPEAL_TYP.equals(claims.get("typ", String.class)) || claims.getExpiration() == null) {
+                throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+            }
+            return Long.valueOf(claims.getSubject());
+        } catch (CustomException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new CustomException(GlobalErrorCode.INVALID_TOKEN);
+        }
+    }
+
     /** refresh 토큰을 서버 키로 암호화한다. DB 의 token_cipher 열에 둔다(#653). */
     public String sealRefreshToken(String token) {
         return sealer.seal(token);

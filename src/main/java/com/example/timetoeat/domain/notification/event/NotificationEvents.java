@@ -121,6 +121,9 @@ public final class NotificationEvents {
     public record ContentModerated(boolean comment, Long targetId, Long articleId, Long authorId, boolean hidden,
                                    com.example.timetoeat.domain.report.entity.ReportReason reason, Long actionId) {}
 
+    /** 정지 이의 제기를 받아들여 정지가 풀림. */
+    public record MemberReactivated(Long memberId, Long appealId) {}
+
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
 

@@ -110,7 +110,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/logout",                    // 만료된 access 토큰으로도 로그아웃
                                 "/api/v1/auth/demo-login",                // 시연 로그인(DEMO_LOGIN_ENABLED=true 일 때만 존재, 아니면 404)
                                 "/api/v1/terms",                          // 약관·개인정보 처리방침 본문(가입 전에도 보여야 함)
-                                "/api/v1/ai/support/**"                   // X-AI-KEY (AI 서버)
+                                "/api/v1/ai/support/**",                  // X-AI-KEY (AI 서버)
+                                "/api/v1/suspension-appeal"               // 정지 회원 이의 제기(X-Appeal-Token, 컨트롤러에서 검증)
                         ).permitAll()
                         // 초대 링크 도착 화면(A-08): 로그인 전에 초대한 사람 닉네임과 코드 상태만 본다. GET만 연다.
                         .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/referrals/preview").permitAll()
@@ -143,7 +144,8 @@ public class SecurityConfig {
                 "Access-Control-Request-Method",
                 "Access-Control-Request-Headers",
                 "Authorization",
-                "Idempotency-Key"
+                "Idempotency-Key",
+                "X-Appeal-Token"
         ));
         configuration.addExposedHeader("X-Access-Token");
         // 내 정보 내려받기 파일 이름을 Client 가 읽는다
