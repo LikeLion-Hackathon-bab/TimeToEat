@@ -466,10 +466,9 @@ class OwnerWebIT extends QaIntegrationSupport {
 
         withdraw(m);
 
-        Map<String, Object> row = jdbc.queryForMap("select status, address, phone from merchant where id=?", merchant);
-        assertEquals("REJECTED", row.get("status"));
-        assertNull(row.get("address"), "신청한 사람이 탈퇴하면 가게 주소를 남기지 않는다");
-        assertNull(row.get("phone"));
+        assertEquals(0, jdbc.queryForObject("select count(*) from merchant where id=?", Integer.class, merchant),
+                "쓰인 곳 없는 확인 중 가게는 이름까지 남기지 않는다");
+        assertEquals(0, jdbc.queryForObject("select count(*) from owner_application where member_id=?", Integer.class, m.getId()));
     }
 
     @Test
@@ -477,6 +476,8 @@ class OwnerWebIT extends QaIntegrationSupport {
         MemberEntity owner = approvedOwner("마지막사장", "닫는가게");
         long merchant = merchantOf(owner);
         long newsId = postNews(owner, "닫는가게 소식").path("id").asLong();
+        long hiddenId = postNews(owner, "운영자가 내린 소식").path("id").asLong();
+        jdbc.update("update owner_news set status='HIDDEN' where id=?", hiddenId);
         MemberEntity viewer = member("구경꾼");
         assertTrue(feedTitles(viewer).contains("닫는가게 소식"));
 
@@ -490,6 +491,8 @@ class OwnerWebIT extends QaIntegrationSupport {
         assertNull(m.get("kakao_place_id"));
         assertNull(m.get("kakao_place_url"));
         assertEquals("DELETED", jdbc.queryForObject("select status from owner_news where id=?", String.class, newsId));
+        assertEquals("DELETED", jdbc.queryForObject("select status from owner_news where id=?", String.class, hiddenId),
+                "운영자가 내린 소식도 30일 뒤 지우도록 DELETED 로 바꾼다");
         assertEquals(0, jdbc.queryForObject("select count(*) from merchant_staff where merchant_id=?", Integer.class, merchant));
         assertEquals(0, jdbc.queryForObject("select count(*) from owner_application where member_id=?", Integer.class, owner.getId()));
         assertFalse(feedTitles(viewer).contains("닫는가게 소식"));
