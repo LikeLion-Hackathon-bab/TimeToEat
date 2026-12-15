@@ -33,13 +33,13 @@ public interface OwnerApplicationRepository extends JpaRepository<OwnerApplicati
 
     /** 결정 뒤 기간이 지나 등록증 사진을 지울 신청 */
     @Query("select a from OwnerApplication a where a.decidedAt is not null and a.decidedAt < :before "
-            + "and a.certificateImageUrl is not null order by a.id")
+            + "and a.certificateImageKey is not null order by a.id")
     java.util.List<OwnerApplication> findCertificatesDue(@Param("before") LocalDateTime before, Pageable pageable);
 
-    /** 저장소에서 지운 뒤 사진 주소를 끊는다 */
+    /** 저장소에서 지운 뒤 사진 키를 끊는다 */
     @org.springframework.transaction.annotation.Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update OwnerApplication a set a.certificateImageUrl = null, a.certificatePurgedAt = :now "
-            + "where a.id = :id and a.certificateImageUrl is not null")
+    @Query("update OwnerApplication a set a.certificateImageKey = null, a.certificatePurgedAt = :now "
+            + "where a.id = :id and a.certificateImageKey is not null")
     int markCertificatePurged(@Param("id") Long id, @Param("now") LocalDateTime now);
 }

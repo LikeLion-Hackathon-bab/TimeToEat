@@ -100,14 +100,19 @@ class OwnerWebIT extends QaIntegrationSupport {
 
     private static final String CERT_UUID = "0f0e0d0c-0b0a-4909-8807-060504030201";
 
+    /** 그 회원이 올린 등록증의 비공개 키(Socket 의 owner-docs 키 모양, CDN 주소 아님) */
+    private static String certKeyOf(MemberEntity m, String uuid) {
+        return "owner-docs/" + m.getId() + "/2026-12-16/" + uuid + ".jpg";
+    }
+
     private static Map<String, Object> application(MemberEntity m, String name, String bn) {
-        return application(name, bn, photoOf(m, CERT_UUID));
+        return application(name, bn, certKeyOf(m, CERT_UUID));
     }
 
     private static Map<String, Object> application(String name, String bn, String cert) {
         return Map.of("merchantName", name, "address", "서울 마포구 월드컵로 1", "phone", "02-123-4567",
                 "kakaoPlaceUrl", "http://place.map.kakao.com/12345678", "businessNumber", bn,
-                "certificateImageUrl", cert, "termsAgreed", true);
+                "certificateImageKey", cert, "termsAgreed", true);
     }
 
     private long apply(MemberEntity m, String name, String bn) throws Exception {
@@ -258,7 +263,9 @@ class OwnerWebIT extends QaIntegrationSupport {
         for (JsonNode r : list.path("content")) if (r.path("id").asLong() == again) row = r;
         assertNotNull(row);
         assertTrue(row.path("sameBusinessCount").asLong() >= 1, "같은 사업자번호 신청 수");
-        assertEquals(photoOf(m, CERT_UUID), row.path("certificateImageUrl").asText());
+        // 목록에는 공개 주소를 싣지 않는다. 있는지만 알린다
+        assertTrue(row.path("hasCertificate").asBoolean());
+        assertTrue(row.path("certificateImageUrl").isMissingNode());
     }
 
     @Test
@@ -358,8 +365,11 @@ class OwnerWebIT extends QaIntegrationSupport {
     void 남이_올린_사진으로는_신청하지_못한다() throws Exception {
         MemberEntity m = member("남사진");
         MemberEntity other = member("사진주인");
-        for (String url : List.of(photoOf(other, CERT_UUID), "https://cdn.example.invalid/owner/cert.jpg",
-                "https://cdn.example.invalid/profiles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg")) {
+        // 남의 키, 공개 글 사진 주소·키, 프로필 키는 받지 않는다(등록증은 비공개 키만)
+        for (String url : List.of(certKeyOf(other, CERT_UUID), photoOf(m, CERT_UUID),
+                "articles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg",
+                "https://cdn.example.invalid/" + certKeyOf(m, CERT_UUID),
+                "profiles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg")) {
             assertEquals("OWNER_IMAGE_NOT_ALLOWED", code(json(post("/api/v1/owner/applications"), m, application("남사진가게", BN, url))
                     .andExpect(status().isBadRequest())), url);
         }
@@ -371,26 +381,26 @@ class OwnerWebIT extends QaIntegrationSupport {
         long id = apply(m, "사진가게", BN);
         json(post("/api/v1/admin/owner-applications/" + id + "/decision"), admin, Map.of("approve", false, "reason", "다시 신청"))
                 .andExpect(status().isOk());
-        assertEquals(0, jdbc.queryForObject("select count(*) from owner_application where id=? and certificate_image_url is null",
+        assertEquals(0, jdbc.queryForObject("select count(*) from owner_application where id=? and certificate_image_key is null",
                 Integer.class, id));
         sweeper.purge();
-        assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id),
+        assertNotNull(jdbc.queryForObject("select certificate_image_key from owner_application where id=?", String.class, id),
                 "30일 전에는 남는다");
         verify(photos, never()).deleteUpload(eq(m.getId()), anyString());
         jdbc.update("update owner_application set decided_at=? where id=?", LocalDateTime.now(KST).minusDays(31), id);
 
         // Socket 이 실패하면 주소를 남겨 다음에 다시 지운다
-        String key = "articles/" + m.getId() + "/2026-12-13/" + CERT_UUID + ".jpg";
+        String key = certKeyOf(m, CERT_UUID);
         when(photos.deleteUpload(m.getId(), key)).thenReturn(OneResult.FAILED);
         sweeper.purge();
-        assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id),
+        assertNotNull(jdbc.queryForObject("select certificate_image_key from owner_application where id=?", String.class, id),
                 "파일을 못 지우면 주소를 남긴다");
 
         when(photos.deleteUpload(m.getId(), key)).thenReturn(OneResult.DELETED);
         assertTrue(sweeper.purge() >= 1);
         verify(photos, times(2)).deleteUpload(m.getId(), key);
-        Map<String, Object> row = jdbc.queryForMap("select certificate_image_url, certificate_purged_at from owner_application where id=?", id);
-        assertNull(row.get("certificate_image_url"));
+        Map<String, Object> row = jdbc.queryForMap("select certificate_image_key, certificate_purged_at from owner_application where id=?", id);
+        assertNull(row.get("certificate_image_key"));
         assertNotNull(row.get("certificate_purged_at"));
         sweeper.purge();
         verify(photos, times(2)).deleteUpload(m.getId(), key);
@@ -400,19 +410,45 @@ class OwnerWebIT extends QaIntegrationSupport {
         long pendingId = apply(p, "대기사진가게", BN);
         jdbc.update("update owner_application set created_at=? where id=?", LocalDateTime.now(KST).minusDays(90), pendingId);
         sweeper.purge();
-        assertNotNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, pendingId));
+        assertNotNull(jdbc.queryForObject("select certificate_image_key from owner_application where id=?", String.class, pendingId));
     }
 
     @Test
-    void 예전_모양의_등록증_주소는_파일_없이_주소만_끊는다() throws Exception {
+    void 운영자는_등록증을_짧은_서명_주소로만_보고_열람이_기록된다() throws Exception {
+        MemberEntity m = member("보기사장");
+        long id = apply(m, "보기가게", BN);
+        String key = certKeyOf(m, CERT_UUID);
+        when(photos.ownerDocUrl(m.getId(), key))
+                .thenReturn(java.util.Optional.of(new WithdrawnPhotoClient.SignedUrl("https://s3.example.invalid/signed", 300)));
+        call(get("/api/v1/admin/owner-applications/" + id + "/certificate"), m).andExpect(status().isForbidden());
+        call(get("/api/v1/admin/owner-applications/" + id + "/certificate"), admin).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.url").value("https://s3.example.invalid/signed"))
+                .andExpect(jsonPath("$.data.expiresIn").value(300));
+        assertEquals(1, jdbc.queryForObject("select count(*) from moderation_action where action='OWNER_CERT_VIEW' and admin_id=?",
+                Integer.class, admin.getId()));
+
+        // Socket 이 실패하면 503, 다시 누를 수 있다
+        when(photos.ownerDocUrl(m.getId(), key)).thenReturn(java.util.Optional.empty());
+        assertEquals("OWNER_CERTIFICATE_UNAVAILABLE", code(call(get("/api/v1/admin/owner-applications/" + id + "/certificate"), admin)
+                .andExpect(status().isServiceUnavailable())));
+
+        // 보관 기간이 지나 지운 뒤에는 410
+        jdbc.update("update owner_application set certificate_image_key=null, certificate_purged_at=? where id=?",
+                LocalDateTime.now(KST), id);
+        assertEquals("OWNER_CERTIFICATE_GONE", code(call(get("/api/v1/admin/owner-applications/" + id + "/certificate"), admin)
+                .andExpect(status().isGone())));
+    }
+
+    @Test
+    void 키_모양이_아니면_파일_없이_키만_끊는다() throws Exception {
         MemberEntity m = member("예전사진");
         long id = apply(m, "예전가게", BN);
         json(post("/api/v1/admin/owner-applications/" + id + "/decision"), admin, Map.of("approve", false, "reason", "다시"))
                 .andExpect(status().isOk());
-        jdbc.update("update owner_application set certificate_image_url='https://cdn.example.invalid/owner/cert.jpg', decided_at=? where id=?",
+        jdbc.update("update owner_application set certificate_image_key='owner/cert.jpg', decided_at=? where id=?",
                 LocalDateTime.now(KST).minusDays(31), id);
         sweeper.purge();
-        assertNull(jdbc.queryForObject("select certificate_image_url from owner_application where id=?", String.class, id));
+        assertNull(jdbc.queryForObject("select certificate_image_key from owner_application where id=?", String.class, id));
         verify(photos, never()).deleteUpload(eq(m.getId()), anyString());
     }
 

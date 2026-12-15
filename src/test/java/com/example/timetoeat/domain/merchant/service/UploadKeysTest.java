@@ -29,4 +29,22 @@ class UploadKeysTest {
         assertEquals(Optional.empty(), UploadKeys.ofMember(null, 7L));
         assertEquals(Optional.empty(), UploadKeys.ofMember("https://cdn.example.com/articles/7/2026-12-13/" + U + ".jpg", null));
     }
+
+    @Test
+    void 본인_비공개_서류_키만_받고_주소는_받지_않는다() {
+        String key = "owner-docs/7/2026-12-16/" + U + ".jpg";
+        assertEquals(Optional.of(key), UploadKeys.ownerDoc(key, 7L));
+        assertEquals(Optional.of(key), UploadKeys.ownerDoc(" " + key + " ", 7L));
+        for (String bad : new String[]{
+                "owner-docs/77/2026-12-16/" + U + ".jpg",
+                "articles/7/2026-12-16/" + U + ".jpg",
+                "https://cdn.example.com/" + key,
+                "/" + key,
+                "owner-docs/7/2026-12-16/../8/" + U + ".jpg",
+                "owner-docs/7/", ""}) {
+            assertEquals(Optional.empty(), UploadKeys.ownerDoc(bad, 7L), bad);
+        }
+        assertEquals(Optional.empty(), UploadKeys.ownerDoc(null, 7L));
+        assertEquals(Optional.empty(), UploadKeys.ownerDoc(key, null));
+    }
 }

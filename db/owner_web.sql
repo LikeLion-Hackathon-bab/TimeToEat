@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS owner_application (
     merchant_id BIGINT NOT NULL,
     business_number_hash VARCHAR(64) NOT NULL,
     business_number_last4 VARCHAR(4) NOT NULL,
-    certificate_image_url VARCHAR(500) NULL,
+    certificate_image_key VARCHAR(200) NULL,          -- 비공개 저장소 키 owner-docs/{회원번호}/...(CDN 주소 아님)
     certificate_purged_at DATETIME(6) NULL,
     business_status VARCHAR(16) NOT NULL,          -- UNCHECKED|ACTIVE|CLOSED
     terms_version VARCHAR(20) NOT NULL,            -- 동의한 사장님 약관 버전

@@ -283,6 +283,7 @@ class AuthorizationMatrixIT extends QaIntegrationSupport {
         // 사장님 웹 운영자 API(#805)
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/owner-applications", 403);
         mvcAs(t, HttpMethod.POST, "/api/v1/admin/owner-applications/1/decision", 403);
+        mvcAs(t, HttpMethod.GET, "/api/v1/admin/owner-applications/1/certificate", 403);
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/owner-news", 403);
         mvcAs(t, HttpMethod.POST, "/api/v1/admin/owner-news/1/hide", 403);
         mvcAs(t, HttpMethod.POST, "/api/v1/admin/merchants/1/suspend", 403);

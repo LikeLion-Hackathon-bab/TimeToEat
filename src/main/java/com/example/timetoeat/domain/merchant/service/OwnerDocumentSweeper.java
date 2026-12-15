@@ -19,8 +19,8 @@ import java.util.Optional;
 
 /**
  * 사장님 웹 기록 정리(#805). 개인정보 처리방침의 보유 기간과 맞춘다.
- * - 사업자등록증 사진: 승인·반려 뒤 30일이 지나면 저장소(S3) 파일을 Socket 으로 지우고 주소를 끊는다.
- *   Socket 이 실패하면 주소를 남겨 다음 주기에 다시 지운다(여러 번 지워도 같다).
+ * - 사업자등록증 사진: 승인·반려 뒤 30일이 지나면 저장소(S3) 파일을 Socket 으로 지우고 키를 끊는다.
+ *   Socket 이 실패하면 키를 남겨 다음 주기에 다시 지운다(여러 번 지워도 같다).
  * - 지운 소식(DELETED): 지운 지 30일이 지나면 행을 지운다. 사진은 쓴 사장님이 올린 것이고 다른 곳에서 쓰지 않을 때만 지운다.
  *   운영자가 내린 소식(HIDDEN)은 사장님이 지우거나 탈퇴해 DELETED 가 될 때까지 남는다. 내린 이유·시각은 moderation_action 에 따로 남는다.
  * 탈퇴한 회원의 사진은 회원 폴더째 WithdrawalSweeper 가 지운다.
@@ -65,13 +65,13 @@ public class OwnerDocumentSweeper {
         }
     }
 
-    /** 주소를 끊은 등록증 수. 저장소 삭제가 실패한 신청은 그대로 두고 다음에 다시 한다. 시험은 이것을 직접 부른다 */
+    /** 키를 끊은 등록증 수. 저장소 삭제가 실패한 신청은 그대로 두고 다음에 다시 한다. 시험은 이것을 직접 부른다 */
     public int purge() {
         LocalDateTime now = LocalDateTime.now(clock);
         int n = 0;
         for (OwnerApplication a : applications.findCertificatesDue(now.minusDays(KEEP_DAYS), PageRequest.of(0, BATCH))) {
-            Optional<String> key = UploadKeys.ofMember(a.getCertificateImageUrl(), a.getMemberId());
-            // 본인 폴더가 아닌 예전 주소는 지울 파일을 알 수 없어 주소만 끊는다
+            Optional<String> key = UploadKeys.ownerDoc(a.getCertificateImageKey(), a.getMemberId());
+            // 본인 서류 키 모양이 아니면 지울 파일을 알 수 없어 키만 끊는다
             if (key.isPresent() && photos.deleteUpload(a.getMemberId(), key.get()) == OneResult.FAILED) continue;
             n += applications.markCertificatePurged(a.getId(), now);
         }

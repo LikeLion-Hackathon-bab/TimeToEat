@@ -2,6 +2,7 @@ package com.example.timetoeat.domain.merchant.service;
 
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.domain.member.repository.MemberJpaRepository;
+import com.example.timetoeat.domain.member.service.WithdrawnPhotoClient;
 import com.example.timetoeat.domain.merchant.dto.OwnerDtos.*;
 import com.example.timetoeat.domain.merchant.entity.*;
 import com.example.timetoeat.domain.merchant.exception.OwnerErrorCode;
@@ -45,6 +46,7 @@ public class AdminOwnerService {
     private final MerchantStaffRepository staffs;
     private final MemberJpaRepository members;
     private final ModerationActionRepository actions;
+    private final WithdrawnPhotoClient photos;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -81,6 +83,25 @@ public class AdminOwnerService {
                 ReportTargetType.MERCHANT, m.getId(), "PENDING", m.getStatus().name(), reason, now);
         applications.flush();
         return item(a, member == null ? null : member.getUsername());
+    }
+
+    /**
+     * 등록증 사진을 5분 동안 볼 수 있는 주소(#805 FX-16). 공개 주소는 어디에도 남기지 않는다.
+     * 누가 언제 열었는지 관리자 조치 기록에 남긴다(개인정보 접근 기록).
+     */
+    // Socket 을 기다리는 동안 DB 연결을 잡지 않는다. 기록 저장은 저장소의 자체 트랜잭션으로 한다
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public CertificateView certificate(Long adminId, Long applicationId) {
+        adminGuard.requireAdmin(adminId);
+        OwnerApplication a = applications.findById(applicationId)
+                .orElseThrow(() -> new CustomException(OwnerErrorCode.APPLICATION_NOT_FOUND));
+        String key = UploadKeys.ownerDoc(a.getCertificateImageKey(), a.getMemberId())
+                .orElseThrow(() -> new CustomException(OwnerErrorCode.CERTIFICATE_GONE));
+        var signed = photos.ownerDocUrl(a.getMemberId(), key)
+                .orElseThrow(() -> new CustomException(OwnerErrorCode.CERTIFICATE_UNAVAILABLE));
+        log(adminId, ModerationActionType.OWNER_CERT_VIEW, ReportTargetType.MERCHANT, a.getMerchant().getId(),
+                null, null, "application " + a.getId(), LocalDateTime.now(clock));
+        return new CertificateView(signed.url(), signed.expiresIn());
     }
 
     @Transactional(readOnly = true)
@@ -137,7 +158,7 @@ public class AdminOwnerService {
         return new AdminApplicationItem(a.getId(), a.getMemberId(), memberName, MerchantView.from(a.getMerchant()),
                 a.getBusinessNumberLast4(), a.getBusinessStatus(),
                 applications.countSameBusiness(a.getBusinessNumberHash(), a.getId()),
-                a.getCertificateImageUrl(), a.getCertificatePurgedAt() != null, a.getTermsVersion(), a.getStatus().name(),
+                a.getCertificateImageKey() != null, a.getCertificatePurgedAt() != null, a.getTermsVersion(), a.getStatus().name(),
                 a.getDecisionReason(), a.getCreatedAt(), a.getDecidedAt(), a.getDecidedBy());
     }
 
