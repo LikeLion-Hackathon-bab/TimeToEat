@@ -46,8 +46,9 @@ public class OwnerApplication extends BaseTimeEntity {
     @Column(name = "business_number_last4", nullable = false, length = 4)
     private String businessNumberLast4;
 
-    @Column(name = "certificate_image_url", length = 500)
-    private String certificateImageUrl;
+    /** 등록증 사진의 비공개 저장소 키(owner-docs/{회원번호}/...). 공개 주소를 남기지 않는다 */
+    @Column(name = "certificate_image_key", length = 200)
+    private String certificateImageKey;
 
     @Column(name = "certificate_purged_at")
     private LocalDateTime certificatePurgedAt;
@@ -74,12 +75,12 @@ public class OwnerApplication extends BaseTimeEntity {
     private Long decidedBy;
 
     public OwnerApplication(Long memberId, Merchant merchant, String businessNumberHash, String businessNumberLast4,
-                            String certificateImageUrl, String businessStatus, String termsVersion) {
+                            String certificateImageKey, String businessStatus, String termsVersion) {
         this.memberId = memberId;
         this.merchant = merchant;
         this.businessNumberHash = businessNumberHash;
         this.businessNumberLast4 = businessNumberLast4;
-        this.certificateImageUrl = certificateImageUrl;
+        this.certificateImageKey = certificateImageKey;
         this.businessStatus = businessStatus;
         this.termsVersion = termsVersion;
         this.status = OwnerApplicationStatus.PENDING;

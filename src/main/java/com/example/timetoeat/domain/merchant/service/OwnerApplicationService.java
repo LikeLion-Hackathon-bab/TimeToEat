@@ -8,7 +8,6 @@ import com.example.timetoeat.domain.merchant.repository.MerchantRepository;
 import com.example.timetoeat.domain.merchant.repository.MerchantStaffRepository;
 import com.example.timetoeat.domain.merchant.repository.OwnerApplicationRepository;
 import com.example.timetoeat.global.error.exception.CustomException;
-import com.example.timetoeat.global.image.ImageUrlPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,7 +31,6 @@ public class OwnerApplicationService {
     private final OwnerApplicationRepository applications;
     private final BusinessNumber businessNumber;
     private final BusinessStatusChecker statusChecker;
-    private final ImageUrlPolicy imageUrlPolicy;
     private final OwnerAccess access;
 
     public OwnerMe apply(Long meId, ApplyRequest req) {
@@ -49,10 +47,9 @@ public class OwnerApplicationService {
         String[] place = OwnerText.kakaoPlace(req.kakaoPlaceUrl());
         String number = BusinessNumber.normalize(req.businessNumber())
                 .orElseThrow(() -> new CustomException(OwnerErrorCode.INVALID_BUSINESS_NUMBER));
-        String photo = req.certificateImageUrl() == null ? null : req.certificateImageUrl().strip();
-        if (photo == null || !imageUrlPolicy.isAllowed(photo)) throw new CustomException(OwnerErrorCode.IMAGE_NOT_ALLOWED);
-        // 본인이 올린 사진만 받는다. 30일 뒤 저장소에서 지울 때 남의 사진을 건드리지 않게(#805)
-        if (UploadKeys.ofMember(photo, meId).isEmpty()) throw new CustomException(OwnerErrorCode.IMAGE_NOT_ALLOWED);
+        // 등록증은 공개 주소가 아닌 비공개 키로만 받는다. 본인이 올린 것만(30일 뒤 지울 때 남의 파일을 건드리지 않게, #805)
+        String photo = UploadKeys.ownerDoc(req.certificateImageKey(), meId)
+                .orElseThrow(() -> new CustomException(OwnerErrorCode.IMAGE_NOT_ALLOWED));
         String status = statusChecker.check(number);
         if (BusinessStatusChecker.CLOSED.equals(status)) throw new CustomException(OwnerErrorCode.BUSINESS_CLOSED);
 

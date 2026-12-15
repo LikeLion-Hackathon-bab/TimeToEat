@@ -26,7 +26,9 @@ public enum OwnerErrorCode implements BaseError {
     APPLICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "OWNER_APPLICATION_NOT_FOUND", "신청을 찾을 수 없어요."),
     APPLICATION_DECIDED(HttpStatus.CONFLICT, "OWNER_APPLICATION_DECIDED", "이미 처리한 신청이에요. 목록을 새로 고쳐 주세요."),
     APPLICANT_UNAVAILABLE(HttpStatus.CONFLICT, "OWNER_APPLICANT_UNAVAILABLE", "신청한 회원이 정지·탈퇴했거나 다른 가게에 연결되어 승인할 수 없어요."),
-    MERCHANT_NOT_FOUND(HttpStatus.NOT_FOUND, "OWNER_MERCHANT_NOT_FOUND", "가게를 찾을 수 없어요.");
+    MERCHANT_NOT_FOUND(HttpStatus.NOT_FOUND, "OWNER_MERCHANT_NOT_FOUND", "가게를 찾을 수 없어요."),
+    CERTIFICATE_GONE(HttpStatus.GONE, "OWNER_CERTIFICATE_GONE", "등록증 사진은 보관 기간이 지나 지웠어요."),
+    CERTIFICATE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "OWNER_CERTIFICATE_UNAVAILABLE", "등록증 사진을 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.");
 
     private final HttpStatus httpStatus;
     private final String code;

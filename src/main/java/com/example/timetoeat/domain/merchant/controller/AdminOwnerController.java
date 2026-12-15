@@ -33,6 +33,12 @@ public class AdminOwnerController {
         return ApiResponse.success(service.decide(meId, applicationId, req), "처리했습니다.");
     }
 
+    /** 등록증 사진을 5분 동안 볼 수 있는 주소. 열 때마다 조치 기록에 남는다 */
+    @GetMapping("/owner-applications/{applicationId}/certificate")
+    public ApiResponse<CertificateView> certificate(@LoginMemberId Long meId, @PathVariable Long applicationId) {
+        return ApiResponse.success(service.certificate(meId, applicationId));
+    }
+
     @GetMapping("/owner-news")
     public ApiResponse<Page<AdminNewsItem>> news(@LoginMemberId Long meId,
                                                  @RequestParam(required = false) OwnerNewsStatus status,

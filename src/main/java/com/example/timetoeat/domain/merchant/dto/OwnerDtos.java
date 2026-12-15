@@ -13,7 +13,7 @@ public final class OwnerDtos {
     }
 
     public record ApplyRequest(String merchantName, String address, String phone, String kakaoPlaceUrl,
-                               String businessNumber, String certificateImageUrl, Boolean termsAgreed) {}
+                               String businessNumber, String certificateImageKey, Boolean termsAgreed) {}
 
     public record MerchantInfoRequest(String name, String address, String phone, String kakaoPlaceUrl) {}
 
@@ -51,13 +51,16 @@ public final class OwnerDtos {
         }
     }
 
+    /** 등록증을 잠깐 볼 수 있는 서명 주소. 화면을 열 때마다 새로 받는다(expiresIn 초) */
+    public record CertificateView(String url, int expiresIn) {}
+
     public record DecisionRequest(Boolean approve, String reason) {}
 
     public record ReasonRequest(String reason) {}
 
     public record AdminApplicationItem(Long id, Long memberId, String memberName, MerchantView merchant,
                                        String businessNumberLast4, String businessStatus, long sameBusinessCount,
-                                       String certificateImageUrl, boolean certificatePurged, String termsVersion,
+                                       boolean hasCertificate, boolean certificatePurged, String termsVersion,
                                        String status, String decisionReason, LocalDateTime createdAt,
                                        LocalDateTime decidedAt, Long decidedBy) {}
 
