@@ -27,11 +27,16 @@ public class CreateCommentRequest {
     }
 
     public ArticleComment toEntity(MemberEntity author, Article article, ArticleComment parentComment) {
+        return toEntity(author, article, parentComment, null);
+    }
+
+    public ArticleComment toEntity(MemberEntity author, Article article, ArticleComment parentComment, String idempotencyKey) {
         return ArticleComment.builder()
                 .author(author)
                 .article(article)
                 .parentComment(parentComment)
                 .content(content)
+                .idempotencyKey(idempotencyKey)
                 .build();
     }
 }

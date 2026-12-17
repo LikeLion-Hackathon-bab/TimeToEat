@@ -44,7 +44,7 @@ public class ReferralRewardSweeper {
         }
     }
 
-    // 주기 실행만 끈다(시험은 sweep() 을 직접 부른다). app.referral.sweep-enabled=false
+    // 주기 실행만 끈다(시험은 sweep()·purgeBefore() 를 직접 부른다). app.referral.sweep-enabled=false
     @Component
     @RequiredArgsConstructor
     @ConditionalOnProperty(name = "app.referral.sweep-enabled", havingValue = "true", matchIfMissing = true)
@@ -57,7 +57,14 @@ public class ReferralRewardSweeper {
                 fixedDelayString = "${app.referral.sweep-ms:300000}")
         void run() {
             sweeper.sweep();
-            identities.purgeBefore(java.time.LocalDateTime.now(clock));
+        }
+
+        // 1년 지난 카카오 계정 기록 정리. 보관 기간이 1년이라 5분마다 할 일이 아니다. 하루 한 번(기본 04:50 KST).
+        // 다른 하루 정리(추천 기록 04:30, 알림 04:40)와 시각을 나눈다.
+        @Scheduled(cron = "${app.referral.identity-purge-cron:0 50 4 * * *}", zone = "Asia/Seoul")
+        void purgeIdentities() {
+            int n = identities.purgeBefore(java.time.LocalDateTime.now(clock));
+            if (n > 0) log.info("referral identity purge deleted={}", n);
         }
     }
 }

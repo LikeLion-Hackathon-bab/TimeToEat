@@ -1,5 +1,6 @@
 package com.example.timetoeat.domain.article.service;
 
+import com.example.timetoeat.domain.article.dto.EatenMenu;
 import com.example.timetoeat.domain.article.dto.response.RecentMealsResponse;
 import com.example.timetoeat.domain.article.entity.MealLog;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
@@ -32,12 +33,18 @@ public class ArticleMealQueryService {
         Instant from = to.minus(72, ChronoUnit.HOURS);
 
         List<MealLog> logs = mealLogRepository.findAllByMember_IdAndTsUtcBetweenOrderByTsUtcDesc(memberId, from, to);
-        return RecentMealsResponse.from(memberId, logs);
+        // 같이 먹은 메뉴 중 식사(MAIN)도 최근 먹은 메뉴다. 반찬(SIDE)은 넣지 않는다
+        List<EatenMenu> extras = mealLogRepository.findMainExtrasOf(List.of(memberId), from, to);
+        return RecentMealsResponse.from(memberId, logs, extras);
     }
 
-    /** 여러 회원 각각의 {@link #getMyRecentMeals}. 쿼리 1번. 넘긴 회원 id 는 모두 키로 들어간다(기록이 없으면 빈 목록). */
+    /**
+     * 여러 회원 각각의 {@link #getMyRecentMeals}. 쿼리 2번(대표 기록, 같이 먹은 식사 메뉴).
+     * 넘긴 회원 id 는 모두 키로 들어간다(기록이 없으면 빈 목록).
+     */
     public java.util.Map<Long, RecentMealsResponse> getRecentMealsOf(java.util.Collection<Long> memberIds) {
         java.util.Map<Long, List<MealLog>> byMember = new java.util.LinkedHashMap<>();
+        java.util.Map<Long, List<EatenMenu>> extrasByMember = new java.util.HashMap<>();
         for (Long id : memberIds) byMember.put(id, new java.util.ArrayList<>());
         if (!byMember.isEmpty()) {
             Instant to = Instant.now(clock);
@@ -47,9 +54,12 @@ public class ArticleMealQueryService {
                 List<MealLog> list = byMember.get(log.getMember().getId());
                 if (list != null) list.add(log);
             }
+            for (EatenMenu extra : mealLogRepository.findMainExtrasOf(byMember.keySet(), from, to)) {
+                extrasByMember.computeIfAbsent(extra.memberId(), k -> new java.util.ArrayList<>()).add(extra);
+            }
         }
         java.util.Map<Long, RecentMealsResponse> out = new java.util.LinkedHashMap<>();
-        byMember.forEach((id, logs) -> out.put(id, RecentMealsResponse.from(id, logs)));
+        byMember.forEach((id, logs) -> out.put(id, RecentMealsResponse.from(id, logs, extrasByMember.getOrDefault(id, List.of()))));
         return out;
     }
 }

@@ -122,6 +122,12 @@ public class DataExportFileBuilder {
                 + "WHERE a.author_id = ? AND ml.member_id = ? ORDER BY ml.id", rs -> {
             meals.computeIfAbsent(rs.getLong("article_id"), k -> new ArrayList<>()).add(rs.getString("label"));
         }, memberId, memberId);
+        // 같이 먹은 메뉴는 반찬(SIDE)까지 모두 내 기록이다. 대표 기록(meal_log)이 있는 글만, 대표 뒤에 붙인다
+        jdbc.query("SELECT e.article_id, e.label FROM meal_extra e JOIN article a ON a.id = e.article_id "
+                + "JOIN meal_log ml ON ml.article_id = e.article_id AND ml.member_id = ? "
+                + "WHERE a.author_id = ? AND e.code <> ml.code ORDER BY e.id", rs -> {
+            meals.computeIfAbsent(rs.getLong("article_id"), k -> new ArrayList<>()).add(rs.getString("label"));
+        }, memberId, memberId);
         Map<Long, List<String>> tagged = new HashMap<>();
         jdbc.query("SELECT t.article_id, m.username FROM article_tag t JOIN article a ON a.id = t.article_id "
                 + "JOIN member m ON m.id = t.tagged_member_id WHERE a.author_id = ? ORDER BY t.id", rs -> {

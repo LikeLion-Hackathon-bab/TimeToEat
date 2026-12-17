@@ -5,11 +5,13 @@ on:
     paths:
       - 'ai/food-clip/**'
       - '.github/workflows/food-clip.yml'
+      - 'ops/cdn/menu-photo-v5/menu/p/04013014-v5-480.webp'
   push:
     branches: ['main', 'dev']
     paths:
       - 'ai/food-clip/**'
       - '.github/workflows/food-clip.yml'
+      - 'ops/cdn/menu-photo-v5/menu/p/04013014-v5-480.webp'
 
 permissions:
   contents: read
@@ -51,10 +53,15 @@ jobs:
           for i in $(seq 1 60); do curl -sf localhost:8000/healthz && break; sleep 3; done
           python -c "from PIL import Image; Image.new('RGB',(320,240),(240,240,230)).save('/tmp/a.jpg')"
           curl -sf -F user_id=1 -F image=@/tmp/a.jpg localhost:8000/v1/infer | tee /tmp/r.json
-          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1', j"
-          # 운영 mem_limit 1g 안에서 큰 사진(약 25MP)도 버티는지 본다
-          python -c "from PIL import Image; import os; Image.frombytes('RGB',(578,434),os.urandom(578*434*3)).resize((5776,4336),Image.BICUBIC).save('/tmp/big.jpg',quality=90)"
-          curl -sf -F user_id=1 -F image=@/tmp/big.jpg localhost:8000/v1/infer > /dev/null
+          python -c "import json; j=json.load(open('/tmp/r.json')); assert len(j['candidates'])<=3 and j['user_id']=='1' and j['model_version'] and len(j['items'])<=4, j"
+          # 음식 아닌 사진은 창을 인코딩하지 않는다(items 빈 목록)
+          python tools/smoke_items.py /tmp/r.json notfood 320 240
+          # 여러 메뉴 경로(2x2 창 + 패치 점수)는 음식 사진에서만 돈다. 저장소의 메뉴 썸네일 중 CC0 사진
+          # (삼계탕, Samgye-tang 2.jpg, wizdata, ops/cdn/menu-photo-v5/credits.json)을 약 25MP 로 키워 보낸다.
+          # 운영 mem_limit 1g 안에서 큰 음식 사진으로 창 4장까지 인코딩해도 버티는지도 같이 본다.
+          python -c "from PIL import Image; Image.open('../../ops/cdn/menu-photo-v5/menu/p/04013014-v5-480.webp').convert('RGB').resize((5000,5000),Image.BICUBIC).save('/tmp/food.jpg',quality=90)"
+          curl -sf -F user_id=1 -F image=@/tmp/food.jpg localhost:8000/v1/infer | tee /tmp/food.json
+          python tools/smoke_items.py /tmp/food.json food 5000 5000
           docker stats --no-stream fc
           test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}}' fc)" = "false true"
           docker image ls food-clip:ci
@@ -74,7 +81,7 @@ jobs:
           EXCL=""
           for f in $LABEL_FILES; do EXCL="$EXCL :(exclude)$f"; done
           if [ "$model_same" = "True" ]; then EXCL="$EXCL :(exclude)data/meta.json"; fi
-          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py data/ $EXCL; then
+          if ! git diff --quiet FETCH_HEAD -- requirements.txt Dockerfile tools/fetch_model.py app.py fooddecide.py multifood.py data/ $EXCL; then
             echo changed=true >> "$GITHUB_OUTPUT"
             echo mode= >> "$GITHUB_OUTPUT"
           elif ! git diff --quiet FETCH_HEAD -- $LABEL_FILES data/meta.json; then

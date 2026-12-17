@@ -72,4 +72,31 @@ class FoodAiDecisionTest {
         // 라벨이 없으면 코드로 채운다
         assertEquals("01011001", top("{\"candidates\":[{\"code\":\"01011001\",\"confidence\":0.2}]}").get(0).label());
     }
+
+    private static java.util.List<com.example.timetoeat.domain.article.dto.ai.FoodItem> items(String json) throws Exception {
+        return HttpAiGateway.foodItems(new ObjectMapper().readTree(json));
+    }
+
+    @Test
+    void itemsAreReadWithMainFlagAndBboxIgnored() throws Exception {
+        var it = items("{\"decided\":{\"code\":\"02011027\",\"label\":\"자장면\",\"confidence\":0.8},\"items\":["
+                + "{\"code\":\"02011027\",\"label\":\"자장면\",\"confidence\":0.8,\"bbox\":[0,0,320,240],\"main\":true},"
+                + "{\"code\":\"10012008\",\"label\":\"탕수육\",\"confidence\":0.41,\"bbox\":null,\"main\":false},"
+                + "{\"code\":\"00000000\",\"label\":\"식별불가\",\"confidence\":0.9,\"main\":false},"
+                + "{\"code\":\"U1234\",\"label\":\"이상한 코드\",\"confidence\":0.9,\"main\":false},"
+                + "{\"code\":\"10012008\",\"label\":\"탕수육\",\"confidence\":0.2,\"main\":false}]}");
+        assertEquals(java.util.List.of("02011027", "10012008"), it.stream().map(x -> x.code()).toList());
+        assertTrue(it.get(0).main());
+        assertFalse(it.get(1).main());
+        assertEquals(0.41, it.get(1).confidence(), 1e-9); // 같은 코드는 높은 쪽
+    }
+
+    @Test
+    void oldFoodClipWithoutItemsGivesEmptyList() throws Exception {
+        assertTrue(items("{\"decided\":null,\"candidates\":[]}").isEmpty());
+        assertTrue(items("{\"items\":null}").isEmpty());
+        assertTrue(items("{\"items\":{}}").isEmpty());
+        assertTrue(HttpAiGateway.foodItems(null).isEmpty());
+        assertTrue(items("{\"items\":[]}").isEmpty());
+    }
 }
