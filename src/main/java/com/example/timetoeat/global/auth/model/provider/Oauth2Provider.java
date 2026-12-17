@@ -14,11 +14,16 @@ public abstract class Oauth2Provider {
         this.attributes = attributes;
     }
 
+    /** 사장님 웹 로그인용 카카오 등록. 같은 카카오 앱이고 로그인 뒤 돌아갈 곳만 다르다. */
+    public static final String KAKAO_OWNER = "kakao-owner";
+
     // 팩토리 메서드
     public static Oauth2Provider create(Map<String, Object> attributes, String registrationId) {
         switch (registrationId) {
             case "kakao":
-                return new KakaoUser(attributes,registrationId);
+            case KAKAO_OWNER:
+                // 사장님 웹으로 들어와도 같은 카카오 계정은 같은 회원이다. 소셜 계정에는 "kakao" 로 남긴다.
+                return new KakaoUser(attributes, "kakao");
             default:
                 throw new CustomException(GlobalErrorCode.PROVIDER_NOT_FOUND);
         }
