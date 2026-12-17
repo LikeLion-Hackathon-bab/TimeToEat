@@ -38,7 +38,7 @@ class NotificationServicesTest {
         settings = mock(NotificationSettingService.class);
         when(settings.allowsPush(anyLong(), any())).thenReturn(true);
         command = new NotificationCommandService(repo, push, mock(DeletedNotificationKeys.class), Clock.fixed(NOW.atZone(KST).toInstant(), KST), settings);
-        query = new NotificationQueryService(repo);
+        query = new NotificationQueryService(repo, java.util.List.of());
     }
 
     private static Notification alarm(long receiver) {
