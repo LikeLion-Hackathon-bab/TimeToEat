@@ -346,6 +346,15 @@ public class NotificationTriggerRecorder {
         }
     }
 
+    // 정지 이의 제기를 받아들여 정지가 풀림. 기기 세션은 정지 때 모두 지워졌으므로 다시 로그인하게 안내한다.
+    public void onMemberReactivated(com.example.timetoeat.domain.notification.event.NotificationEvents.MemberReactivated e) {
+        notifications.notify(e.memberId(), NotificationType.MEMBER_REACTIVATED,
+                "계정 이용 정지가 풀렸어요",
+                "이의 제기를 확인하고 정지를 풀었어요. 다시 로그인하면 쓸 수 있어요.",
+                "/",
+                "MEMBER_REACTIVATED:" + e.appealId());
+    }
+
     static String moderationReason(com.example.timetoeat.domain.report.entity.ReportReason reason) {
         if (reason == null) return "운영정책 위반";
         return switch (reason) {

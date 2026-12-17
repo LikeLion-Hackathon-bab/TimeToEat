@@ -1,11 +1,13 @@
 package com.example.timetoeat.domain.article.repository;
 
+import com.example.timetoeat.domain.article.dto.EatenMenu;
 import com.example.timetoeat.domain.article.entity.MealLog;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,8 +32,29 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
     int updateTsByArticleId(@Param("articleId") Long articleId, @Param("tsUtc") Instant tsUtc);
 
     // 최근 3일 먹은 메뉴 제외용. 확인 안 된 추정 기록도 쓴다(틀려도 메뉴 하나가 잠깐 빠질 뿐이다)
-    @Query("select distinct m.code from MealLog m where m.member.id = :memberId and m.tsUtc >= :since")
+    // 같이 먹은 메뉴 중 식사(MAIN)도 더한다. 그 글의 기록(meal_log)이 있는 회원만, 시각은 그 기록의 시각. 반찬(SIDE)은 뺀다
+    @Query("""
+            select m.code from MealLog m where m.member.id = :memberId and m.tsUtc >= :since
+            union
+            select e.code from MealLog m join MealExtra e on e.article = m.article
+            where m.member.id = :memberId and m.tsUtc >= :since
+              and e.kind = com.example.timetoeat.domain.article.entity.MealExtraKind.MAIN
+            """)
     List<String> findCodesSince(@Param("memberId") Long memberId, @Param("since") Instant since);
+
+    /**
+     * 여러 회원이 기간 안에 같이 먹은 메뉴 중 식사(MAIN). 최근 먹은 메뉴(72시간)에 대표 기록과 함께 넣는다.
+     * 그 글의 기록(meal_log)이 있는 회원만, 시각은 그 기록의 시각. 대표와 같은 코드는 뺀다(같은 글 같은 코드는 한 번).
+     */
+    @Query("""
+            select new com.example.timetoeat.domain.article.dto.EatenMenu(m.member.id, e.code, e.label, m.tsUtc)
+            from MealLog m join MealExtra e on e.article = m.article
+            where m.member.id in :memberIds and m.tsUtc between :from and :to
+              and e.kind = com.example.timetoeat.domain.article.entity.MealExtraKind.MAIN and e.code <> m.code
+            order by m.tsUtc desc
+            """)
+    List<EatenMenu> findMainExtrasOf(@Param("memberIds") Collection<Long> memberIds,
+                                     @Param("from") Instant from, @Param("to") Instant to);
 
     List<MealLog> findAllByMember_IdAndTsUtcBetweenOrderByTsUtcDesc(
             Long memberId, Instant from, Instant to
@@ -51,8 +74,18 @@ public interface MealLogRepository extends JpaRepository<MealLog, Long> {
         return countEatersSince(memberId, since, MealLog.CONFIRMED_CONFIDENCE);
     }
 
-    @Query("select m.code, count(distinct m.member.id) from MealLog m "
-            + "where m.tsUtc >= :since and m.member.id <> :memberId and m.confidence >= :minConfidence group by m.code")
+    // 같이 먹은 메뉴 중 식사(MAIN)도 센다. 글쓴이가 하나씩 확인해 넣은 것이라 그 글 기록의 신뢰도는 보지 않는다.
+    // 한 회원이 대표로도 같이 먹은 메뉴로도 같은 코드를 먹었으면 한 명이다
+    @Query("""
+            select t.code, count(distinct t.memberId) from (
+              select m.code as code, m.member.id as memberId from MealLog m
+              where m.tsUtc >= :since and m.member.id <> :memberId and m.confidence >= :minConfidence
+              union all
+              select e.code as code, m.member.id as memberId from MealLog m join MealExtra e on e.article = m.article
+              where m.tsUtc >= :since and m.member.id <> :memberId
+                and e.kind = com.example.timetoeat.domain.article.entity.MealExtraKind.MAIN
+            ) t group by t.code
+            """)
     List<Object[]> countEatersSince(@Param("memberId") Long memberId, @Param("since") Instant since,
                                     @Param("minConfidence") double minConfidence);
 }

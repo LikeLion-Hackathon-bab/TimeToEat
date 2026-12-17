@@ -328,6 +328,10 @@ class ArticleEditIT extends QaIntegrationSupport {
         mvc.perform(put("/api/v1/articles/" + id + "/meal-suggestion").with(as(a.getId())).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"04017001\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CONFIRMED"));
+        // 같이 먹은 메뉴도 골라 두었다(옛 사진 기준)
+        mvc.perform(put("/api/v1/articles/" + id + "/meal-suggestion/extras").with(as(a.getId())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"codes\":[\"10012008\"]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.extras.length()").value(1));
         int revisionBefore = jdbc.queryForObject("select revision from meal_suggestion where article_id=?", Integer.class, id);
         assertEquals("04017001", mealCode(id, b.getId()));
 
@@ -350,6 +354,8 @@ class ArticleEditIT extends QaIntegrationSupport {
         assertEquals(revisionBefore + 1,
                 jdbc.queryForObject("select revision from meal_suggestion where article_id=?", Integer.class, id),
                 "열려 있던 화면이 옛 revision 으로 메뉴를 저장하지 못한다");
+        assertEquals(0, jdbc.queryForObject("select count(*) from meal_extra where article_id=?", Integer.class, id),
+                "옛 사진으로 고른 같이 먹은 메뉴도 버린다");
 
         // 새 사진 인식이 끝나 글쓴이와 수락한 친구 기록이 새 메뉴로 생긴다
         awaitMealCode(id, a.getId(), "02011027");

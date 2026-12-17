@@ -23,7 +23,9 @@ import java.util.Objects;
         indexes = {
                 @Index(name="idx_meal_member_ts", columnList="member_id, ts_utc"),
                 @Index(name="idx_meal_article", columnList="article_id"),
-                @Index(name="idx_meal_code", columnList="code")
+                @Index(name="idx_meal_code", columnList="code"),
+                // 개인 추천 "최근 2주 먹은 사람 수"(MealLogRepository.countEatersSince)가 색인만 읽고 끝나게 한다
+                @Index(name="idx_meal_ts_conf", columnList="ts_utc, confidence, code, member_id")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

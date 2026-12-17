@@ -18,10 +18,12 @@ import org.springframework.web.bind.annotation.*;
 public class ReferralCommandController {
 
     private final ReferralCommandService commandService;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
-    // 추천 코드 생성(링크 포함 반환)
+    // 추천 코드 생성(링크 포함 반환). 회원마다 24시간에 20개까지(429 REFERRAL_CODE_TOO_MANY)
     @PostMapping
     public ApiResponse<?> create(@LoginMemberId Long meId) {
+        actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.REFERRAL_CODE, meId);
         return ApiResponse.success(commandService.create(meId));
     }
 

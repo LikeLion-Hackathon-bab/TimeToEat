@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
  * menu-profile.json 을 메뉴 이름(menus.tsv)으로 확인한다(#512).
@@ -38,6 +39,73 @@ class MenuProfilesTest {
     private final MenuProfiles profiles = new MenuProfiles(new ObjectMapper());
 
     @Test
+    void isMealUsesProfileThenNewMealTable() {
+        assertTrue(profiles.isMeal("02011027"));   // 자장면 m 1
+        assertTrue(profiles.isMeal("10012008"));   // 탕수육 m 1
+        assertFalse(profiles.isMeal("11011002"));  // 단무지무침 m 0
+        assertFalse(profiles.isMeal("12011008"));  // 배추김치 m 0
+        assertTrue(profiles.isMeal("91010005"));   // 토스트: extra-meals.tsv 의 새 식사 메뉴
+        assertFalse(profiles.isMeal("U1a2b3c4d")); // 직접 적은 메뉴
+        assertFalse(profiles.isMeal("99999999"));
+        assertFalse(profiles.isMeal(null));
+    }
+
+    @Test
+    void sameDishGroupsFromTableAndSameName() {
+        assertEquals(List.of("04012004", "04013003", "04013024"), profiles.sameDish("04013003"), "뼈다귀해장국·감자탕·뼈해장국");
+        assertEquals(List.of("01015017", "04011009"), profiles.sameDish("04011009"), "이름이 같은 소머리국밥 두 코드");
+        assertEquals(List.of("02011012", "96010013"), profiles.sameDish("96010013"), "메밀국수·냉모밀");
+        assertEquals(List.of("06012005"), List.of(profiles.dishOf("06012008")), "불고기·소불고기는 같은 값");
+        assertEquals(List.of("02011029"), profiles.sameDish("02011029"), "묶음이 없으면 자기 하나");
+        assertEquals(Set.of("05012003", "94010009", "02011029"), profiles.withSameDish(List.of("94010009", "02011029")));
+    }
+
+    /** 아침에 뒤로 보내는 표의 코드는 모두 식사 메뉴이고, 둘째 칸 이름이 menus.tsv 와 같다(오타 막기) */
+    @Test
+    void breakfastHeavyCodesAreKnownMealsWithSameName() throws IOException {
+        Map<String, String> names = names();
+        try (var r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/breakfast-heavy.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            int rows = 0;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                rows++;
+                String[] f = line.split("\t");
+                assertTrue(profiles.isMeal(f[0]), "식사 메뉴가 아닌 코드: " + line);
+                assertEquals(names.get(f[0]), f[1], "이름이 menus.tsv 와 달라요: " + line);
+                assertTrue(profiles.heavyForBreakfast(f[0]));
+            }
+            assertTrue(rows >= 30);
+        }
+        // 같은 음식 묶음도 같이 본다: 보쌈(94010009)이 무거우면 수육도
+        assertTrue(profiles.heavyForBreakfast("05012003"));
+        // 아침에도 흔한 메뉴는 넣지 않는다
+        for (String light : List.of("01015018", "01016020", "03011008", "04017001", "91010005", "91010023", "04012004"))
+            assertFalse(profiles.heavyForBreakfast(light), light);
+    }
+
+    /** 묶음의 코드는 모두 식사 메뉴이고 menus.tsv 에 있다(오타 막기) */
+    @Test
+    void sameDishCodesAreKnownMeals() throws IOException {
+        Map<String, String> names = names();
+        try (var r = new BufferedReader(new InputStreamReader(
+                new ClassPathResource("menu/same-dish.tsv").getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            int groups = 0;
+            while ((line = r.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("#")) continue;
+                groups++;
+                for (String code : line.split("\t")[0].split(",")) {
+                    assertTrue(names.containsKey(code.trim()), "menus.tsv 에 없는 코드: " + code);
+                    assertTrue(profiles.isMeal(code.trim()), "식사 메뉴가 아닌 코드: " + code);
+                }
+            }
+            assertTrue(groups >= 5);
+        }
+    }
+
+    @Test
     void mealMenusWithDairyInTheNameHaveDairy() throws IOException {
         List<String> missing = new ArrayList<>();
         int checked = 0;
@@ -49,6 +117,39 @@ class MenuProfilesTest {
         }
         assertTrue(checked >= 10, "확인한 메뉴가 너무 적어요: " + checked);
         assertEquals(List.of(), missing, "유제품 재료가 빠진 식사 메뉴");
+    }
+
+    /** 새 식사 메뉴(extra-meals.tsv)도 같은 이름 규칙을 지킨다. 카츠·가츠는 돈가스와 같은 튀김옷이다 */
+    private static final Pattern EXTRA_DAIRY_NAME = Pattern.compile("크림|치즈|카레|커리|카츠|가츠|그라탕|리조또|라자냐|까르보나라|피자");
+
+    @Test
+    void newMealMenusWithDairyInTheNameHaveDairy() {
+        List<String> missing = new ArrayList<>();
+        int checked = 0;
+        for (MenuProfiles.Extra e : profiles.extras()) {
+            if (!EXTRA_DAIRY_NAME.matcher(e.label()).find()) continue;
+            checked++;
+            if (!e.profile().a().contains(DAIRY)) missing.add(e.code() + " " + e.label());
+        }
+        assertTrue(checked >= 10, "확인한 메뉴가 너무 적어요: " + checked);
+        assertEquals(List.of(), missing, "유제품 재료가 빠진 새 식사 메뉴");
+    }
+
+    /** 이름만 다른 같은 음식은 알레르기 재료(계란~밀가루)가 같아야 한다. 한쪽만 걸러지면 다른 쪽이 그대로 추천된다 */
+    @Test
+    void sameDishUnderTwoNamesHasSameAllergens() {
+        Map<String, MenuProfiles.Profile> extra = new LinkedHashMap<>();
+        for (MenuProfiles.Extra e : profiles.extras()) extra.put(e.code(), e.profile());
+        // 메밀국수(소바)·냉모밀. 냉모밀 줄은 두 사람이 따로 적어 합친 값이다(extra-meals.tsv 머리말)
+        List<List<String>> pairs = List.of(List.of("02011012", "96010013"));
+        for (List<String> pair : pairs) {
+            List<Set<String>> sets = new ArrayList<>();
+            for (String code : pair) {
+                MenuProfiles.Profile p = profiles.get(code) != null ? profiles.get(code) : extra.get(code);
+                sets.add(p.a().stream().filter(a -> a.compareTo("90020007") <= 0).collect(java.util.stream.Collectors.toSet()));
+            }
+            assertEquals(sets.get(0), sets.get(1), "알레르기 재료가 다른 같은 음식: " + pair);
+        }
     }
 
     @Test

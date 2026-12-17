@@ -7,6 +7,7 @@ import com.example.timetoeat.domain.article.event.ArticleEditedEvent;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.article.repository.MealExtraRepository;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
 import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.domain.friend.service.FriendDirectory;
@@ -55,6 +56,7 @@ public class ArticleEditService {
     private final ArticleRepository articleRepository;
     private final ArticleTagRepository tagRepository;
     private final MealLogRepository mealLogRepository;
+    private final MealExtraRepository mealExtraRepository;
     private final MealSuggestionRepository suggestionRepository;
     private final MemberJpaRepository memberRepository;
     private final FriendDirectory friendDirectory;
@@ -63,6 +65,7 @@ public class ArticleEditService {
     private final EntityManager em;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ArticleEditResponse edit(Long articleId, Long meId, UpdateArticleRequest req) {
@@ -73,6 +76,9 @@ public class ArticleEditService {
         articleAccess.requireAuthorCanChange(meId, peek);
         boolean photoWanted = !Objects.equals(peek.getImageUrl(), req.getImageUrl());
         em.detach(peek);
+        // 사진을 바꾸면 음식 인식을 다시 한다. 글쓰기와 같은 칸을 센다. 잠그기 전에 본다(Redis 호출 중 글 행을 잡고 있지 않게).
+        // 같은 요청을 다시 보내면 사진이 이미 같아 세지 않는다.
+        if (photoWanted) actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.ARTICLE_WRITE, meId);
 
         Optional<MealSuggestion> suggestion = photoWanted ? suggestionRepository.lockByArticleId(articleId) : Optional.empty();
         Article article = articleRepository.findByIdForUpdate(articleId)
@@ -132,6 +138,7 @@ public class ArticleEditService {
         }
         if (photoChanged) {
             mealLogRepository.deleteByArticle_Id(articleId);
+            mealExtraRepository.deleteByArticleId(articleId); // 옛 사진으로 정한 같이 먹은 메뉴도 버린다
         } else if (mealTimeChanged) {
             mealLogRepository.updateTsByArticleId(articleId, mealAtKst.atZone(KST).toInstant());
         }

@@ -95,7 +95,8 @@ public class NotificationEventRecorder {
         notifications.notify(inv.inviterId().getId(), NotificationType.INVITATION_REJECTED,
                 "초대가 거절됐어요",
                 names.of(inv.inviteeId().getId()) + "님이 이번 초대는 어렵다고 했어요.",
-                "/matching",
+                // 버튼이 '다른 친구 초대하기'라 매칭의 초대장 탭을 연다(/matching 만 쓰면 공고 탭이 열림)
+                "/matching?tab=invitation",
                 "INVITATION_REJECTED:" + id);
     }
 

@@ -49,6 +49,7 @@ public class ArticleCommandService {
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ImageUrlPolicy imageUrlPolicy;
     private final MealSuggestionRepository mealSuggestionRepository;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
     private final Clock clock;
 
@@ -85,6 +86,9 @@ public class ArticleCommandService {
         if (!ids.isEmpty() && !new HashSet<>(friendDirectory.friendIdsOf(authorId)).containsAll(ids)) {
             throw new CustomException(ArticleErrorCode.TAG_NOT_FRIEND);
         }
+        // 글마다 음식 인식 작업이 하나 생긴다. 회원마다 10분 10개·24시간 30개까지(429 ARTICLE_TOO_MANY).
+        // 같은 키 재전송(위에서 돌려줌)과 잘못된 요청(위에서 400)은 세지 않는다. 아직 잠근 행이 없을 때 본다.
+        actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.ARTICLE_WRITE, authorId);
 
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, authorId);
 
@@ -244,8 +248,22 @@ public class ArticleCommandService {
 
     // 댓글/대댓글 작성
     public Long addComment(Long articleId, Long memberId, CreateCommentRequest req) {
+        return addComment(articleId, memberId, req, null);
+    }
+
+    /**
+     * idempotencyKey 가 있으면 같은 사람의 같은 키로는 댓글을 한 번만 만든다.
+     * 이미 만든 댓글이 같은 글·같은 부모면 그 id 를 돌려주고 개수·알림은 다시 하지 않는다. 다른 글·부모면 422.
+     * 두 요청이 동시에 오면 글 행 잠금으로 줄을 선다. 다만 늦은 쪽은 잠금 전에 글을 읽어(lockForReaction 의 첫 조회)
+     * 그때의 스냅숏으로 키를 찾으므로 앞 댓글을 못 본다. 그 경우 INSERT 가 유일 키에 걸리고 컨트롤러가 다시 찾아 돌려준다.
+     */
+    public Long addComment(Long articleId, Long memberId, CreateCommentRequest req, String idempotencyKey) {
         Article article = lockForReaction(articleId, memberId);
         rejectIfBlocked(article.getAuthor().getId(), memberId);
+        if (idempotencyKey != null) {
+            var replay = findCommentReplay(memberId, idempotencyKey, articleId, req.getParentCommentId());
+            if (replay.isPresent()) return replay.get();
+        }
         MemberEntity authorRef = entityManager.getReference(MemberEntity.class, memberId);
 
         ArticleComment replied = null; // 사용자가 답글을 단 글
@@ -273,7 +291,7 @@ public class ArticleCommandService {
         }
 
         ArticleComment saved = commentRepository.save(
-                req.toEntity(authorRef, article, parent)
+                req.toEntity(authorRef, article, parent, idempotencyKey)
         );
         articleRepository.increaseCommentCount(article.getId());
         applicationEventPublisher.publishEvent(new com.example.timetoeat.domain.notification.event.NotificationEvents.CommentCreated( // F25: 커밋 뒤 알림
@@ -281,6 +299,30 @@ public class ArticleCommandService {
                 replied == null ? null : replied.getId(), replyNoticeTarget(replied, article),
                 req.getContent()));
         return saved.getId();
+    }
+
+    /**
+     * 같은 사람이 같은 키로 이미 만든 댓글의 id. 없으면 빈 값.
+     * 그 댓글이 다른 글이나 다른 부모에 달렸으면 키를 다른 요청에 다시 쓴 것이라 422.
+     * 내용(content)은 비교하지 않는다. 그사이 댓글을 고쳤을 수 있다.
+     */
+    public java.util.Optional<Long> findCommentReplay(Long memberId, String idempotencyKey, Long articleId, Long parentCommentId) {
+        return commentRepository.findByAuthorIdAndIdempotencyKey(memberId, idempotencyKey).map(existing -> {
+            if (!existing.getArticle().getId().equals(articleId) || !sameParent(existing, parentCommentId)) {
+                throw new CustomException(ArticleErrorCode.COMMENT_IDEMPOTENCY_KEY_REUSED);
+            }
+            return existing.getId();
+        });
+    }
+
+    // 저장한 부모는 항상 원댓글이다. 요청이 답글에 단 답글이면 그 원댓글과 비교한다.
+    private boolean sameParent(ArticleComment existing, Long requestedParentId) {
+        ArticleComment saved = existing.getParentComment();
+        if (requestedParentId == null || saved == null) return requestedParentId == null && saved == null;
+        if (saved.getId().equals(requestedParentId)) return true;
+        return commentRepository.findById(requestedParentId)
+                .map(c -> rootOf(c).getId().equals(saved.getId()))
+                .orElse(false);
     }
 
     // 댓글 고치기 (댓글 쓴 사람만). 개수·알림은 바뀌지 않는다.

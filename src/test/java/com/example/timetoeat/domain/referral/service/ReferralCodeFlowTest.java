@@ -81,6 +81,21 @@ class ReferralCodeFlowTest {
     }
 
     @Test
+    void createGivesUpAfterFiveConstraintFailuresInsteadOfLoopingForever() {
+        when(codes.save(any())).thenThrow(new DataIntegrityViolationException("fk_referral_code_inviter"));
+        assertThrows(DataIntegrityViolationException.class, () -> command.create(1L));
+        verify(codes, times(ReferralCommandService.MAX_CODE_ATTEMPTS)).save(any());
+    }
+
+    @Test
+    void newCodeGivesUpWhenEveryCandidateExists() {
+        when(codes.existsByCode(anyString())).thenReturn(true);
+        assertEquals(com.example.timetoeat.global.error.GlobalErrorCode.INTERNAL_SERVER_ERROR, error(() -> command.create(1L)));
+        verify(codes, times(ReferralCommandService.MAX_CODE_ATTEMPTS)).existsByCode(anyString());
+        verify(codes, never()).save(any());
+    }
+
+    @Test
     void createForUnknownMemberIsNotFound() {
         assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, error(() -> command.create(99L)));
         verify(codes, never()).save(any());

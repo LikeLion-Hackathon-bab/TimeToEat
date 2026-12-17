@@ -104,7 +104,10 @@ public class FoodInferenceRunner {
     private void attempt(Long articleId, Long authorId, String imageUrl, LocalDateTime mealAtKst, int tried) {
         try {
             mark(articleId, imageUrl, MealAnalysisStatus.PROCESSING);
-            inferAndSave(articleId, authorId, imageUrl, mealAtKst);
+            AiCallLog.withAttempt(tried + 1, () -> {
+                inferAndSave(articleId, authorId, imageUrl, mealAtKst);
+                return null;
+            });
         } catch (AiImageFiles.RejectedImageException ex) {
             // 다시 해도 같은 결과라 재시도하지 않는다.
             log.warn("AI inference skipped, image rejected. articleId={}, reason={}", articleId, ex.getMessage());
@@ -174,6 +177,11 @@ public class FoodInferenceRunner {
                 log.debug("temp image delete failed: {}", image);
             }
         }
+    }
+
+    /** 재시도 큐에서 처음 다시 할 때의 시도 번호(ai_call attempt). 여기서 한 시도(1 + 재시도 수) 다음이다. */
+    public int firstQueueAttempt() {
+        return retryDelays.size() + 2;
     }
 
     /** 인식이 꺼져 있어 돌리지 않은 글. */

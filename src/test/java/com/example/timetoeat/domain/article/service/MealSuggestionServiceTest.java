@@ -10,7 +10,10 @@ import com.example.timetoeat.domain.article.entity.MealSuggestionStatus;
 import com.example.timetoeat.domain.article.exception.ArticleErrorCode;
 import com.example.timetoeat.domain.article.repository.ArticleRepository;
 import com.example.timetoeat.domain.article.repository.ArticleTagRepository;
+import com.example.timetoeat.domain.article.repository.MealExtraRepository;
 import com.example.timetoeat.domain.article.repository.MealLogRepository;
+import com.example.timetoeat.domain.recommendation.service.MenuProfiles;
+import tools.jackson.databind.ObjectMapper;
 import com.example.timetoeat.domain.article.repository.MealSuggestionRepository;
 import com.example.timetoeat.domain.member.entity.MemberEntity;
 import com.example.timetoeat.global.error.exception.CustomException;
@@ -43,7 +46,9 @@ class MealSuggestionServiceTest {
     private final ArticleAiCommandService mealLogService =
             new ArticleAiCommandService(articles, logs, tags, em, Clock.fixed(NOW.toInstant(), KST));
     private final ArticleAccess access = mock(ArticleAccess.class);
-    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService, new MenuCatalog(), access);
+    private final MealExtraRepository extras = mock(MealExtraRepository.class);
+    private final MealSuggestionService service = new MealSuggestionService(articles, suggestions, logs, mealLogService,
+            new MenuCatalog(), access, extras, new MealExtraKinds(new MenuProfiles(new ObjectMapper())));
 
     private final List<FoodCandidate> cands = List.of(
             new FoodCandidate("04017001", "된장찌개", 0.45),
@@ -231,6 +236,30 @@ class MealSuggestionServiceTest {
         var again = List.of(new FoodCandidate("02011027", "자장면", 0.5));
         assertTrue(service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, again)));
         assertEquals(again, s.getCandidates());
+    }
+
+    @Test
+    void 같은_음식_후보는_신뢰도가_높은_하나만_남긴다() {
+        // 메밀국수·냉모밀은 같은 음식(menu/same-dish.tsv). 사진 후보 3칸 중 2칸을 같은 음식이 차지하지 않게 한다
+        noSuggestion();
+        var raw = List.of(
+                new FoodCandidate("02011012", "메밀국수", 0.5),
+                new FoodCandidate("96010013", "냉모밀", 0.3),
+                new FoodCandidate("01011001", "쌀밥", 0.1));
+        service.saveInference(ARTICLE, inferred(InferenceResultDto.UNKNOWN_CODE, raw));
+        ArgumentCaptor<MealSuggestion> c = ArgumentCaptor.forClass(MealSuggestion.class);
+        verify(suggestions).saveAndFlush(c.capture());
+        assertEquals(List.of(raw.get(0), raw.get(2)), c.getValue().getCandidates());
+    }
+
+    @Test
+    void 묶인_음식이라도_목록에서_직접_고를_수_있다() {
+        // 후보에는 메밀국수만 남아도 사람이 고르는 메뉴 목록은 그대로라 냉모밀을 고를 수 있다
+        MealSuggestion s = MealSuggestion.pending(article, List.of(new FoodCandidate("02011012", "메밀국수", 0.5)));
+        when(suggestions.findByArticle_Id(ARTICLE)).thenReturn(Optional.of(s));
+        when(suggestions.lockByArticleId(ARTICLE)).thenReturn(Optional.of(s));
+        var res = service.choose(ARTICLE, AUTHOR, "96010013", null);
+        assertEquals("96010013", res.current().code());
     }
 
     @Test

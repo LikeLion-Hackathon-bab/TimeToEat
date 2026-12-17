@@ -409,7 +409,7 @@ class MealSuggestionIT extends QaIntegrationSupport {
                 .andExpect(jsonPath("$.candidates.length()").value(0));
     }
 
-    /** 운영(ddl-auto=validate)용 db/meal_suggestion.sql + meal_suggestion_manual.sql 이 Hibernate가 만든 표와 열 모양이 같은지. */
+    /** 운영(ddl-auto=validate)용 db/meal_suggestion.sql + meal_suggestion_manual.sql·meal_suggestion_model_version.sql·meal_suggestion_extras.sql 이 Hibernate가 만든 표와 열 모양이 같은지. */
     @Test
     void migrationMatchesTheEntityTable() throws Exception {
         String sql = Files.readString(Path.of("db/meal_suggestion.sql")).replaceAll("(?m)--.*$", "");
@@ -417,11 +417,13 @@ class MealSuggestionIT extends QaIntegrationSupport {
         jdbc.execute("drop table if exists meal_suggestion_sqlcheck");
         try {
             jdbc.execute(copy.trim().replaceAll(";\\s*$", ""));
-            String manual = Files.readString(Path.of("db/meal_suggestion_manual.sql")).replaceAll("(?m)--.*$", "")
-                    .replace("meal_suggestion", "meal_suggestion_sqlcheck");
-            for (int round = 0; round < 2; round++) { // 두 번 돌려도 된다(열이 있으면 건너뜀)
-                for (String stmt : manual.split(";\\s*\\n")) {
-                    if (!stmt.isBlank()) jdbc.execute(stmt.trim().replaceAll(";\\s*$", ""));
+            for (String file : List.of("db/meal_suggestion_manual.sql", "db/meal_suggestion_model_version.sql", "db/meal_suggestion_extras.sql")) {
+                String manual = Files.readString(Path.of(file)).replaceAll("(?m)--.*$", "")
+                        .replace("meal_suggestion", "meal_suggestion_sqlcheck");
+                for (int round = 0; round < 2; round++) { // 두 번 돌려도 된다(열이 있으면 건너뜀)
+                    for (String stmt : manual.split(";\\s*\\n")) {
+                        if (!stmt.isBlank()) jdbc.execute(stmt.trim().replaceAll(";\\s*$", ""));
+                    }
                 }
             }
             String cols = "select column_name, column_type, is_nullable, extra from information_schema.columns"

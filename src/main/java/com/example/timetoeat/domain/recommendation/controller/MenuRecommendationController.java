@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.*;
 public class MenuRecommendationController {
 
     private final RecommendationHistoryService service;
+    private final com.example.timetoeat.global.ratelimit.ActionLimiter actionLimiter;
 
     @GetMapping("/me")
     public ApiResponse<RecommendationResponse> me(
@@ -35,6 +36,8 @@ public class MenuRecommendationController {
             @RequestParam(defaultValue = "EXCLUDE") RecentMode recentMode,
             @RequestParam(defaultValue = "false") boolean refresh
     ) {
+        // 다시 추천은 캐시를 건너뛰고 추천 서버를 부른다. 회원마다 1분 10번·24시간 100번까지(429 RECOMMENDATION_REFRESH_TOO_MANY)
+        if (refresh) actionLimiter.check(com.example.timetoeat.global.ratelimit.ActionType.RECO_REFRESH, meId);
         return ApiResponse.success(service.recommend(meId, topK, recentMode, refresh));
     }
 

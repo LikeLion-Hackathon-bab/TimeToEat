@@ -31,6 +31,26 @@ public class CustomExceptionHandler {
                 .body(ApiResponse.fail(e.getBaseError()));
     }
 
+    /** 정지 회원의 refresh: 403 MEMBER_SUSPENDED 에 이의 제기 화면용 토큰을 담는다. */
+    @ExceptionHandler(com.example.timetoeat.global.auth.jwt.JwtService.SuspendedMemberException.class)
+    public ResponseEntity<ApiResponse<java.util.Map<String, String>>> handleSuspended(
+            com.example.timetoeat.global.auth.jwt.JwtService.SuspendedMemberException e) {
+        log.warn("customException : {} (refresh)", e.getBaseError().getCode());
+        return ResponseEntity
+                .status(e.getBaseError().getHttpStatus())
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(ApiResponse.failWithData(e.getBaseError(), java.util.Map.of("appealToken", e.getAppealToken())));
+    }
+
+    /** 회원별 쓰기 한도(ActionLimiter)를 넘었다. 429 + Retry-After(초). 본문은 다른 오류와 같은 {code, message}. */
+    @ExceptionHandler(com.example.timetoeat.global.ratelimit.ActionLimitExceededException.class)
+    public ResponseEntity<ApiResponse> handleActionLimit(com.example.timetoeat.global.ratelimit.ActionLimitExceededException e) {
+        return ResponseEntity
+                .status(e.getBaseError().getHttpStatus())
+                .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(e.getRetryAfterSeconds()))
+                .body(ApiResponse.fail(e.getBaseError()));
+    }
+
     @ExceptionHandler({
             MethodArgumentTypeMismatchException.class,
             IllegalArgumentException.class,
