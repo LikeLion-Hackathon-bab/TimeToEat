@@ -32,7 +32,12 @@ public class ReportTargetResolver {
             case ARTICLE -> "select author_id from article where id = ?";
             case COMMENT -> throw new IllegalStateException("위에서 처리");
             case POST -> "select member_id from post where id = ?";
+            // 게시 중인 승인된 가게의 사장님 소식만. 내린 소식이 있는지 드러나지 않게 없는 것과 같게 본다
+            case OWNER_NEWS -> "select n.author_id from owner_news n join merchant m on m.id = n.merchant_id"
+                    + " where n.id = ? and n.status = 'POSTED' and m.status = 'APPROVED'";
+            case MERCHANT -> null;
         };
+        if (sql == null) return Optional.empty();
         List<Long> rows = jdbc.queryForList(sql, Long.class, targetId);
         return rows.stream().findFirst();
     }
@@ -60,7 +65,7 @@ public class ReportTargetResolver {
             case ARTICLE -> Optional.of(targetId);
             case COMMENT -> jdbc.queryForList("select article_id from article_comment where id = ?", Long.class, targetId)
                     .stream().findFirst();
-            case MEMBER, POST -> Optional.empty();
+            case MEMBER, POST, OWNER_NEWS, MERCHANT -> Optional.empty();
         };
     }
 }

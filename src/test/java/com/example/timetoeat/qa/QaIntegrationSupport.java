@@ -42,6 +42,8 @@ import java.util.UUID;
         "app.referral.sweep-enabled=false",
         // 사용 코드 만료 정리도 끈다. 시험은 CouponCodeExpirer.expire() 를 직접 부른다
         "app.coupon.expire-enabled=false",
+        // 사장님 등록증 사진 정리도 끈다. 시험은 OwnerDocumentSweeper.purge() 를 직접 부른다
+        "app.owner.document-sweep-enabled=false",
         // 90일 추천 기록 정리가 다른 시험의 행을 지우지 않게 끈다. 시험은 purgeExpired()를 직접 부른다
         "recommendation.history.cleanup.enabled=false",
         // 약속 전 알림·오래된 알림 정리도 끈다. 다른 시험의 알림을 몰래 만들거나 지우지 않게(#627)
