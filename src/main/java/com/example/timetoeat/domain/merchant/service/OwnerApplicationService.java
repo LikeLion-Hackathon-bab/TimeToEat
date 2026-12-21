@@ -12,9 +12,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 /**
  * 사장님 가게 신청·내 상태·가게 정보 고치기(#805).
- * 신청하면 PENDING 가게와 신청 한 줄을 만든다. 운영자가 승인하면 회원이 그 가게에 연결된다(AdminOwnerService).
+ * 신청하면 PENDING 가게와 신청 한 줄을 만든다. 거절 뒤 다시 신청하면 가게 줄은 다시 쓰고 신청 줄만 늘린다(#817). 운영자가 승인하면 회원이 그 가게에 연결된다(AdminOwnerService).
  * 같은 회원의 동시 신청은 회원 행 잠금으로 한 줄로 세운다.
  */
 @Service
@@ -53,10 +55,26 @@ public class OwnerApplicationService {
         String status = statusChecker.check(number);
         if (BusinessStatusChecker.CLOSED.equals(status)) throw new CustomException(OwnerErrorCode.BUSINESS_CLOSED);
 
-        Merchant merchant = merchants.save(Merchant.applied(name, address, phone, place[0], place[1]));
+        Merchant merchant = reusableMerchant(meId)
+                .map(m -> {
+                    m.reapply(name, address, phone, place[0], place[1]);
+                    return m;
+                })
+                .orElseGet(() -> merchants.save(Merchant.applied(name, address, phone, place[0], place[1])));
         applications.save(new OwnerApplication(meId, merchant, businessNumber.hash(number), BusinessNumber.last4(number),
                 photo, status == null ? BusinessStatusChecker.UNCHECKED : status, TERMS_VERSION));
         return me(meId);
+    }
+
+    /**
+     * 거절 뒤 다시 신청하면 지난 신청의 가게 줄을 다시 쓴다(FX-17). 신청 기록은 신청마다 한 줄씩 남는다.
+     * 회원 행을 잠근 뒤라 같은 회원의 두 신청이 같은 가게를 동시에 고치지 않는다.
+     */
+    private Optional<Merchant> reusableMerchant(Long meId) {
+        return applications.findLatestByMemberId(meId)
+                .filter(a -> a.getStatus() == OwnerApplicationStatus.REJECTED)
+                .map(OwnerApplication::getMerchant)
+                .filter(Merchant::canReapply);
     }
 
     @Transactional(readOnly = true)
