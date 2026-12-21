@@ -31,10 +31,18 @@ public class OAuth2LoginFailureHandler implements AuthenticationFailureHandler {
     private static final Pattern SAFE_CODE = Pattern.compile("[a-z_]{1,64}");
 
     private final String loginRedirect;
+    private final String ownerLoginRedirect;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public OAuth2LoginFailureHandler(
-            @Value("${CLIENT_LOGIN_REDIRECT:}") String loginRedirect) {
+            @Value("${CLIENT_LOGIN_REDIRECT:}") String loginRedirect,
+            @Value("${CLIENT_OWNER_LOGIN_REDIRECT:}") String ownerLoginRedirect) {
         this.loginRedirect = loginRedirect;
+        this.ownerLoginRedirect = ownerLoginRedirect;
+    }
+
+    OAuth2LoginFailureHandler(String loginRedirect) {
+        this(loginRedirect, "");
     }
 
     @Override
@@ -49,10 +57,18 @@ public class OAuth2LoginFailureHandler implements AuthenticationFailureHandler {
                     reason, exception.getClass().getSimpleName(), exception.getMessage());
         }
         response.setHeader("Cache-Control", "no-store");
-        response.sendRedirect(failureUrl(reason));
+        boolean owner = request.getRequestURI() != null
+                && request.getRequestURI().endsWith("/" + com.example.timetoeat.global.auth.model.provider.Oauth2Provider.KAKAO_OWNER)
+                && ownerLoginRedirect != null && !ownerLoginRedirect.isBlank();
+        response.sendRedirect(failureUrl(owner ? ownerLoginRedirect : loginRedirect, reason));
     }
 
     String failureUrl(String reason) {
+        return failureUrl(loginRedirect, reason);
+    }
+
+    // 사장님 웹 콜백(/login/oauth2/code/kakao-owner)에서 실패하면 사장님 웹 로그인 화면으로 보낸다.
+    static String failureUrl(String loginRedirect, String reason) {
         URI base = loginRedirect == null || loginRedirect.isBlank() ? null : URI.create(loginRedirect.trim());
         URI login = base == null || !base.isAbsolute() ? URI.create("/login") : base.resolve("/login");
         UriComponentsBuilder b = UriComponentsBuilder.fromUri(login)
