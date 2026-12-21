@@ -66,6 +66,19 @@ public class Merchant extends BaseTimeEntity {
         return m;
     }
 
+    /**
+     * 거절된 가게로 다시 신청한다. 가게 줄은 그대로 두고 적은 값만 바꿔 확인 중으로 돌린다.
+     * 신청 기록은 신청마다 한 줄씩 남으므로(owner_application) 거절 이유는 지워지지 않는다(FX-17).
+     */
+    public void reapply(String name, String address, String phone, String kakaoPlaceId, String kakaoPlaceUrl) {
+        if (!canReapply()) throw new IllegalStateException("거절된 가게만 다시 신청할 수 있다: " + status);
+        changeInfo(name, address, phone, kakaoPlaceId, kakaoPlaceUrl);
+        this.status = MerchantStatus.PENDING;
+    }
+
+    /** 거절됐고 한 번도 승인된 적 없는 가게. 승인 뒤 정지·탈퇴된 가게는 다시 쓰지 않는다 */
+    public boolean canReapply() { return status == MerchantStatus.REJECTED && approvedAt == null; }
+
     public boolean isApproved() { return status == MerchantStatus.APPROVED; }
 
     public void approve(Long adminId, LocalDateTime now) {
