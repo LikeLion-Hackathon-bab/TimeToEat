@@ -1,11 +1,11 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.15.0+cpu
-transformers==5.24.1
+torch==2.16.0+cpu
+transformers==5.27.1
 safetensors==0.8.0
-huggingface-hub==2.5.0
+huggingface-hub==2.8.0
 numpy==2.5.5
 pillow==13.0.0
-fastapi==0.165.0
+fastapi==0.168.3
 starlette==1.10.0
-uvicorn==0.55.0
-python-multipart==0.0.34
+uvicorn==0.58.0
+python-multipart==0.0.36
