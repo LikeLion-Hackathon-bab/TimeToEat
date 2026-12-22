@@ -57,6 +57,19 @@ public class OwnerApplication extends BaseTimeEntity {
     @Column(name = "business_status", nullable = false, length = 16)
     private String businessStatus;
 
+    // 신청할 때 적은 가게 값(#819). 거절 뒤 다시 신청하면 가게 줄은 새 값으로 바뀌지만 지난 신청은 이 값을 보인다
+    @Column(name = "submitted_name", length = 100)
+    private String submittedName;
+
+    @Column(name = "submitted_address", length = 200)
+    private String submittedAddress;
+
+    @Column(name = "submitted_phone", length = 20)
+    private String submittedPhone;
+
+    @Column(name = "submitted_kakao_place_url", length = 100)
+    private String submittedKakaoPlaceUrl;
+
     @Column(name = "terms_version", nullable = false, length = 20)
     private String termsVersion;
 
@@ -78,6 +91,10 @@ public class OwnerApplication extends BaseTimeEntity {
                             String certificateImageKey, String businessStatus, String termsVersion) {
         this.memberId = memberId;
         this.merchant = merchant;
+        this.submittedName = merchant.getName();
+        this.submittedAddress = merchant.getAddress();
+        this.submittedPhone = merchant.getPhone();
+        this.submittedKakaoPlaceUrl = merchant.getKakaoPlaceUrl();
         this.businessNumberHash = businessNumberHash;
         this.businessNumberLast4 = businessNumberLast4;
         this.certificateImageKey = certificateImageKey;
