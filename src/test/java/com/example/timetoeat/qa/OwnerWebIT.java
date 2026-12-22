@@ -257,13 +257,21 @@ class OwnerWebIT extends QaIntegrationSupport {
                 .andExpect(status().isConflict());
         call(get("/api/v1/owner/me"), m).andExpect(jsonPath("$.data.state").value("REJECTED"))
                 .andExpect(jsonPath("$.data.application.decisionReason").value("등록증이 흐려요"));
-        long again = apply(m, "정가네", BN);
+        long again = apply(m, "정가네 본점", BN);
         // 다시 신청해도 가게 줄은 하나. 지난 신청 줄과 거절 이유는 남는다(#817)
         Long firstMerchant = jdbc.queryForObject("select merchant_id from owner_application where id=?", Long.class, appId);
         assertEquals(firstMerchant, jdbc.queryForObject("select merchant_id from owner_application where id=?", Long.class, again));
         assertEquals("PENDING", jdbc.queryForObject("select status from merchant where id=?", String.class, firstMerchant));
         assertEquals("REJECTED", jdbc.queryForObject("select status from owner_application where id=?", String.class, appId));
         assertEquals("등록증이 흐려요", jdbc.queryForObject("select decision_reason from owner_application where id=?", String.class, appId));
+        // 관리자 목록의 지난 신청은 그때 적은 값을 보인다(#819)
+        assertEquals("정가네", jdbc.queryForObject("select submitted_name from owner_application where id=?", String.class, appId));
+        JsonNode rejectedList = data(call(get("/api/v1/admin/owner-applications").param("status", "REJECTED"), admin).andExpect(status().isOk()));
+        JsonNode oldRow = null;
+        for (JsonNode r : rejectedList.path("content")) if (r.path("id").asLong() == appId) oldRow = r;
+        assertNotNull(oldRow);
+        assertEquals("정가네", oldRow.path("merchant").path("name").asText());
+        assertEquals("정가네 본점", jdbc.queryForObject("select name from merchant where id=?", String.class, firstMerchant));
         JsonNode list = data(call(get("/api/v1/admin/owner-applications").param("status", "PENDING"), admin).andExpect(status().isOk()));
         JsonNode row = null;
         for (JsonNode r : list.path("content")) if (r.path("id").asLong() == again) row = r;
