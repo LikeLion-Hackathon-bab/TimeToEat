@@ -155,7 +155,7 @@ public class AdminOwnerService {
     }
 
     private AdminApplicationItem item(OwnerApplication a, String memberName) {
-        return new AdminApplicationItem(a.getId(), a.getMemberId(), memberName, MerchantView.from(a.getMerchant()),
+        return new AdminApplicationItem(a.getId(), a.getMemberId(), memberName, MerchantView.submitted(a),
                 a.getBusinessNumberLast4(), a.getBusinessStatus(),
                 applications.countSameBusiness(a.getBusinessNumberHash(), a.getId()),
                 a.getCertificateImageKey() != null, a.getCertificatePurgedAt() != null, a.getTermsVersion(), a.getStatus().name(),

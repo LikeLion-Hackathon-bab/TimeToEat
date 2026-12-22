@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS owner_application (
     id BIGINT NOT NULL AUTO_INCREMENT,
     member_id BIGINT NOT NULL,                     -- 신청한 회원(탈퇴하면 WithdrawalDataEraser 가 행을 지운다)
     merchant_id BIGINT NOT NULL,
+    submitted_name VARCHAR(100) NOT NULL,          -- 신청할 때 적은 가게 값. 다시 신청하면 가게 줄은 바뀌어도 이 값은 남는다(#819)
+    submitted_address VARCHAR(200) NULL,
+    submitted_phone VARCHAR(20) NULL,
+    submitted_kakao_place_url VARCHAR(100) NULL,
     business_number_hash VARCHAR(64) NOT NULL,
     business_number_last4 VARCHAR(4) NOT NULL,
     certificate_image_key VARCHAR(200) NULL,          -- 비공개 저장소 키 owner-docs/{회원번호}/...(CDN 주소 아님)
