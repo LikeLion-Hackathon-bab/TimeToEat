@@ -25,12 +25,10 @@ public final class OwnerDtos {
         }
 
         /**
-         * 관리자 신청 목록용: 이름·주소·전화·링크는 그 신청 때 적은 값(#819), 번호·상태는 지금 가게.
-         * 값을 남기기 전 신청이면 지금 가게 값을 쓴다
+         * 관리자 신청 목록용: 이름·주소·전화·링크는 그 신청 때 적은 값(#819), 번호·상태는 지금 가게
          */
         public static MerchantView submitted(OwnerApplication a) {
             Merchant m = a.getMerchant();
-            if (a.getSubmittedName() == null) return from(m);
             String placeUrl = a.getSubmittedKakaoPlaceUrl();
             // 링크는 늘 https://place.map.kakao.com/{장소 id} 로 맞춰 저장한다(OwnerText.kakaoPlace)
             String placeId = placeUrl == null ? null : placeUrl.substring(placeUrl.lastIndexOf('/') + 1);

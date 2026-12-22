@@ -58,7 +58,7 @@ public class OwnerApplication extends BaseTimeEntity {
     private String businessStatus;
 
     // 신청할 때 적은 가게 값(#819). 거절 뒤 다시 신청하면 가게 줄은 새 값으로 바뀌지만 지난 신청은 이 값을 보인다
-    @Column(name = "submitted_name", length = 100)
+    @Column(name = "submitted_name", nullable = false, length = 100)
     private String submittedName;
 
     @Column(name = "submitted_address", length = 200)
