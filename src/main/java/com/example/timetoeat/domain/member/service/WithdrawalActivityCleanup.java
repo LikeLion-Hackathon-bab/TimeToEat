@@ -80,9 +80,10 @@ public class WithdrawalActivityCleanup {
         }
         // 비운 자리는 직접 나갈 때처럼 빈자리 사건을 낸다(#822). 보낼지는 알림 쪽이 커밋 뒤 공고를 다시 읽어 정한다
         ok &= step("모집 중 공고 참여 취소", () -> tx.executeWithoutResult(s -> {
-            // 공고 행을 잠근 채 고른다. 그사이 참여가 들어와 마감되면 그 공고는 아래 '대기실 나가기'가 처리한다
+            // 공고 행에 공유 잠금을 건 채 고른다. 참여로 공고를 마감하려면 배타 잠금이 필요해 이 트랜잭션이 끝날 때까지 기다린다.
+            // 배타 잠금(FOR UPDATE)은 쓰지 않는다: 스캔한 지난 공고까지 잠가, 같은 공고를 공유 잠금으로 읽는 참여(시간 겹침 검사)와 교착이 난다
             List<Long> freed = longs(em.createNativeQuery("SELECT p.id FROM post p JOIN participation pa ON pa.post_id = p.id "
-                    + "WHERE pa.member_id = :id AND p.status = 'OPEN' ORDER BY p.id FOR UPDATE").setParameter("id", memberId).getResultList());
+                    + "WHERE pa.member_id = :id AND p.status = 'OPEN' FOR SHARE OF p").setParameter("id", memberId).getResultList());
             if (freed.isEmpty()) return;
             em.createNativeQuery("DELETE FROM participation WHERE member_id = :id AND post_id IN (:ids)")
                     .setParameter("id", memberId).setParameter("ids", freed).executeUpdate();
