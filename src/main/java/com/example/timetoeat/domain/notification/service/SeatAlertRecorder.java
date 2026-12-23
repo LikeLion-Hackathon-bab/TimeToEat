@@ -29,6 +29,11 @@ import java.util.Set;
  * 자동으로 자리를 잡아 주지 않는다(먼저 참여하는 사람이 들어감, 늦게 누르면 지금처럼 409).
  * 같은 공고는 한 사람에게 10분에 한 번까지(SEAT_ALERT_COOLDOWN). 들락날락할 때 알림이 쏟아지지 않게 한다.
  * 차례는 subscription.notified_at 조건부 UPDATE 로 잡아 두 스레드가 동시에 와도 한 번만 보낸다.
+ *
+ * 빈자리 사건(SeatOpened)을 내는 곳: 모집 중 공고에서 참여자가 나갈 때(RoomLeaveService), 참여자가 탈퇴할 때
+ * (WithdrawalActivityCleanup, #822), 작성자가 인원을 늘릴 때(PostEditService), 마감 공고에서 모두 나가 다시 모집할 때.
+ * 마감 공고(대기실)에서 한 명만 빠질 때는 내지 않는다. 남은 사람끼리 메뉴·식당을 정하는 중이라 새 사람을 받지 않는다
+ * (게임 매칭이 시작된 판에 빈자리를 채우지 않는 것과 같다). 그래서 알림을 보내도 들어올 수 없다.
  */
 @Component
 @RequiredArgsConstructor
