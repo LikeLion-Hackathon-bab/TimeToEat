@@ -1,10 +1,10 @@
 package com.example.timetoeat.domain.member.service;
 
+import com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened;
 import com.example.timetoeat.domain.plans.meeting.RoomLeaveService;
 import com.example.timetoeat.domain.post.application.service.MatchingPostService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import com.example.timetoeat.domain.notification.event.NotificationEvents.SeatOpened;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -80,8 +80,9 @@ public class WithdrawalActivityCleanup {
         }
         // 비운 자리는 직접 나갈 때처럼 빈자리 사건을 낸다(#822). 보낼지는 알림 쪽이 커밋 뒤 공고를 다시 읽어 정한다
         ok &= step("모집 중 공고 참여 취소", () -> tx.executeWithoutResult(s -> {
-            List<Long> freed = longs(em.createNativeQuery("SELECT pa.post_id FROM participation pa JOIN post p ON p.id = pa.post_id "
-                    + "WHERE pa.member_id = :id AND p.status = 'OPEN'").setParameter("id", memberId).getResultList());
+            // 공고 행을 잠근 채 고른다. 그사이 참여가 들어와 마감되면 그 공고는 아래 '대기실 나가기'가 처리한다
+            List<Long> freed = longs(em.createNativeQuery("SELECT p.id FROM post p JOIN participation pa ON pa.post_id = p.id "
+                    + "WHERE pa.member_id = :id AND p.status = 'OPEN' ORDER BY p.id FOR UPDATE").setParameter("id", memberId).getResultList());
             if (freed.isEmpty()) return;
             em.createNativeQuery("DELETE FROM participation WHERE member_id = :id AND post_id IN (:ids)")
                     .setParameter("id", memberId).setParameter("ids", freed).executeUpdate();
