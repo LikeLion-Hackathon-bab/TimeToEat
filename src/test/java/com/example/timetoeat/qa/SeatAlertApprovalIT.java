@@ -41,6 +41,7 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
 
     @Autowired MockMvc mvc;
     @Autowired ParticipationRepository participations;
+    @Autowired com.example.timetoeat.domain.member.service.WithdrawalActivityCleanup withdrawalCleanup;
 
     @BeforeEach void resetSocket() { reset(socket); }
 
@@ -176,6 +177,37 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
         participate(b, p.getId()).andExpect(status().isOk());
         leave(b, p.getId()).andExpect(status().isNoContent());
         assertEquals(2, waitNotifications(c.getId(), "SEAT_OPENED", 2));
+    }
+
+    /** 모집 중 공고의 참여자가 탈퇴하면 탈퇴 정리가 참여 행을 지운다. 직접 나갈 때처럼 구독자에게 빈자리 알림이 간다(#822). */
+    @Test
+    void withdrawnParticipantFreesSeatAndAlertsSubscriber() throws Exception {
+        var a = member("작성"); var b = member("탈퇴할B"); var j = member("J"); var c = member("C");
+        var p = recruit(a, 3);
+        join(p, b, j);
+        subscribe(c, p.getId()).andExpect(status().isOk());
+
+        assertTrue(withdrawalCleanup.run(b.getId()));
+        assertEquals(1, participationRows(p.getId()));
+        assertEquals(1, waitNotifications(c.getId(), "SEAT_OPENED", 1));
+        Thread.sleep(300);
+        assertEquals(0, notifications(j.getId(), "SEAT_OPENED"), "참여자");
+        assertEquals(0, notifications(a.getId(), "SEAT_OPENED"), "작성자");
+    }
+
+    /** 마감된 공고(대기실)에서 한 명이 탈퇴해 빠지면 다시 모집하지 않으므로 알림도 없다. */
+    @Test
+    void withdrawnMemberOfClosedRoomSendsNoSeatAlert() throws Exception {
+        var a = member("작성"); var b = member("탈퇴할B"); var j = member("J"); var c = member("C");
+        var p = recruit(a, 3);
+        join(p, b, j);
+        subscribe(c, p.getId()).andExpect(status().isOk());
+        jdbc.update("update post set status='CLOSED', close_reason='MANUAL' where id=?", p.getId());
+
+        assertTrue(withdrawalCleanup.run(b.getId()));
+        assertEquals("CLOSED", jdbc.queryForObject("select status from post where id=?", String.class, p.getId()));
+        Thread.sleep(800);
+        assertEquals(0, notifications(c.getId(), "SEAT_OPENED"));
     }
 
     @Test
