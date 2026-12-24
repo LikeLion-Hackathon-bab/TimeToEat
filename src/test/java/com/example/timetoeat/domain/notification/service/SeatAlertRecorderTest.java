@@ -117,4 +117,38 @@ class SeatAlertRecorderTest {
         recorder.onSeatOpened(new SeatOpened(7L));
         verifyNoInteractions(sent, subs);
     }
+
+    // ---------- 받는 사람(#824) ----------
+
+    @Test
+    void skipsAuthorParticipantsBlockedAndRequestersAndTellsTheRest() {
+        post("OPEN", NOW.plusHours(1), 4, 2L);
+        when(subs.findMemberIdsByPostId(7L)).thenReturn(List.of(1L, 2L, 3L, 5L, 6L, 8L, 3L));
+        when(jdbc.queryForList(startsWith("select blocked_id from member_block"), eq(Long.class), eq(1L), eq(1L))).thenReturn(List.of(5L));
+        when(jdbc.queryForList(startsWith("select member_id from participation_request"), eq(Long.class), eq(7L))).thenReturn(List.of(6L));
+
+        recorder.onSeatOpened(new SeatOpened(7L));
+
+        // 작성자 1, 참여자 2, 차단 5, 대기·거절 신청자 6 은 빼고, 같은 구독자 3 은 한 번만
+        verify(subs, times(1)).claimSeatAlert(eq(7L), eq(3L), any(), any());
+        verify(subs, times(1)).claimSeatAlert(eq(7L), eq(8L), any(), any());
+        verify(subs, times(2)).claimSeatAlert(anyLong(), anyLong(), any(), any());
+        verify(sent).notify(eq(3L), eq(NotificationType.SEAT_OPENED), eq("빈자리가 생겼어요"),
+                eq("강남역 공고에 자리가 났어요. 먼저 참여하는 사람이 들어가요."), eq("/matching?tab=announcement&post=7"), startsWith("SEAT_OPENED:7:3:"));
+        verify(sent).notify(eq(8L), eq(NotificationType.SEAT_OPENED), anyString(), anyString(), anyString(), startsWith("SEAT_OPENED:7:8:"));
+        verifyNoMoreInteractions(sent);
+    }
+
+    @Test
+    void cooldownTakenSkipsThatSubscriberOnly() {
+        post("OPEN", NOW.plusHours(1), 4, 2L);
+        when(subs.findMemberIdsByPostId(7L)).thenReturn(List.of(3L, 8L));
+        // 3 은 10분 안에 이미 받았다(차례를 못 잡음)
+        when(subs.claimSeatAlert(eq(7L), eq(3L), eq(NOW), eq(NOW.minusMinutes(10)))).thenReturn(0);
+
+        recorder.onSeatOpened(new SeatOpened(7L));
+
+        verify(sent, never()).notify(eq(3L), any(), anyString(), anyString(), anyString(), anyString());
+        verify(sent).notify(eq(8L), eq(NotificationType.SEAT_OPENED), anyString(), anyString(), anyString(), anyString());
+    }
 }
