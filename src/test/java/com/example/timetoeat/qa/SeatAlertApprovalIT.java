@@ -204,6 +204,28 @@ class SeatAlertApprovalIT extends QaIntegrationSupport {
         assertEquals(0, notifications(c.getId(), "SEAT_OPENED"));
     }
 
+    /** 참여로 꽉 차 마감된 공고(대기실)에서 한 명이 나가면 남은 사람끼리 방을 이어 가고 다시 모집하지 않는다. 알림도 없다(#824). */
+    @Test
+    void oneLeavingFullRoomKeepsItClosedAndSendsNoAlert() throws Exception {
+        var a = member("작성"); var b = member("B"); var j = member("J"); var c = member("C");
+        var p = recruit(a, 2);
+        subscribe(c, p.getId()).andExpect(status().isOk());
+        participate(b, p.getId()).andExpect(status().isOk());
+        participate(j, p.getId()).andExpect(status().isOk()); // 다 차서 CLOSED(FULL), 대기실이 꾸려진다
+        assertEquals("CLOSED", jdbc.queryForObject("select status from post where id=?", String.class, p.getId()));
+
+        leave(b, p.getId()).andExpect(status().isNoContent());
+        assertEquals("CLOSED", jdbc.queryForObject("select status from post where id=?", String.class, p.getId()));
+        assertEquals(1, participationRows(p.getId()));
+        // 방은 해산하지 않는다(남은 J 와 작성자가 이어 간다)
+        org.mockito.Mockito.verify(socket).leaveAnnouncement(p.getId(), b.getId(), false);
+        Thread.sleep(800);
+        assertEquals(0, notifications(c.getId(), "SEAT_OPENED"));
+        // 구독은 살아 있다: 모두 나가 다시 모집하면 그때 알림이 간다
+        getPost(c, p.getId()).andExpect(jsonPath("$.data.subscribedByMe").value(true))
+                .andExpect(jsonPath("$.data.subscriptionEnded").value(false));
+    }
+
     @Test
     void raisingTargetCountAlertsSubscriber() throws Exception {
         var a = member("작성"); var b = member("B"); var c = member("C");
