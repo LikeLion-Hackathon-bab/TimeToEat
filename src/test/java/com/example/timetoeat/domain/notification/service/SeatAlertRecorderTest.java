@@ -102,6 +102,7 @@ class SeatAlertRecorderTest {
         post("OPEN", NOW, 3, 2L); // 마감 시각 == 지금
         recorder.onSeatOpened(new SeatOpened(7L));
         verifyNoInteractions(sent);
+        verify(subs, never()).claimSeatAlert(anyLong(), anyLong(), any(), any());
     }
 
     @Test
@@ -109,6 +110,7 @@ class SeatAlertRecorderTest {
         post("OPEN", NOW.plusHours(1), 2, 2L, 4L);
         recorder.onSeatOpened(new SeatOpened(7L));
         verifyNoInteractions(sent);
+        verify(subs, never()).claimSeatAlert(anyLong(), anyLong(), any(), any());
     }
 
     @Test
