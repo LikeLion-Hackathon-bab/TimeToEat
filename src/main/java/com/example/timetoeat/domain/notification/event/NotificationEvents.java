@@ -124,6 +124,9 @@ public final class NotificationEvents {
     /** 정지 이의 제기를 받아들여 정지가 풀림. */
     public record MemberReactivated(Long memberId, Long appealId) {}
 
+    /** 운영자가 문의에 처음 답함(#826). 고쳐 쓴 답은 내지 않는다. */
+    public record InquiryAnswered(Long memberId, Long inquiryId, String title) {}
+
     /** 보상 쿠폰 발급. */
     public record CouponIssued(Long memberId, Long couponId, String title) {}
 
