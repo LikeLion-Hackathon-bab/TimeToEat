@@ -63,12 +63,18 @@ class AdminInquiryIT extends QaIntegrationSupport {
         return n;
     }
 
+    /** 다른 시험이 남긴 문의가 많아도 보이게 모든 쪽을 넘겨 가며 모은다. */
     private List<Long> listedIds(MemberEntity adm, String status) throws Exception {
-        String r = mvc.perform(get("/api/v1/admin/inquiries").param("size", "100")
-                        .param("status", status).with(as(adm, Role.ROLE_ADMIN)))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         var ids = new ArrayList<Long>();
-        json.readTree(r).path("data").path("content").forEach(n -> ids.add(n.path("id").asLong()));
+        for (int page = 0; page < 100; page++) {
+            var req = get("/api/v1/admin/inquiries").param("size", "100").param("page", String.valueOf(page))
+                    .with(as(adm, Role.ROLE_ADMIN));
+            if (status != null) req = req.param("status", status);
+            String r = mvc.perform(req).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var content = json.readTree(r).path("data").path("content");
+            if (content.isEmpty()) break;
+            content.forEach(n -> ids.add(n.path("id").asLong()));
+        }
         return ids;
     }
 
