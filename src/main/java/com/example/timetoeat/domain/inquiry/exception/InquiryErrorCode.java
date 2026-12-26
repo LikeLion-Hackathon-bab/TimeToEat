@@ -14,6 +14,7 @@ public enum InquiryErrorCode implements BaseError {
     INVALID_INQUIRY_CONTENT(HttpStatus.BAD_REQUEST, "INVALID_INQUIRY_CONTENT", "내용은 10자 이상 2000자 이하로 적어 주세요."),
     INVALID_INQUIRY_EMAIL(HttpStatus.BAD_REQUEST, "INVALID_INQUIRY_EMAIL", "답변 받을 메일 주소 형식이 올바르지 않습니다."),
     INVALID_INQUIRY_APP_VERSION(HttpStatus.BAD_REQUEST, "INVALID_INQUIRY_APP_VERSION", "앱 버전은 32자 이하로 보내 주세요."),
+    INVALID_INQUIRY_ANSWER(HttpStatus.BAD_REQUEST, "INVALID_INQUIRY_ANSWER", "답변은 1자 이상 2000자 이하로 적어 주세요."),
     INVALID_IDEMPOTENCY_KEY(HttpStatus.BAD_REQUEST, "INVALID_IDEMPOTENCY_KEY", "Idempotency-Key 는 1자 이상 64자 이하여야 합니다.");
 
     private final HttpStatus httpStatus;

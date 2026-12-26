@@ -15,7 +15,7 @@ import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
-/** 고객 문의(#358). 답변은 관리자 화면(범위 밖)이 채운다. 열 형식은 db/inquiry.sql 과 같다. */
+/** 고객 문의(#358). 답변은 관리자 API(#826)가 채운다. 열 형식은 db/inquiry.sql 과 같다. */
 @Getter
 @Entity
 @Table(
@@ -80,5 +80,20 @@ public class Inquiry extends BaseTimeEntity {
         this.appVersion = appVersion;
         this.idempotencyKey = idempotencyKey;
         this.status = InquiryStatus.RECEIVED;
+    }
+
+    /** 답변 최대 글자 수(코드 포인트). 열은 TEXT 지만 화면에서 읽을 만한 길이로 막는다. */
+    public static final int ANSWER_MAX = 2000;
+
+    /**
+     * 답변을 적는다(#826). 처음이면 답변 시각을 남기고 true. 이미 답한 문의면 글만 고치고 답변 시각은 그대로 둔다(false).
+     * 글 검사(빈 값·길이)는 서비스가 한다.
+     */
+    public boolean answer(String text, LocalDateTime now) {
+        this.answer = Objects.requireNonNull(text, "answer must not be null");
+        if (status == InquiryStatus.ANSWERED) return false;
+        this.status = InquiryStatus.ANSWERED;
+        this.answeredAt = Objects.requireNonNull(now, "now must not be null");
+        return true;
     }
 }
