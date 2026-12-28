@@ -171,6 +171,11 @@ public class NotificationTriggerListener {
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void on(com.example.timetoeat.domain.notification.event.NotificationEvents.InquiryAnswered e) {
+        later("inquiry-answered", () -> recorder.onInquiryAnswered(e));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void on(FriendRequested e) { later("friend-requested", () -> recorder.onFriendRequested(e)); }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

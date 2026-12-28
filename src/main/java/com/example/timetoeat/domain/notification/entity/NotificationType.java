@@ -50,6 +50,8 @@ public enum NotificationType {
     CONTENT_RESTORED,
     /** 정지 이의 제기를 받아들여 정지를 풂. 다시 로그인하면 쓸 수 있다. */
     MEMBER_REACTIVATED,
+    /** 운영자가 내 문의에 답함(#826). 처음 답했을 때 한 번. 누르면 내 문의 상세. */
+    INQUIRY_ANSWERED,
 
     // LOCAL_NEWS (§14.3)
     SCHOOL_NEWS,
@@ -70,7 +72,7 @@ public enum NotificationType {
         return switch (this) {
             case POST_TAGGED, POST_LIKED, COMMENT_CREATED, REPLY_CREATED,
                  FRIEND_REQUEST_RECEIVED, FRIEND_REQUEST_ACCEPTED,
-                 CONTENT_HIDDEN, CONTENT_RESTORED, MEMBER_REACTIVATED -> NotificationGroup.ACTIVITY;
+                 CONTENT_HIDDEN, CONTENT_RESTORED, MEMBER_REACTIVATED, INQUIRY_ANSWERED -> NotificationGroup.ACTIVITY;
             case ANNOUNCEMENT_JOINED, ANNOUNCEMENT_UPDATED, ANNOUNCEMENT_CANCELED, ANNOUNCEMENT_EXPIRED, MATCHING_COMPLETED,
                  SEAT_OPENED, JOIN_REQUESTED, JOIN_APPROVED, JOIN_REJECTED,
                  INVITATION_SENT, INVITATION_ACCEPTED, INVITATION_REJECTED,

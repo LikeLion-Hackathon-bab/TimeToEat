@@ -355,6 +355,20 @@ public class NotificationTriggerRecorder {
                 "MEMBER_REACTIVATED:" + e.appealId());
     }
 
+    // 운영자가 문의에 처음 답함(#826). 제목이 길면 줄여 적고, 답 내용은 알림에 싣지 않는다(문의 상세에서 본다)
+    public void onInquiryAnswered(com.example.timetoeat.domain.notification.event.NotificationEvents.InquiryAnswered e) {
+        notifications.notify(e.memberId(), NotificationType.INQUIRY_ANSWERED,
+                "문의에 답변이 왔어요",
+                "'" + shortTitle(e.title()) + "' 문의에 운영자가 답변했어요.",
+                "/settings/inquiries/" + e.inquiryId(),
+                "INQUIRY_ANSWERED:" + e.inquiryId());
+    }
+
+    static String shortTitle(String title) {
+        if (title == null) return "";
+        return title.codePointCount(0, title.length()) <= 20 ? title : title.substring(0, title.offsetByCodePoints(0, 20)) + "…";
+    }
+
     static String moderationReason(com.example.timetoeat.domain.report.entity.ReportReason reason) {
         if (reason == null) return "운영정책 위반";
         return switch (reason) {
