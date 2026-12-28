@@ -31,6 +31,13 @@ class ModerationTargets {
             case MEMBER -> one("select username from member where id = ?", id)
                     .map(r -> new AdminReportDetail.TargetPreview(true, (String) r.get("username"), null, null, null))
                     .orElse(gone());
+            case OWNER_NEWS -> one("select title, body, image_url, status from owner_news where id = ?", id)
+                    .map(r -> new AdminReportDetail.TargetPreview(true, r.get("title") + " · " + r.get("body"),
+                            (String) r.get("image_url"), !"POSTED".equals(r.get("status")), null))
+                    .orElse(gone());
+            case MERCHANT -> one("select name from merchant where id = ?", id)
+                    .map(r -> new AdminReportDetail.TargetPreview(true, (String) r.get("name"), null, null, null))
+                    .orElse(gone());
         };
     }
 

@@ -29,6 +29,7 @@ class WithdrawnPhotoClientTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
             requests.add(ex.getRequestMethod() + " " + ex.getRequestURI().getPath()
+                    + (ex.getRequestURI().getQuery() == null ? "" : "?" + ex.getRequestURI().getQuery())
                     + " key=" + ex.getRequestHeaders().getFirst("X-Room-Key"));
             ex.sendResponseHeaders(status, -1);
             ex.close();
@@ -68,5 +69,20 @@ class WithdrawnPhotoClientTest {
             closedPort = s.getLocalPort();
         }
         assertFalse(new WithdrawnPhotoClient(WebClient.create(), "http://127.0.0.1:" + closedPort, "k").deleteUploads(7L));
+    }
+
+    @Test
+    void 사진_한_장_지우기는_키를_쿼리로_보내고_결과를_나눈다() {
+        var client = new WithdrawnPhotoClient(WebClient.create(), base(), "k");
+        String key = "articles/7/2026-12-13/0f0e0d0c-0b0a-4909-8807-060504030201.jpg";
+        assertEquals(WithdrawnPhotoClient.OneResult.DELETED, client.deleteUpload(7L, key));
+        assertEquals("DELETE /api/members/7/uploads/one?key=articles/7/2026-12-13/0f0e0d0c-0b0a-4909-8807-060504030201.jpg key=k",
+                requests.get(0));
+        status = 400; // 그 회원의 사진이 아님: 다시 해도 같다
+        assertEquals(WithdrawnPhotoClient.OneResult.REJECTED, client.deleteUpload(7L, key));
+        status = 500;
+        assertEquals(WithdrawnPhotoClient.OneResult.FAILED, client.deleteUpload(7L, key));
+        status = 404; // 아직 한 장 지우기가 없는 예전 Socket: 다음에 다시
+        assertEquals(WithdrawnPhotoClient.OneResult.FAILED, client.deleteUpload(7L, key));
     }
 }

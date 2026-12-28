@@ -32,6 +32,10 @@ public class WithdrawalDataEraser {
     @PersistenceContext
     private EntityManager em;
 
+    /** 내가 마지막으로 남은 사장님·직원인 가게 */
+    private static final String LAST_STAFF = "SELECT s.merchant_id FROM merchant_staff s WHERE s.member_id = :id "
+                    + "AND NOT EXISTS (SELECT 1 FROM merchant_staff o WHERE o.merchant_id = s.merchant_id AND o.member_id <> :id)";
+
     /** 순서가 중요하다: 자식 행 → 부모 행. 각 문장은 회원 번호 하나를 :id 로 받는다. */
     static final List<String[]> STATEMENTS = List.of(
             new String[]{"refresh_token", "DELETE FROM refresh_token WHERE member_id = :id"},
@@ -47,7 +51,31 @@ public class WithdrawalDataEraser {
             new String[]{"notification", "DELETE FROM notification WHERE receiver_id = :id"},
             // 쿠폰 사용 코드(#355)는 쿠폰을 가리키므로 쿠폰보다 먼저
             new String[]{"coupon_redemption", "DELETE FROM coupon_redemption WHERE member_id = :id"},
+            // 가게에 나 말고 사장님·직원이 없으면 가게 등록을 끝낸다(사장님 약관 5장, #805): 게시 중인 소식을 내리고
+            // 가게를 CLOSED 로 바꾸며 주소·전화·카카오맵 링크를 지운다. 이름은 쓰인 쿠폰 기록에 보이도록 남긴다.
+            // 직원이 없으니 쿠폰 사용 승인은 더 할 수 없고, 받지 못한 사용 코드는 시간이 지나 끝난다.
+            // 직원 행을 지우기 전에 돈다.
+            new String[]{"merchant_staff", "UPDATE owner_news SET status = 'DELETED', updated_at = NOW(6) "
+                    + "WHERE status IN ('POSTED', 'HIDDEN') AND merchant_id IN (" + LAST_STAFF + ")"},
+            new String[]{"merchant_staff", "UPDATE merchant SET status = 'CLOSED', updated_at = NOW(6), address = NULL, phone = NULL, "
+                    + "kakao_place_id = NULL, kakao_place_url = NULL WHERE status IN ('APPROVED', 'SUSPENDED') "
+                    + "AND id IN (" + LAST_STAFF + ")"},
             new String[]{"merchant_staff", "DELETE FROM merchant_staff WHERE member_id = :id"},
+            // 사장님 웹(#805): 내가 쓴 소식은 게시 중이든 운영자가 내렸든 DELETED 로 바꿔 30일 뒤 지운다(OwnerDocumentSweeper).
+            // 운영자 처리 기록은 moderation_action 에 따로 남는다. 확인 중·반려된 가게는 반려로 두고 주소·전화·지도 링크를 지운 뒤,
+            // 쓰인 곳이 없는 가게 행은 지우고(신청 행은 CASCADE) 남은 신청 행(사업자번호 HMAC·등록증 사진 주소)을 지운다
+            new String[]{"owner_news", "UPDATE owner_news SET status = 'DELETED', updated_at = NOW(6) WHERE author_id = :id AND status IN ('POSTED', 'HIDDEN')"},
+            new String[]{"owner_application", "UPDATE merchant SET status = 'REJECTED', updated_at = NOW(6), address = NULL, phone = NULL, "
+                    + "kakao_place_id = NULL, kakao_place_url = NULL WHERE status IN ('PENDING', 'REJECTED') "
+                    + "AND id IN (SELECT merchant_id FROM owner_application WHERE member_id = :id)"},
+            new String[]{"owner_application", "DELETE FROM merchant WHERE status IN ('PENDING', 'REJECTED') "
+                    + "AND id IN (SELECT a.merchant_id FROM owner_application a WHERE a.member_id = :id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM owner_application o WHERE o.merchant_id = merchant.id AND o.member_id <> :id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM merchant_staff s WHERE s.merchant_id = merchant.id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM owner_news n WHERE n.merchant_id = merchant.id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM member_coupon c WHERE c.merchant_id = merchant.id) "
+                    + "AND NOT EXISTS (SELECT 1 FROM coupon_redemption r WHERE r.merchant_id = merchant.id)"},
+            new String[]{"owner_application", "DELETE FROM owner_application WHERE member_id = :id"},
             // 내가 일으켜 남에게 간 알림. 본문에 보낼 때의 내 이름("홍길동님이 ...")과 댓글 앞부분이 들어 있다.
             // 누가 일으켰는지는 중복 방지 키(dedup_key)나 주소로 찾는다(NotificationTriggerRecorder 의 키 모양과 같다).
             // 내 글·댓글을 지우기 전에 돈다.

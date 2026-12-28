@@ -280,6 +280,15 @@ class AuthorizationMatrixIT extends QaIntegrationSupport {
         String t = token(f.friend());
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/reports", 403);
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/audit-logs", 403);
+        // 사장님 웹 운영자 API(#805)
+        mvcAs(t, HttpMethod.GET, "/api/v1/admin/owner-applications", 403);
+        mvcAs(t, HttpMethod.POST, "/api/v1/admin/owner-applications/1/decision", 403);
+        mvcAs(t, HttpMethod.GET, "/api/v1/admin/owner-news", 403);
+        mvcAs(t, HttpMethod.POST, "/api/v1/admin/owner-news/1/hide", 403);
+        mvcAs(t, HttpMethod.POST, "/api/v1/admin/merchants/1/suspend", 403);
+        mvcAs(t, HttpMethod.POST, "/api/v1/admin/merchants/1/activate", 403);
+        // 승인된 가게가 없는 회원은 사장님 소식·가게 API 를 못 쓴다
+        mvcAs(t, HttpMethod.GET, "/api/v1/owner/news", 403);
         mvcAs(t, HttpMethod.GET, "/api/v1/admin/suspension-appeals", 403);
         var d = request(HttpMethod.POST, "/api/v1/admin/suspension-appeals/1/decision")
                 .header("Authorization", "Bearer " + t).contentType(MediaType.APPLICATION_JSON).content("{\"accept\":true}");
