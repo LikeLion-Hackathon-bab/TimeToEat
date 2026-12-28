@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -67,5 +68,39 @@ class LoginSuccessHandlerTest {
         when(profiles.existsById(MEMBER)).thenReturn(false);
         when(foods.existsByMember_Id(MEMBER)).thenReturn(true);
         assertEquals("https://app.example/", redirectFor(false));
+    }
+
+    // 사장님 웹(kakao-owner)으로 들어오면 가입 입력 여부와 상관없이 사장님 웹으로 보낸다
+    @Test
+    void ownerLoginGoesToOwnerWeb() throws Exception {
+        ReflectionTestUtils.setField(handler, "ownerLoginRedirect", "https://owner.example/");
+        var user = new CustomOauth2User(
+                Oauth2UserInfo.fromJwt(MEMBER, "qa", "qa@qa.test", Role.ROLE_MEMBER), null, true);
+        var response = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), response,
+                new OAuth2AuthenticationToken(user, user.getAuthorities(), "kakao-owner"));
+        assertEquals("https://owner.example/", response.getRedirectedUrl());
+    }
+
+    @Test
+    void ownerLoginWithoutOwnerAddressFallsBackToApp() throws Exception {
+        var user = new CustomOauth2User(
+                Oauth2UserInfo.fromJwt(MEMBER, "qa", "qa@qa.test", Role.ROLE_MEMBER), null, true);
+        var response = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), response,
+                new OAuth2AuthenticationToken(user, user.getAuthorities(), "kakao-owner"));
+        assertEquals("https://app.example/onboarding", response.getRedirectedUrl());
+    }
+
+    @Test
+    void appKakaoLoginIgnoresOwnerAddress() throws Exception {
+        ReflectionTestUtils.setField(handler, "ownerLoginRedirect", "https://owner.example/");
+        when(profiles.existsById(MEMBER)).thenReturn(true);
+        var user = new CustomOauth2User(
+                Oauth2UserInfo.fromJwt(MEMBER, "qa", "qa@qa.test", Role.ROLE_MEMBER), null, false);
+        var response = new MockHttpServletResponse();
+        handler.onAuthenticationSuccess(new MockHttpServletRequest(), response,
+                new OAuth2AuthenticationToken(user, user.getAuthorities(), "kakao"));
+        assertEquals("https://app.example/", response.getRedirectedUrl());
     }
 }

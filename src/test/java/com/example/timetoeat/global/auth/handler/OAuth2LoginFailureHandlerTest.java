@@ -54,4 +54,18 @@ class OAuth2LoginFailureHandlerTest {
         var h = new OAuth2LoginFailureHandler("https://example.com/app/?from=x#top");
         assertEquals("https://example.com/login?error=social_login_failed", h.failureUrl(null));
     }
+
+    // 사장님 웹 콜백에서 실패하면 사장님 웹 로그인 화면으로 돌아간다
+    @Test void ownerCallbackFailureGoesToOwnerLogin() throws Exception {
+        var h = new OAuth2LoginFailureHandler("https://babmuckdang.vercel.app/", "https://owner.example/");
+        var req = new MockHttpServletRequest("GET", "/login/oauth2/code/kakao-owner");
+        var res = new MockHttpServletResponse();
+        h.onAuthenticationFailure(req, res, new OAuth2AuthenticationException(new OAuth2Error("access_denied")));
+        assertEquals("https://owner.example/login?error=social_login_failed&reason=access_denied", res.getRedirectedUrl());
+
+        var appReq = new MockHttpServletRequest("GET", "/login/oauth2/code/kakao");
+        var appRes = new MockHttpServletResponse();
+        h.onAuthenticationFailure(appReq, appRes, new OAuth2AuthenticationException(new OAuth2Error("access_denied")));
+        assertEquals("https://babmuckdang.vercel.app/login?error=social_login_failed&reason=access_denied", appRes.getRedirectedUrl());
+    }
 }
